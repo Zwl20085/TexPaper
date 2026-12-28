@@ -1,0 +1,222 @@
+import JSZip from 'jszip';
+import type { Node as PMNode, Mark } from 'prosemirror-model';
+import { computeNumbering, isContinuation, refText } from '../numbering';
+import { layoutTable } from '../latex/tableLayout';
+import { katexMacros } from '../latex/parse';
+import { latexToOmml } from './omml';
+import { STYLES, NUMBERING, SETTINGS, NS } from './styles';
+import type { Asset } from '../assets';
+import type { FigImage } from '../schema';
+
+const X = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+const COL = 5040, FULL = 10368, EMU = 635; // twips; EMU per twip
+const PARA = (style: string, inner: string, ppr = '') => `<w:p><w:pPr><w:pStyle w:val="${style}"/>${ppr}</w:pPr>${inner}</w:p>`;
+const NOBORDER = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="nil"/>`).join('') + '</w:tblBorders>';
+const ZEROMAR = '<w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>';
+/** Word joins tables that touch; a hairline paragraph keeps them apart. */
+const GAP = (pt: number) => `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${pt * 20}" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>`;
+const FLOAT = '<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="0" w:bottomFromText="200" w:vertAnchor="margin" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpYSpec="top"/><w:tblOverlap w:val="never"/>';
+
+export interface DocxResult { blob: Uint8Array; warnings: string[] }
+
+export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undefined): Promise<DocxResult> {
+  const num = computeNumbering(doc); const { targets } = num; const macros = katexMacros(doc.attrs.preamble); const warnings: string[] = [];
+  const rels: string[] = []; const media = new Map<string, { rid: string; file: string; a: Asset }>(); const footnotes: string[] = [];
+  let drawing = 1, bm = 100; const bmName = new Map<string, string>();
+  const mark = (id: string) => { let n = bmName.get(id); if (!n) { n = `_Ref${400000000 + bmName.size + 1}`; bmName.set(id, n); } return n; };
+  const bookmark = (name: string, inner: string) => { const i = bm++; return `<w:bookmarkStart w:id="${i}" w:name="${name}"/>${inner}<w:bookmarkEnd w:id="${i}"/>`; };
+  const field = (code: string, shown: string, rpr = '') => { const r = rpr ? `<w:rPr>${rpr}</w:rPr>` : ''; return `<w:r>${r}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${r}<w:instrText xml:space="preserve"> ${code} </w:instrText></w:r><w:r>${r}<w:fldChar w:fldCharType="separate"/></w:r><w:r>${r}<w:t xml:space="preserve">${X(shown)}</w:t></w:r><w:r>${r}<w:fldChar w:fldCharType="end"/></w:r>`; };
+
+  function rpr(marks: readonly Mark[], extra = ''): string {
+    // Element order follows the schema; Word rejects some files that ignore it.
+    const has = (m: string) => marks.some((x) => x.type.name === m);
+    return (has('code') ? '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/>' : '') + (has('strong') ? '<w:b/>' : '') + (has('em') ? '<w:i/>' : '') + extra
+      + (has('revised') ? '<w:color w:val="0000FF"/>' : '') + (has('underline') ? '<w:u w:val="single"/>' : '') + (has('sup') ? '<w:vertAlign w:val="superscript"/>' : has('sub') ? '<w:vertAlign w:val="subscript"/>' : '');
+  }
+  const run = (t: string, p = '') => (t ? `<w:r>${p ? `<w:rPr>${p}</w:rPr>` : ''}<w:t xml:space="preserve">${X(t)}</w:t></w:r>` : '');
+  function math(latex: string, display: boolean): string {
+    if (!latex.trim()) return '';
+    try { return latexToOmml(latex, display, macros); } catch (e) {
+      warnings.push(`Equation left as LaTeX text: ${latex.slice(0, 60)} (${(e as Error).message.split('\n')[0].slice(0, 90)})`);
+      return `<m:oMath><m:r><m:rPr><m:nor/></m:rPr><m:t xml:space="preserve">${X(latex)}</m:t></m:r></m:oMath>`;
+    }
+  }
+  const note = (inner: string, custom = false) => {
+    const id = footnotes.length + 1;
+    footnotes.push(`<w:footnote w:id="${id}">${inner.replace('</w:pPr>', '</w:pPr>' + (custom ? '' : '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>'))}</w:footnote>`);
+    return `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference ${custom ? 'w:customMarkFollows="1" ' : ''}w:id="${id}"/>${custom ? '<w:t xml:space="preserve"> </w:t>' : ''}</w:r>`;
+  };
+  function cites(ids: string[], p: string): string {
+    const items = [...new Set(ids)].map((id) => ({ id, n: Number(targets.get(id)?.num ?? 0) })).sort((a, b) => a.n - b.n); let out = '';
+    const one = (x: { id: string; n: number }) => (x.n ? field(`REF ${mark(x.id)} \\r \\h`, `[${x.n}]`, p) : run('[?]', p));
+    for (let i = 0; i < items.length;) {
+      let j = i; while (j + 1 < items.length && items[j].n && items[j + 1].n === items[j].n + 1) j++;
+      if (out) out += run(', ', p);
+      out += j - i >= 2 ? one(items[i]) + run('–', p) + one(items[j]) : items.slice(i, j + 1).map(one).join(run(', ', p)); i = j + 1;
+    }
+    return out;
+  }
+  function inline(n: PMNode, extra = ''): string {
+    let out = '';
+    n.forEach((c) => {
+      const p = rpr(c.marks, extra);
+      switch (c.type.name) {
+        case 'text': out += run(c.text!, p); break;
+        case 'hard_break': out += '<w:r><w:br/></w:r>'; break;
+        case 'inline_math': out += math(c.attrs.latex, false); break;
+        case 'citation': out += cites(c.attrs.ids, p); break;
+        case 'crossref': {
+          const t = targets.get(c.attrs.target), s = refText(t, c.attrs.bare);
+          if (!t) out += run('??', p);
+          else if (t.kind === 'sec') out += `<w:hyperlink w:anchor="${mark(c.attrs.target)}">${run(s, p)}</w:hyperlink>`;
+          else out += field(`REF ${mark(c.attrs.target)}${c.attrs.bare ? 'n' : ''} \\h  \\* MERGEFORMAT`, s, p);
+          break;
+        }
+        case 'footnote': out += note(PARA('FootnoteText', run(c.attrs.text))); break;
+        case 'raw_inline': out += run(c.attrs.latex, '<w:highlight w:val="yellow"/>'); warnings.push(`LaTeX kept as highlighted text: ${c.attrs.latex.slice(0, 60)}`); break;
+      }
+    });
+    return out;
+  }
+
+  function image(name: string, maxW: number, maxH = 12000): { xml: string; w: number; h: number } | null {
+    const a = asset(name); if (!a) { warnings.push(`Missing figure file: ${name}`); return null; }
+    let m = media.get(name);
+    if (!m) { const file = `image${media.size + 1}.${a.preview ? 'png' : a.mime === 'image/jpeg' ? 'jpg' : 'png'}`; m = { rid: `rIdImg${media.size + 1}`, file, a }; media.set(name, m); rels.push(`<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file}"/>`); }
+    let w = maxW, h = (maxW * a.h) / a.w; if (h > maxH) { w *= maxH / h; h = maxH; }
+    const cx = Math.round(w * EMU), cy = Math.round(h * EMU), id = drawing++;
+    const pic = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${X(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${m.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    return { w, h, xml: `<wp:extent cx="${cx}" cy="${cy}"/>|<wp:docPr id="${id}" name="Picture ${id}" descr="${X(name)}"/><wp:cNvGraphicFramePr/>${pic}` };
+  }
+  const inlineImage = (name: string, w: number) => { const i = image(name, w); return i ? `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${i.xml.replace('|', '')}</wp:inline></w:drawing></w:r>` : run(`[missing figure ${name}]`, '<w:highlight w:val="yellow"/>'); };
+
+  // Alternate page top and bottom, so neighbouring wide floats never compete for one spot.
+  let floats = 0;
+  const floating = (body: string) => `<w:tbl><w:tblPr>${floats++ % 2 ? FLOAT.replace('"top"', '"bottom"').replace('w:topFromText="0" w:bottomFromText="200"', 'w:topFromText="200" w:bottomFromText="0"') : FLOAT}<w:tblW w:w="${FULL}" w:type="dxa"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid><w:gridCol w:w="${FULL}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${FULL}" w:type="dxa"/></w:tcPr>${body}</w:tc></w:tr></w:tbl>`;
+  const seqLabel = (id: string, word: string, seq: string, shown: string, p = '') => {
+    const name = mark(id || `anon${bm}`);
+    return bookmark(name, run(word, p) + bookmark(name + 'n', field(seq, shown, p)));
+  };
+
+  function figure(n: PMNode): string {
+    const wide = n.attrs.wide as boolean, W = wide ? FULL : COL; const imgs = n.attrs.images as FigImage[]; const t = targets.get(n.attrs.id); let body = '';
+    if (imgs.length === 1) body = PARA('Figure', inlineImage(imgs[0].asset, W * imgs[0].width));
+    else if (imgs.length) {
+      const rows: FigImage[][] = [[]]; let used = 0;
+      for (const im of imgs) { if (used + im.width > 1.001 && rows.at(-1)!.length) { rows.push([]); used = 0; } rows.at(-1)!.push(im); used += im.width; }
+      let k = 0;
+      body = rows.map((r) => {
+        const sum = r.reduce((a, x) => a + x.width, 0); const ws = r.map((x) => Math.floor((x.width / Math.max(sum, 0.001)) * W));
+        return `<w:tbl><w:tblPr><w:tblW w:w="${ws.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid>${ws.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>`
+          + r.map((im, i) => `<w:tc><w:tcPr><w:tcW w:w="${ws[i]}" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>${PARA('Figure', inlineImage(im.asset, Math.min(ws[i], W * im.width) - 60))}${PARA('SubCaption', run(`(${String.fromCharCode(97 + k++)}) ${im.sub}`.trim()))}</w:tc>`).join('') + '</w:tr></w:tbl>';
+      }).join(GAP(2)) + GAP(2);
+    } else body = PARA('Figure', run('[figure]', '<w:highlight w:val="yellow"/>'));
+    body += PARA('FigureCaption', seqLabel(n.attrs.id, 'Fig. ', 'SEQ Figure \\* ARABIC', t?.num ?? '?') + run('.  ') + inline(n.firstChild!));
+    return wide ? floating(body) : body;
+  }
+  function table(n: PMNode): string {
+    const wide = n.attrs.wide as boolean, W = wide ? FULL : COL; const t = targets.get(n.attrs.id); const g = layoutTable(n.child(1), W / 20);
+    let widths = (g.widths ?? g.natural).map((w) => Math.round((w + 12) * 20)); const total = widths.reduce((a, b) => a + b, 0);
+    if (total > W) widths = widths.map((w) => Math.floor((w * W) / total));
+    const line = (b: string, sz: number) => `<w:${b} w:val="single" w:sz="${sz}" w:space="0" w:color="auto"/>`;
+    const borders = n.attrs.grid ? '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => line(b, 4)).join('') + '</w:tblBorders>' : `<w:tblBorders>${line('top', 8)}${line('bottom', 8)}</w:tblBorders>`;
+    let rows = '';
+    for (let r = 0; r < g.rows; r++) {
+      let cells = '';
+      for (let c = 0; c < g.cols;) {
+        const x = g.cells.find((y) => r >= y.row && r < y.row + y.rs && c >= y.col && c < y.col + y.cs); const cs = x?.cs ?? 1;
+        const w = widths.slice(c, c + cs).reduce((a, b) => a + b, 0); const first = x?.row === r; const lastHead = !n.attrs.grid && g.headerRows > 0 && r === g.headerRows - 1;
+        let body = '';
+        if (x && first) x.node.forEach((p) => { body += PARA('TableText', inline(p, x.header ? '<w:b/>'.repeat(p.firstChild?.marks.some((m) => m.type.name === 'strong') ? 0 : 1) : ''), `<w:jc w:val="${x.align}"/>`); });
+        cells += `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${cs > 1 ? `<w:gridSpan w:val="${cs}"/>` : ''}${x && x.rs > 1 ? `<w:vMerge${first ? ' w:val="restart"' : ''}/>` : ''}${lastHead ? `<w:tcBorders>${line('bottom', 4)}</w:tcBorders>` : ''}<w:vAlign w:val="center"/></w:tcPr>${body || PARA('TableText', '')}</w:tc>`;
+        c += cs;
+      }
+      rows += `<w:tr><w:trPr><w:cantSplit/>${r < g.headerRows ? '<w:tblHeader/>' : ''}<w:jc w:val="center"/></w:trPr>${cells}</w:tr>`;
+    }
+    const caps = '<w:caps/>'; const cap = PARA('TableTitle', seqLabel(n.attrs.id, 'Table ', 'SEQ Table \\* ROMAN', t?.num ?? '?', caps) + (n.firstChild!.content.size ? '<w:r><w:br/></w:r>' + inline(n.firstChild!, '<w:smallCaps/>') : ''));
+    const body = cap + `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
+    return wide ? floating(body + GAP(2)) : body + GAP(10);
+  }
+  function equation(n: PMNode, avail = COL): string {
+    const m = math(n.attrs.latex, true); if (!m && !n.attrs.numbered) return '';
+    const para = `<m:oMathPara><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>${m || '<m:oMath/>'}</m:oMathPara>`;
+    if (!n.attrs.numbered) return PARA('Equation', para);
+    const side = 480, mid = avail - 2 * side; const t = targets.get(n.attrs.id); const nm = mark(n.attrs.id);
+    const cell = (w: number, c: string) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${c}</w:tc>`;
+    return `<w:tbl><w:tblPr><w:tblW w:w="${avail}" w:type="dxa"/>${avail === COL ? '' : `<w:tblInd w:w="${COL - avail}" w:type="dxa"/>`}${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid><w:gridCol w:w="${side}"/><w:gridCol w:w="${mid}"/><w:gridCol w:w="${side}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(side, PARA('Equation', ''))}${cell(mid, PARA('Equation', para))}${cell(side, PARA('Equation', bookmark(nm, run('(') + bookmark(nm + 'n', field('SEQ Equation \\* ARABIC', t?.num ?? '?')) + run(')')), '<w:jc w:val="right"/>'))}</w:tr></w:tbl>${GAP(2)}`;
+  }
+  let listId = 10; const listNums: string[] = [];
+  function list(n: PMNode, depth: number): string {
+    const id = listId++; listNums.push(`<w:num w:numId="${id}"><w:abstractNumId w:val="${n.type.name === 'bullet_list' ? 3 : 4}"/>${Array.from({ length: 3 }, (_, l) => `<w:lvlOverride w:ilvl="${l}"><w:startOverride w:val="1"/></w:lvlOverride>`).join('')}</w:num>`);
+    const ilvl = Math.min(depth, 2); let out = '';
+    n.forEach((li) => li.forEach((c, _o, i) => {
+      if (c.type.name === 'paragraph') out += PARA('ListParagraph', inline(c), i === 0 ? `<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${id}"/></w:numPr>` : `<w:ind w:left="${360 * (ilvl + 1)}" w:firstLine="0"/>`);
+      else if (c.type.name === 'equation') out += equation(c, COL - 360 * (ilvl + 1)); else out += list(c, depth + 1);
+    }));
+    return out;
+  }
+
+  const child = (i: number) => doc.child(i); const body: string[] = [];
+  body.push(PARA('Title', inline(child(0))));
+  body.push(PARA('Authors', inline(child(1))));
+  const sect = (cols: number, type = '') => `<w:sectPr><w:headerReference w:type="default" r:id="rIdHdr"/>${type}<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1008" w:right="936" w:bottom="1008" w:left="936" w:header="432" w:footer="432" w:gutter="0"/><w:cols ${cols > 1 ? `w:num="${cols}" ` : ''}w:space="288"/></w:sectPr>`;
+  body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/>${sect(1)}</w:pPr></w:p>`);
+  let thanks = ''; child(2).forEach((p) => { if (p.content.size) thanks += PARA('FootnoteText', inline(p)); });
+  const thanksRef = thanks ? note(thanks, true) : '';
+  const lead = (word: string, n: PMNode, style: string, before = '') => PARA(style, before + run(word, style === 'Abstract' ? '<w:i/>' : '<w:i/>') + run('—') + inline(n));
+  if (child(3).content.size) body.push(lead('Abstract', child(3), 'Abstract', thanksRef));
+  if (child(4).content.size) body.push(lead('Index Terms', child(4), 'IndexTerms', child(3).content.size ? '' : thanksRef));
+
+  let firstHeading = true, drop = false; let prev: PMNode | null = null;
+  doc.forEach((n, pos, i) => {
+    if (i < 5) return;
+    switch (n.type.name) {
+      case 'heading': {
+        const inner = bookmark(mark(n.attrs.id || `h${pos}`), inline(n)); const lv = n.attrs.level;
+        if (n.attrs.style === 'num') body.push(PARA(`Heading${lv}`, inner));
+        else body.push(PARA(`Heading${lv}`, (n.attrs.style === 'appendix' ? run(num.headings.get(pos)!) + '<w:r><w:br/></w:r>' : '') + inner, '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' + (lv > 1 ? '<w:ind w:left="0" w:firstLine="0"/>' : '')));
+        if (firstHeading) { firstHeading = false; drop = true; } break;
+      }
+      case 'paragraph': {
+        if (!n.content.size) break;
+        const f = n.firstChild!; const m = drop && f.isText && !f.marks.length ? /^([A-Za-z])([A-Za-z]*)(?=[\s,.]|$)/.exec(f.text!) : null; drop = false;
+        if (m) {
+          body.push(`<w:p><w:pPr><w:pStyle w:val="Text"/><w:keepNext/><w:framePr w:dropCap="drop" w:lines="2" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/><w:spacing w:line="480" w:lineRule="exact"/><w:ind w:firstLine="0"/></w:pPr>${run(m[1], '<w:position w:val="-3"/><w:sz w:val="56"/>')}</w:p>`);
+          const rest = n.cut(m[0].length); body.push(PARA('Text', run(m[2].toUpperCase()) + inline(rest), '<w:ind w:firstLine="0"/>'));
+        } else body.push(PARA('Text', inline(n), isContinuation(prev, n) ? '<w:ind w:firstLine="0"/>' : ''));
+        break;
+      }
+      case 'equation': body.push(equation(n)); break;
+      case 'figure': body.push(figure(n)); break;
+      case 'table_block': body.push(table(n)); break;
+      case 'bullet_list': case 'ordered_list': body.push(list(n, 0)); break;
+      case 'raw_block': warnings.push(`LaTeX block not converted, left as highlighted text: ${n.attrs.latex.slice(0, 60).replace(/\s+/g, ' ')}…`);
+        body.push(PARA('Text', n.attrs.latex.split('\n').map((l: string) => run(l, '<w:highlight w:val="yellow"/>')).join('<w:r><w:br/></w:r>'), '<w:ind w:firstLine="0"/><w:jc w:val="left"/>')); break;
+      case 'bibliography':
+        if (n.childCount) body.push(PARA('ReferenceHead', run('References')));
+        n.forEach((b) => body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b))))); break;
+      case 'biography': {
+        const ph = n.attrs.photo ? image(n.attrs.photo, 1440, 1800) : null; let pic = '';
+        if (ph) { const [ext, rest] = ph.xml.split('|'); pic = `<w:r><w:drawing><wp:anchor distT="0" distB="45720" distL="0" distR="114300" simplePos="0" relativeHeight="${251658240 + pos}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>left</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>${ext}<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/>${rest}</wp:anchor></w:drawing></w:r>`; }
+        body.push(PARA('Biography', pic + inline(n.child(0), '<w:b/>') + run(' ') + inline(n.child(1)))); break;
+      }
+    }
+    prev = n;
+  });
+
+  const root = (tag: string, inner: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${tag} ${NS}>${inner}</w:${tag}>`;
+  const a = doc.attrs; const z = new JSZip(); const date = new Date(Date.UTC(1980, 0, 1)); // fixed, so equal papers give equal files
+  const put = (p: string, d: string | Uint8Array) => z.file(p, d, { date, createFolders: false });
+  const OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
+  put('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="${CT}.document.main+xml"/>${[['styles', 'styles'], ['numbering', 'numbering'], ['settings', 'settings'], ['footnotes', 'footnotes'], ['header1', 'header']].map(([f, t]) => `<Override PartName="/word/${f}.xml" ContentType="${CT}.${t}+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
+  put('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OD}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
+  put('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${X(child(0).textContent)}</dc:title></cp:coreProperties>`);
+  put('word/document.xml', root('document', `<w:body>${body.join('')}${sect(2, '<w:type w:val="continuous"/>')}</w:body>`));
+  put('word/styles.xml', STYLES); put('word/numbering.xml', NUMBERING(listNums.join(''))); put('word/settings.xml', SETTINGS);
+  const sep = (id: number, t: string) => `<w:footnote w:type="${t}" w:id="${id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:${t}/></w:r></w:p></w:footnote>`;
+  put('word/footnotes.xml', root('footnotes', sep(-1, 'separator') + sep(0, 'continuationSeparator') + footnotes.join('')));
+  put('word/header1.xml', root('hdr', PARA('Header', run([a.journal, a.issue].filter(Boolean).join(', ').toUpperCase()) + '<w:r><w:tab/></w:r>' + field('PAGE', '1'))));
+  put('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${['styles', 'numbering', 'settings', 'footnotes'].map((f, i) => `<Relationship Id="rId${i + 1}" Type="${OD}/${f}" Target="${f}.xml"/>`).join('')}<Relationship Id="rIdHdr" Type="${OD}/header" Target="header1.xml"/>${rels.join('')}</Relationships>`);
+  for (const m of media.values()) put(`word/media/${m.file}`, m.a.preview ?? m.a.data);
+  return { blob: await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), warnings };
+}

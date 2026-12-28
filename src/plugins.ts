@@ -1,0 +1,147 @@
+import { Plugin, PluginKey, type EditorState, type Transaction, TextSelection, NodeSelection } from 'prosemirror-state';
+import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
+import type { Node as PMNode } from 'prosemirror-model';
+import { Fragment } from 'prosemirror-model';
+import { citeText, computeNumbering, isContinuation, refText, type Numbering } from './numbering';
+import { schema, newId } from './schema';
+
+interface NumState { num: Numbering; deco: DecorationSet; struct: string }
+export const numberingKey = new PluginKey<NumState>('numbering');
+
+/** Paragraph roles that affect looks: drop cap and "where …" continuation lines. */
+function structure(doc: PMNode): { sig: string; drop: number; cont: number[] } {
+  let drop = -1, seen = false; const cont: number[] = []; let prev: PMNode | null = null; const sig: string[] = [];
+  doc.forEach((n, pos, i) => {
+    if (i >= 5) {
+      if (seen && drop === -1 && n.type.name === 'paragraph' && n.content.size) { drop = /^[A-Za-z]/.test(n.textContent) && n.firstChild!.isText ? pos : -2; sig.push('d' + i); }
+      if (n.type.name === 'heading') seen = true;
+      if (n.type.name === 'paragraph' && isContinuation(prev, n)) { cont.push(pos); sig.push('c' + i); }
+    }
+    prev = n;
+  });
+  return { sig: sig.join() + '/' + (drop === -2 ? 'x' : ''), drop, cont };
+}
+function build(doc: PMNode, num: Numbering, st: ReturnType<typeof structure>): DecorationSet {
+  const d: Decoration[] = []; const node = (pos: number, n: PMNode, attrs: Record<string, string>) => d.push(Decoration.node(pos, pos + n.nodeSize, attrs));
+  let fig = 0, fn = 0;
+  doc.descendants((n, pos) => {
+    switch (n.type.name) {
+      case 'text': return false;
+      case 'heading': node(pos, n, { 'data-num': num.headings.get(pos) ?? '' }); return true;
+      case 'figure': node(pos, n, { style: `--n:"${++fig}"` }); return true;
+      case 'table_block': node(pos, n, { 'data-num': num.targets.get(n.attrs.id)?.num ?? '' }); return true;
+      case 'equation': node(pos, n, { 'data-num': n.attrs.numbered ? `(${num.targets.get(n.attrs.id)?.num ?? '?'})` : '' }); return false;
+      case 'bibitem': node(pos, n, { 'data-num': `[${num.targets.get(n.attrs.id)?.num ?? '?'}]` }); return true;
+      case 'citation': node(pos, n, { 'data-num': citeText(n.attrs.ids, num.targets) }); return false;
+      case 'crossref': node(pos, n, { 'data-num': refText(num.targets.get(n.attrs.target), n.attrs.bare) }); return false;
+      case 'footnote': node(pos, n, { 'data-num': String(++fn) }); return false;
+    }
+    return true;
+  });
+  if (st.drop >= 0) node(st.drop, doc.nodeAt(st.drop)!, { class: 'dropcap' });
+  for (const p of st.cont) node(p, doc.nodeAt(p)!, { class: 'cont' });
+  return DecorationSet.create(doc, d);
+}
+
+export const numbering = new Plugin<NumState>({
+  key: numberingKey,
+  state: {
+    init: (_c, s) => { const num = computeNumbering(s.doc), st = structure(s.doc); return { num, struct: st.sig, deco: build(s.doc, num, st) }; },
+    apply(tr, old) {
+      if (!tr.docChanged) return old;
+      const num = computeNumbering(tr.doc), st = structure(tr.doc);
+      // Plain typing changes no numbers, so existing decorations are just shifted.
+      if (num.sig === old.num.sig && st.sig === old.struct) return { num, struct: old.struct, deco: old.deco.map(tr.mapping, tr.doc) };
+      return { num, struct: st.sig, deco: build(tr.doc, num, st) };
+    },
+  },
+  props: { decorations: (s) => numberingKey.getState(s)!.deco },
+  appendTransaction(trs, old, state) {
+    if (!trs.some((t) => t.docChanged)) return null;
+    const a = numberingKey.getState(old)!.num, b = numberingKey.getState(state)!.num;
+    if (a.sig === b.sig) return null;
+    return tidy(state, a.order.join() !== b.order.join() || bibKeys(old.doc) !== bibKeys(state.doc));
+  },
+});
+const bibOf = (doc: PMNode) => { let r = { node: null as unknown as PMNode, pos: 0 }; doc.forEach((n, pos) => { if (n.type.name === 'bibliography') r = { node: n, pos }; }); return r; };
+const bibKeys = (doc: PMNode) => { const k: string[] = []; bibOf(doc).node.forEach((b) => k.push(b.attrs.id)); return k.join(); };
+
+/** Gives pasted copies fresh ids and keeps references in order of first citation, as IEEE requires. */
+function tidy(state: EditorState, reorder: boolean): Transaction | null {
+  const tr = state.tr; const seen = new Set<string>(); const pre: Record<string, string> = { heading: 'sec', figure: 'fig', table_block: 'tab', equation: 'eq', bibitem: 'ref' };
+  state.doc.descendants((n, pos) => {
+    if (n.isText) return false; const p = pre[n.type.name]; if (!p) return true;
+    if (!n.attrs.id || seen.has(n.attrs.id)) { const id = newId(p); tr.setNodeAttribute(pos, 'id', id); seen.add(id); } else seen.add(n.attrs.id);
+    return true;
+  });
+  if (reorder) {
+    const { node, pos } = bibOf(tr.doc); const items: PMNode[] = []; node.forEach((b) => items.push(b));
+    const rank = new Map(computeNumbering(tr.doc).order.map((id, i) => [id, i]));
+    const sorted = items.map((b, i) => ({ b, k: rank.get(b.attrs.id) ?? 1e6 + i })).sort((x, y) => x.k - y.k).map((x) => x.b);
+    if (sorted.some((b, i) => b !== items[i])) {
+      const inside = state.selection.$from.pos > pos && state.selection.$from.pos < pos + node.nodeSize ? state.selection.$from : null;
+      const item = inside && inside.depth >= 2 ? inside.node(2) : null, off = inside?.parentOffset ?? 0;
+      tr.replaceWith(pos + 1, pos + node.nodeSize - 1, Fragment.fromArray(sorted));
+      if (item) { let p = pos + 1; for (const b of sorted) { if (b.attrs.id === item.attrs.id) break; p += b.nodeSize; } tr.setSelection(TextSelection.create(tr.doc, Math.min(p + 1 + off, tr.doc.content.size))); }
+    }
+  }
+  return tr.docChanged ? tr : null;
+}
+
+/** Placeholder text for empty front-matter fields. */
+export const placeholders = new Plugin({
+  props: {
+    decorations(s) {
+      const d: Decoration[] = []; const add = (n: PMNode, pos: number) => { if (!n.content.size) d.push(Decoration.node(pos, pos + n.nodeSize, { class: 'empty' })); };
+      s.doc.forEach((n, pos, i) => {
+        if (i < 5 && i !== 2) add(n, pos);
+        else if (n.type.name === 'figure' || n.type.name === 'table_block') add(n.firstChild!, pos + 1);
+        else if (n.type.name === 'biography') n.forEach((c, o) => add(c, pos + 1 + o));
+      });
+      return DecorationSet.create(s.doc, d);
+    },
+  },
+});
+
+interface FindState { query: string; matchCase: boolean; hits: { from: number; to: number }[]; index: number; deco: DecorationSet }
+export const findKey = new PluginKey<FindState>('find');
+function search(doc: PMNode, q: string, cs: boolean) {
+  const hits: { from: number; to: number }[] = []; if (!q) return hits; const needle = cs ? q : q.toLowerCase();
+  doc.descendants((n, pos) => {
+    if (!n.isTextblock) return true;
+    let s = n.textBetween(0, n.content.size, undefined, '\ufffc'); if (!cs) s = s.toLowerCase();
+    for (let i = s.indexOf(needle); i >= 0; i = s.indexOf(needle, i + needle.length)) hits.push({ from: pos + 1 + i, to: pos + 1 + i + needle.length });
+    return false;
+  });
+  return hits;
+}
+export const find = new Plugin<FindState>({
+  key: findKey,
+  state: {
+    init: () => ({ query: '', matchCase: false, hits: [], index: 0, deco: DecorationSet.empty }),
+    apply(tr, st) {
+      const m = tr.getMeta(findKey) as Partial<FindState> | undefined; if (!m && (!tr.docChanged || !st.query)) return st;
+      const next = { ...st, ...m }; if (tr.docChanged || (m && ('query' in m || 'matchCase' in m))) next.hits = search(tr.doc, next.query, next.matchCase);
+      next.index = next.hits.length ? ((next.index % next.hits.length) + next.hits.length) % next.hits.length : 0;
+      next.deco = DecorationSet.create(tr.doc, next.hits.map((h, i) => Decoration.inline(h.from, h.to, { class: i === next.index ? 'hit cur' : 'hit' }))); return next;
+    },
+  },
+  props: { decorations: (s) => findKey.getState(s)!.deco },
+});
+
+/** Click on a citation or cross-reference with Ctrl/Cmd to jump to what it points at. */
+export const jump = new Plugin({
+  props: {
+    handleClickOn(view, _p, node, _np, e) {
+      if (!(e.ctrlKey || e.metaKey)) return false; const id = node.type.name === 'crossref' ? node.attrs.target : node.type.name === 'citation' ? node.attrs.ids[0] : null;
+      const t = id && numberingKey.getState(view.state)!.num.targets.get(id); if (!t) return false; goTo(view, t.pos); return true;
+    },
+  },
+});
+export function goTo(view: EditorView, pos: number) {
+  const n = view.state.doc.nodeAt(pos); if (!n) return;
+  const sel = n.isAtom ? NodeSelection.create(view.state.doc, pos) : TextSelection.near(view.state.doc.resolve(Math.min(pos + 1, view.state.doc.content.size)));
+  view.dispatch(view.state.tr.setSelection(sel)); (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView?.({ block: 'center' }); view.focus();
+}
+export const isFront = (s: EditorState) => s.selection.$from.depth >= 1 && s.selection.$from.index(0) < 5;
+void schema;

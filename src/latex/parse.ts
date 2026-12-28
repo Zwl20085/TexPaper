@@ -1,0 +1,354 @@
+import { Fragment, type Mark, type Node as PMNode } from 'prosemirror-model';
+import { schema, newId, type FigImage } from '../schema';
+import { accents, commandChars, mathChars } from './chars';
+
+const N = schema.nodes, M = schema.marks;
+
+/** Reads `{…}` starting at i (must be '{'); returns [content, index after]. */
+function group(s: string, i: number, open = '{', close = '}'): [string, number] {
+  let d = 0; const start = i;
+  for (; i < s.length; i++) {
+    if (s[i] === '\\') { i++; continue; }
+    if (open !== '{' && s[i] === '{') { i = group(s, i)[1] - 1; continue; }
+    if (s[i] === open) d++; else if (s[i] === close && --d === 0) return [s.slice(start + 1, i), i + 1];
+  }
+  return [s.slice(start + 1), s.length];
+}
+const skip = (s: string, i: number) => { while (/\s/.test(s[i] ?? '')) i++; return i; };
+function arg(s: string, i: number): [string, number] {
+  i = skip(s, i);
+  if (s[i] === '{') return group(s, i);
+  if (s[i] === '\\') { const m = /^\\([a-zA-Z]+|.)/.exec(s.slice(i))!; return [m[0], i + m[0].length]; }
+  return [s[i] ?? '', i + 1];
+}
+function opt(s: string, i: number): [string | null, number] {
+  const j = skip(s, i); return s[j] === '[' ? group(s, j, '[', ']') : [null, i];
+}
+export function stripComments(s: string): string {
+  return s.split('\n').map((l) => {
+    const m = /(^|[^\\])((?:\\\\)*)%/.exec(l); if (!m) return l;
+    const cut = m.index + m[1].length + m[2].length;
+    return cut === 0 || !l.slice(0, cut).trim() ? '\u0000' : l.slice(0, cut) + '\u0001';
+  }).join('\n').replace(/\u0000\n?/g, '').replace(/\u0001\n[ \t]*/g, '').replace(/\u0001/g, '');
+}
+
+const STYLE: Record<string, () => Mark> = {
+  textbf: () => M.strong.create(), textit: () => M.em.create(), emph: () => M.em.create(), textsl: () => M.em.create(), IEEEmembership: () => M.em.create(),
+  underline: () => M.underline.create(), textsuperscript: () => M.sup.create(), textsubscript: () => M.sub.create(), texttt: () => M.code.create(),
+};
+const SWITCH: Record<string, () => Mark> = { bf: STYLE.textbf, bfseries: STYLE.textbf, it: STYLE.textit, itshape: STYLE.textit, em: STYLE.textit, tt: STYLE.texttt, ttfamily: STYLE.texttt };
+const TRANSPARENT = new Set(['mbox', 'hbox', 'textrm', 'textnormal', 'textsc', 'textsf', 'text', 'uppercase', 'MakeUppercase', 'protect', 'centerline']);
+const IGNORED = new Set(['centering', 'noindent', 'indent', 'small', 'footnotesize', 'scriptsize', 'normalsize', 'large', 'Large', 'tiny', 'maketitle', 'newpage', 'clearpage', 'IEEEpeerreviewmaketitle',
+  'hfill', 'hfil', 'vfill', 'smallskip', 'medskip', 'bigskip', 'balance', 'relax', 'leavevmode', 'par', 'rm', 'normalfont', 'upshape', 'mdseries', 'raggedright', 'raggedleft', 'arraybackslash', 'allowbreak', 'unskip', 'ignorespaces', 'selectfont', 'sloppy', 'IEEEQED', 'suppressfloats', 'break', 'nobreak', '/']);
+const IGNORED_ARG = new Set(['vspace', 'hspace', 'vskip', 'pagestyle', 'thispagestyle', 'bibliographystyle', 'label', 'pagenumbering', 'IEEEoverridecommandlockouts', 'enlargethispage', 'hyphenation']);
+
+export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNode[] {
+  const out: PMNode[] = []; let buf = '', cur = marks, i = 0; const s = src;
+  const flush = () => { if (buf) out.push(schema.text(buf, cur)); buf = ''; };
+  const push = (n: PMNode) => { flush(); out.push(n); };
+  const sub = (t: string, m: readonly Mark[]) => { flush(); out.push(...inlineFromLatex(t, m)); };
+  while (i < s.length) {
+    const c = s[i];
+    if (c === '$') {
+      const dbl = s[i + 1] === '$'; const start = i + (dbl ? 2 : 1); let j = start;
+      while (j < s.length && s[j] !== '$') j += s[j] === '\\' ? 2 : 1;
+      push(N.inline_math.create({ latex: s.slice(start, j).trim() })); i = j + (dbl ? 2 : 1); continue;
+    }
+    if (c === '{') { const [g, e] = group(s, i); sub(g, cur); i = e; continue; }
+    if (c === '}') { i++; continue; }
+    if (c === '~') { buf += '\u00a0'; i++; continue; }
+    if (c === '`') { if (s[i + 1] === '`') { buf += '“'; i += 2; } else { buf += '‘'; i++; } continue; }
+    if (c === "'") { if (s[i + 1] === "'") { buf += '”'; i += 2; } else { buf += '’'; i++; } continue; }
+    if (c === '-' && s[i + 1] === '-') { if (s[i + 2] === '-') { buf += '—'; i += 3; } else { buf += '–'; i += 2; } continue; }
+    if (/\s/.test(c)) { i = skip(s, i); buf += ' '; continue; }
+    if (c !== '\\') { buf += c; i++; continue; }
+
+    const m = /^\\([a-zA-Z@]+\*?|[\s\S])/.exec(s.slice(i, i + 64)); if (!m) { i++; continue; }
+    const cmd = m[1], word = /^[a-zA-Z]/.test(cmd); const at = i; i += m[0].length; if (word) { while (s[i] === ' ' || s[i] === '\n') i++; }
+    const spaced = word && i > at + m[0].length;
+    if (cmd === '\\') { const [, e] = opt(s, i); i = e; if (s[i] === '*') i++; push(N.hard_break.create()); i = skip(s, i); continue; }
+    if (cmd === '(') { const e = s.indexOf('\\)', i); const end = e < 0 ? s.length : e; push(N.inline_math.create({ latex: s.slice(i, end).trim() })); i = end + 2; continue; }
+    if ('{}$&#%_'.includes(cmd)) { buf += cmd; continue; }
+    if (cmd === ',' || cmd === ';' || cmd === ':') { buf += '\u2009'; continue; }
+    if (cmd === ' ' || cmd === '\n') { buf += ' '; continue; }
+    if (cmd === '-' || cmd === '/' || cmd === '!' || cmd === '@') continue;
+    if (cmd in accents && (!word || s[i] === '{' || spaced)) {
+      const [g, e] = arg(s, i); const base = { '\\i': 'i', '\\j': 'j' }[g] ?? plainFromLatex(g); buf += ((base[0] ?? '') + accents[cmd]).normalize('NFC') + base.slice(1); i = e; continue;
+    }
+    if (cmd in commandChars) { buf += commandChars[cmd]; if (s.startsWith('{}', i)) i += 2; continue; }
+    if (cmd in STYLE) { const [g, e] = arg(s, i); sub(g, STYLE[cmd]().addToSet(cur)); i = e; continue; }
+    if (cmd in SWITCH) { flush(); cur = SWITCH[cmd]().addToSet(cur); continue; }
+    if (cmd === 'textcolor') { const [, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, M.revised.create().addToSet(cur)); i = e; continue; }
+    if (cmd === 'color') { const [col, e] = arg(s, i); flush(); if (col !== 'black') cur = M.revised.create().addToSet(cur); i = e; continue; }
+    if (cmd === 'IEEEPARstart') { const [a, e1] = arg(s, i); const [b, e] = arg(s, e1); sub(a + b, cur); i = e; continue; }
+    if (cmd === 'ensuremath') {
+      const [g, e] = arg(s, i); const w = /^\\([a-zA-Z]+)$/.exec(g.trim())?.[1]; i = e;
+      if (g === '-') buf += '−'; else if (w && w in mathChars) buf += mathChars[w]; else push(N.inline_math.create({ latex: g })); continue;
+    }
+    if (/^cite[a-z]*$/.test(cmd)) { let e = i; for (;;) { const [o, x] = opt(s, e); if (o === null) break; e = x; } const [g, x] = arg(s, e); push(N.citation.create({ ids: g.split(',').map((k) => k.trim()).filter(Boolean) })); i = x; continue; }
+    if (cmd === 'ref' || cmd === 'eqref' || cmd === 'autoref' || cmd === 'cref' || cmd === 'Cref') {
+      const [g, e] = arg(s, i); let bare = false;
+      if (cmd === 'ref') {
+        // "Fig.~\ref{x}" becomes one cross-reference; a lone \ref keeps just the number.
+        const pre = /(?:(?:Fig\.|Figure|Table|TABLE|Section|Sec\.|Appendix)[ \u00a0]|\()$/.exec(buf);
+        if (pre && (pre[0] !== '(' || s[e] === ')')) { buf = buf.slice(0, -pre[0].length); if (pre[0] === '(') { push(N.crossref.create({ target: g, bare: false })); i = e + 1; continue; } } else bare = true;
+      }
+      push(N.crossref.create({ target: g, bare })); i = e; continue;
+    }
+    if (cmd === 'footnote') { const [g, e] = arg(s, i); push(N.footnote.create({ text: plainFromLatex(g) })); i = e; continue; }
+    if (cmd === 'url' || cmd === 'nolinkurl') { const [g, e] = arg(s, i); buf += g.replace(/\\([_%#&])/g, '$1'); i = e; continue; }
+    if (cmd === 'href') { const [, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, cur); i = e; continue; }
+    if (TRANSPARENT.has(cmd)) { if (s[i] === '{') { const [g, e] = arg(s, i); sub(g, cur); i = e; } continue; }
+    if (IGNORED.has(cmd)) continue;
+    if (IGNORED_ARG.has(cmd.replace('*', ''))) { i = arg(s, i)[1]; continue; }
+    // Anything else is kept verbatim: it still compiles, and nothing is lost.
+    let e = i; for (;;) { if (s[e] === '[') e = group(s, e, '[', ']')[1]; else if (s[e] === '{') e = group(s, e)[1]; else break; }
+    push(N.raw_inline.create({ latex: s.slice(at, e).trim() })); if (e === i && spaced) buf += ' '; i = e;
+  }
+  flush();
+  return out;
+}
+export const plainFromLatex = (s: string) => inlineFromLatex(s).map((n) => n.isText ? n.text : n.type.name === 'inline_math' ? n.attrs.latex : '').join('').trim();
+
+function trimmed(nodes: PMNode[]): Fragment {
+  const a = [...nodes];
+  const fix = (idx: number, re: RegExp) => {
+    while (a.length) {
+      const n = a.at(idx)!; if (!n.isText) { if (n.type.name === 'hard_break') { a.splice(idx < 0 ? a.length - 1 : 0, 1); continue; } break; }
+      const t = n.text!.replace(re, ''); if (t === n.text) break; if (t) { a.splice(idx < 0 ? a.length - 1 : 0, 1, schema.text(t, n.marks)); break; } a.splice(idx < 0 ? a.length - 1 : 0, 1);
+    }
+  };
+  fix(0, /^[ \n]+/); fix(-1, /[ \n]+$/);
+  // Collapse double spaces left where commands were dropped.
+  return Fragment.fromArray(a.map((n) => (n.isText ? schema.text(n.text!.replace(/ {2,}/g, ' '), n.marks) : n)));
+}
+const inl = (s: string) => { const f = trimmed(inlineFromLatex(s)); let out = Fragment.empty; f.forEach((n) => { out = out.append(Fragment.from(n)); }); return out; };
+
+const unalign = (s: string) => /^\\begin\{(aligned|split)\}(?:\[\w\])?([\s\S]*)\\end\{\1\}$/.exec(s.trim())?.[2].trim() ?? s.trim();
+function equationNode(body: string, env: string, labels: Map<string, string>): PMNode {
+  const ids: string[] = []; let latex = body.replace(/\\label\s*\{([^}]*)\}/g, (_, l) => { ids.push(l); return ''; }).replace(/\\(nonumber|notag)\b/g, '').trim();
+  latex = latex === '\\,' ? '' : unalign(latex); if (/^(IEEE)?eqnarray/i.test(env)) latex = latex.replace(/^\{[rclRCLs?*']+\}/, '').replace(/&\s*(\\?[=<>]|\\[a-z]+)\s*&/g, '&$1 ');
+  const id = ids[0] ?? newId('eq'); for (const l of ids) labels.set(l, id);
+  return N.equation.create({ latex: latex.trim(), id, numbered: !env.endsWith('*') && env !== '[' });
+}
+
+function splitTop(s: string, sep: '&' | '\\\\'): string[] {
+  const out: string[] = []; let cur = '', d = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '{') d++; else if (s[i] === '}') d--;
+    if (!d && s.startsWith(sep, i)) { out.push(cur); cur = ''; i += sep.length - 1; if (sep !== '&') { if (s[i + 1] === '*') i++; if (s[i + 1] === '[') i = group(s, i + 1, '[', ']')[1] - 1; } continue; }
+    if (s[i] === '\\') { cur += s[i] + (s[i + 1] ?? ''); i++; continue; }
+    cur += s[i];
+  }
+  return [...out, cur];
+}
+const alignOf = (spec: string) => (/raggedright|^l|\|l/.test(spec) ? 'left' : /raggedleft|^r|\|r/.test(spec) ? 'right' : /^[pmbX]|\|[pmbX]/.test(spec) && !/centering/.test(spec) ? 'left' : 'center');
+function columns(spec: string): string[] {
+  const out: string[] = []; let pre = '', i = 0;
+  while (i < spec.length) {
+    const c = spec[i];
+    if (c === '*') { const [n, e1] = arg(spec, i + 1); const [g, e] = arg(spec, e1); for (let k = 0; k < Number(n); k++) out.push(...columns(g)); i = e; continue; }
+    if ('>@!<'.includes(c)) { const [g, e] = arg(spec, i + 1); if (c === '>') pre += g; i = e; continue; }
+    if ('lcrSX'.includes(c)) { out.push(alignOf(pre || c)); pre = ''; i++; continue; }
+    if ('pmb'.includes(c)) { out.push(alignOf(pre || c)); pre = ''; i = arg(spec, i + 1)[1]; continue; }
+    i++;
+  }
+  return out;
+}
+function tableNode(body: string, wide: boolean, labels: Map<string, string>): PMNode | null {
+  const m = /\\begin\{(tabular[x*]?|array)\}/.exec(body); if (!m) return null;
+  let i = m.index + m[0].length; if (m[1] === 'tabularx' || m[1] === 'tabular*') i = arg(body, i)[1];
+  i = opt(body, i)[1]; const [spec, start] = arg(body, i);
+  const end = body.lastIndexOf(`\\end{${m[1]}}`); if (end < 0) return null;
+  const inner = body.slice(start, end), aligns = columns(spec);
+  const cap = caption(body, labels, 'tab'); const grid = spec.includes('|') || (inner.match(/\\hline/g) ?? []).length > 4;
+  const rows: { cells: { tex: string; cs: number; rs: number; align?: string }[] }[] = []; const headAt: number[] = [];
+  for (const raw of splitTop(inner, '\\\\')) {
+    let r = raw; const rules = /^\s*(?:\\(toprule|midrule|bottomrule|hline|cline|cmidrule|addlinespace|specialrule|rule)\b(?:\([^)]*\))?(?:\[[^\]]*\])?(?:\{[^}]*\})*\s*)+/.exec(r);
+    if (rules) { if (rows.length && /midrule|hline/.test(rules[0])) headAt.push(rows.length); r = r.slice(rules[0].length); }
+    if (!r.trim() && splitTop(r, '&').length === 1) continue;
+    rows.push({ cells: splitTop(r, '&').map((c) => {
+      let t = c.trim(), cs = 1, rs = 1, align: string | undefined;
+      let q = /^\\multicolumn/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [sp, e2] = arg(t, e1); const [g] = arg(t, e2); cs = Number(n) || 1; align = columns(sp)[0]; t = g.trim(); }
+      q = /^\\multirow(\[\w\])?/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [, e2] = arg(t, opt(t, e1)[1]); const [g] = arg(t, opt(t, e2)[1]); rs = Math.abs(Number(n)) || 1; t = g.trim(); }
+      q = /^\\shortstack(\[\w\])?/.exec(t); if (q) t = arg(t, q[0].length)[0];
+      return { tex: t, cs, rs, align };
+    }) });
+  }
+  if (!rows.length) return null;
+  const cols = Math.max(aligns.length, ...rows.map((r) => r.cells.reduce((a, c) => a + c.cs, 0)));
+  const headers = headAt[0] ?? 0; const covered = new Set<string>(); const pmRows: PMNode[] = [];
+  rows.forEach((row, r) => {
+    const cells: PMNode[] = []; let c = 0;
+    const cell = (tex: string, cs: number, rs: number, align: string) => {
+      const head = r < headers; let t = tex; if (head) { const b = /^\\textbf\s*\{/.exec(t); if (b) { const [g, e] = group(t, b[0].length - 1); if (e === t.length) t = g; } }
+      const ps = splitTop(t.replace(/\\newline\b/g, '\\\\').replace(/^\\(centering|raggedright|raggedleft)\s+/, ''), '\\\\').map((p) => N.paragraph.create(null, inl(p)));
+      cells.push(N[head ? 'table_header' : 'table_cell'].create({ colspan: cs, rowspan: rs, align }, ps));
+    };
+    for (const x of row.cells) {
+      if (c >= cols) break;
+      if (covered.has(`${r},${c}`)) { c += x.cs; continue; }
+      const cs = Math.min(x.cs, cols - c), rs = Math.min(x.rs, rows.length - r);
+      for (let a = 0; a < rs; a++) for (let b = 0; b < cs; b++) covered.add(`${r + a},${c + b}`);
+      cell(x.tex, cs, rs, x.align ?? aligns[c] ?? 'center'); c += cs;
+    }
+    for (; c < cols; c++) if (!covered.has(`${r},${c}`)) cell('', 1, 1, aligns[c] ?? 'center');
+    pmRows.push(N.table_row.create(null, cells));
+  });
+  return N.table_block.create({ id: cap.id, wide, grid }, [N.caption.create(null, cap.content), N.table.create(null, pmRows)]);
+}
+function caption(body: string, labels: Map<string, string>, prefix: string) {
+  const i = body.search(/\\caption\s*[[{]/); let content = Fragment.empty, rest = body;
+  if (i >= 0) { const [, e] = opt(body, i + 8); const [g, e2] = arg(body, e); content = inl(g.replace(/\\label\s*\{[^}]*\}/g, '')); rest = body.slice(0, i) + (g.match(/\\label\s*\{[^}]*\}/)?.[0] ?? '') + body.slice(e2); }
+  const id = /\\label\s*\{([^}]*)\}\s*(?![\s\S]*\\label)/.exec(rest)?.[1] ?? newId(prefix);
+  for (const m of body.matchAll(/\\label\s*\{([^}]*)\}/g)) labels.set(m[1], id);
+  return { id, content };
+}
+function figureNode(body: string, wide: boolean, labels: Map<string, string>, asset: (p: string) => string): PMNode | null {
+  if (/\\begin\{(tikzpicture|algorithm|tabular)/.test(body)) return null;
+  const cap = caption(body, labels, 'fig'); const images: FigImage[] = []; const full = wide ? 516 : 252;
+  const re = /\\includegraphics\*?\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/g; let m: RegExpExecArray | null;
+  while ((m = re.exec(body))) {
+    let width = 1; const w = /width\s*=\s*([\d.]*)\s*(\\\w+|in|cm|mm|pt)/.exec(m[1] ?? '');
+    if (w) {
+      const v = w[1] === '' ? 1 : Number(w[1]); const unit = { in: 72.27, cm: 28.45, mm: 2.845, pt: 1 }[w[2]];
+      width = unit ? (v * unit) / full : w[2] === '\\textwidth' && !wide ? Math.min(1, v * 2.05) : w[2] === '\\columnwidth' && wide ? v * 0.488 : v;
+    }
+    const before = body.slice(0, m.index); let sub = '';
+    const sf = /\\sub(?:float|figure)\s*\[([^\]]*)\]\s*\{[^{}]*$/.exec(before); if (sf) sub = plainFromLatex(sf[1].replace(/\\label\{[^}]*\}/g, ''));
+    images.push({ asset: asset(m[2].trim()), width: Math.max(0.05, Math.min(1, Math.round(width * 1000) / 1000)), sub });
+  }
+  return N.figure.create({ id: cap.id, wide, images }, N.caption.create(null, cap.content));
+}
+
+export interface ParseOptions { asset?: (path: string) => string; bib?: (keys: string[]) => PMNode[] }
+
+export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
+  const src = source.replace(/\r\n?/g, '\n'); const asset = opts.asset ?? ((p) => p.split('/').pop()!);
+  const labels = new Map<string, string>(); const begin = src.indexOf('\\begin{document}');
+  const pre = begin < 0 ? '' : src.slice(0, begin);
+  const endDoc = src.lastIndexOf('\\end{document}');
+  let body = stripComments(src.slice(begin < 0 ? 0 : begin + 16, endDoc < 0 ? undefined : endDoc)).replace(/^\s*\\(IEEEoverridecommandlockouts)\b/gm, '');
+  // Our own files mark the custom part; for others keep macros and extra packages.
+  const own = /% --- custom preamble ---\n([\s\S]*?)\n% --- end custom preamble ---/.exec(pre)?.[1];
+  const isOwn = pre.includes('\\pdftrailerid{}');
+  const preamble = own ?? (isOwn ? '' : foreignPreamble(stripComments(pre)));
+  const full = stripComments(pre) + '\n' + body;
+  const cmd = (name: string): string | null => { const m = new RegExp(`\\\\${name}\\s*(?:\\[[^\\]]*\\])?\\s*\\{`).exec(full); return m ? group(full, m.index + m[0].length - 1)[0] : null; };
+
+  const title = cmd('title') ?? ''; let author = cmd('author') ?? ''; const thanks: string[] = [];
+  for (const re = /\\thanks\s*\{/; ;) { const m = re.exec(author); if (!m) break; const [g, e] = group(author, m.index + m[0].length - 1); thanks.push(g); author = author.slice(0, m.index) + author.slice(e); }
+  author = author.replace(/\\IEEEauthorblockN\s*\{/g, '{').replace(/\\IEEEauthorblockA\s*\{/g, '{');
+  const mb = /\\markboth\s*\{/.exec(full); let journal = '', issue = '', running = '';
+  if (mb) { const [a, e] = group(full, mb.index + mb[0].length - 1); const p = plainFromLatex(a); const k = p.search(/,\s*vol/i); journal = k < 0 ? p : p.slice(0, k); issue = k < 0 ? '' : p.slice(k + 1).trim(); running = plainFromLatex(arg(full, e)[0]); }
+  const envOf = (name: string) => new RegExp(`\\\\begin\\{${name}\\}([\\s\\S]*?)\\\\end\\{${name}\\}`).exec(body);
+  const abs = envOf('abstract'), kw = envOf('IEEEkeywords') ?? envOf('keywords');
+  for (const m of [abs, kw]) if (m) body = body.replace(m[0], '\n\n');
+  for (const c of ['title', 'author', 'markboth', 'IEEEtitleabstractindextext']) {
+    const m = new RegExp(`\\\\${c}\\s*(?:\\[[^\\]]*\\])?\\s*\\{`).exec(body); if (!m) continue;
+    let [, e] = group(body, m.index + m[0].length - 1); if (c === 'markboth') e = arg(body, e)[1]; body = body.slice(0, m.index) + body.slice(e);
+  }
+  body = body.replace(/\\suppressfloats(\[\w\])?/g, '');
+
+  const bibitems: PMNode[] = [], bios: PMNode[] = []; const cited: string[] = [];
+  let appendix = false, wantBib = false;
+  const paras = (t: string, out: PMNode[]) => { for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) { const f = inl(p); if (f.size) out.push(N.paragraph.create(null, f)); } };
+
+  function blocks(s: string, inList = false): PMNode[] {
+    const out: PMNode[] = []; let textStart = 0, i = 0;
+    const flush = (to: number) => { paras(s.slice(textStart, to), out); };
+    while (i < s.length) {
+      if (s[i] === '$' && s[i + 1] === '$') { const e = s.indexOf('$$', i + 2); if (e < 0) break; flush(i); out.push(equationNode(s.slice(i + 2, e), '[', labels)); i = textStart = e + 2; continue; }
+      if (s[i] !== '\\') { i++; continue; }
+      if (s[i + 1] === '[') { const e = s.indexOf('\\]', i); if (e < 0) break; flush(i); out.push(equationNode(s.slice(i + 2, e), '[', labels)); i = textStart = e + 2; continue; }
+      const m = /^\\([a-zA-Z]+)(\*?)/.exec(s.slice(i, i + 40)); if (!m) { i += 2; continue; }
+      const [all, name, star] = m;
+      const level = ['section', 'subsection', 'subsubsection', 'paragraph'].indexOf(name) + 1;
+      if (level && !inList) {
+        flush(i); const [, e0] = opt(s, i + all.length); let [g, e] = arg(s, e0); const lb: string[] = [];
+        g = g.replace(/\\label\s*\{([^}]*)\}/g, (_, l) => { lb.push(l); return ''; });
+        for (;;) { const l = /^\s*\\label\s*\{([^}]*)\}/.exec(s.slice(e)); if (!l) break; lb.push(l[1]); e += l[0].length; }
+        const id = lb[0] ?? newId('sec'); for (const l of lb) labels.set(l, id);
+        out.push(N.heading.create({ level, id, style: star ? 'star' : appendix && level === 1 ? 'appendix' : 'num' }, inl(g))); i = textStart = e; continue;
+      }
+      if (name === 'appendices' || name === 'appendix' || name === 'appendixes') { flush(i); appendix = true; i = textStart = i + all.length; continue; }
+      if (name === 'bibliography') { flush(i); wantBib = true; i = textStart = arg(s, i + all.length)[1]; continue; }
+      if (name !== 'begin') { i += all.length; continue; }
+      const [env, after] = arg(s, i + all.length); const close = matchEnd(s, after, env); if (close < 0) { i = after; continue; }
+      flush(i); const inner = s.slice(after, close), next = close + `\\end{${env}}`.length, base = env.replace('*', '');
+      let node: PMNode | PMNode[] | null = null;
+      if (/^(equation|align|alignat|gather|multline|eqnarray|displaymath|math|flalign|IEEEeqnarray)$/.test(base)) {
+        let b = inner; if (base === 'alignat') b = b.replace(/^\s*\{\d+\}/, '');
+        if (base === 'multline') b = `\\begin{gathered}${b}\\end{gathered}`;
+        node = equationNode(b, base === 'displaymath' ? '[' : env, labels);
+      } else if (base === 'subequations') node = blocks(inner);
+      else if (base === 'figure') node = figureNode(opt(inner, 0)[0] !== null ? inner.slice(opt(inner, 0)[1]) : inner, env.endsWith('*'), labels, asset);
+      else if (base === 'table') node = tableNode(inner, env.endsWith('*'), labels);
+      else if (base === 'itemize' || base === 'enumerate' || base === 'IEEEitemize' || base === 'IEEEenumerate') {
+        const items = splitItems(opt(inner, 0)[0] !== null ? inner.slice(opt(inner, 0)[1]) : inner).map((t) => {
+          let kids = blocks(t, true).filter((k) => ['paragraph', 'equation', 'bullet_list', 'ordered_list'].includes(k.type.name));
+          if (kids[0]?.type.name !== 'paragraph') kids = [N.paragraph.create(), ...kids]; return N.list_item.create(null, kids);
+        });
+        node = items.length ? N[/itemize/.test(base) ? 'bullet_list' : 'ordered_list'].create(null, items) : [];
+      } else if (base === 'thebibliography') {
+        const b = inner.slice(arg(inner, 0)[1]); node = [];
+        for (const part of b.split(/\\bibitem\b/).slice(1)) { const [, e0] = opt(part, 0); const [key, e] = arg(part, e0); bibitems.push(N.bibitem.create({ id: key.trim() }, inl(part.slice(e).replace(/\\(BIBentry\w+|newblock|hskip[^\\]*|providecommand[^\n]*)/g, '')))); }
+      } else if (base === 'IEEEbiography' || base === 'IEEEbiographynophoto') {
+        const [o, e0] = opt(inner, 0); const [nm, e] = arg(inner, e0); const ph = /\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/.exec(o ?? '')?.[1];
+        bios.push(N.biography.create({ photo: ph ? asset(ph) : '' }, [N.bio_name.create(null, inl(nm)), N.bio_text.create(null, inl(inner.slice(e)))])); node = [];
+      } else if (/^(center|flushleft|flushright|IEEEproof|proof|spacing|small|quote|quotation)$/.test(base) && !/proof/i.test(base)) node = blocks(inner);
+      if (node === null) node = N.raw_block.create({ latex: s.slice(i, next) });
+      out.push(...(Array.isArray(node) ? node : [node])); i = textStart = next;
+    }
+    flush(s.length);
+    return out;
+  }
+  let content = blocks(body);
+  if (!content.length) content = [N.paragraph.create()];
+  const front = [N.title.create(null, inl(title)), N.authors.create(null, inl(author.replace(/\n/g, ' '))),
+    N.thanks.create(null, thanks.length ? thanks.map((t) => N.paragraph.create(null, inl(t))) : N.paragraph.create()),
+    N.abstract.create(null, inl(abs?.[1] ?? '')), N.keywords.create(null, inl(kw?.[1] ?? ''))];
+  // Several labels can name one object (align rows); point references at the survivor.
+  const remap = (n: PMNode): PMNode => {
+    if (n.type.name === 'citation') { cited.push(...n.attrs.ids); return n; }
+    if (n.type.name === 'crossref') { const t = labels.get(n.attrs.target); return t && t !== n.attrs.target ? N.crossref.create({ ...n.attrs, target: t }, null, n.marks) : n; }
+    if (n.isLeaf) return n; const kids: PMNode[] = []; n.forEach((c) => kids.push(remap(c))); return n.copy(Fragment.fromArray(kids));
+  };
+  const head = front.map(remap), main = content.map(remap);
+  if (wantBib && !bibitems.length && opts.bib) bibitems.push(...opts.bib([...new Set(cited)]));
+  const attrs = { ...(journal || mb ? { journal } : {}), ...(mb ? { issue } : {}), running, preamble };
+  return N.doc.create(attrs, [...head, ...main, N.bibliography.create(null, bibitems), ...bios.map(remap)]);
+}
+function matchEnd(s: string, i: number, env: string): number {
+  const o = `\\begin{${env}}`, c = `\\end{${env}}`; let d = 1;
+  while (i < s.length) { const e = s.indexOf(c, i), b = s.indexOf(o, i); if (e < 0) return -1; if (b >= 0 && b < e) { d++; i = b + o.length; } else { if (!--d) return e; i = e + c.length; } }
+  return -1;
+}
+function splitItems(s: string): string[] {
+  const out: string[] = []; let d = 0, start = -1; const re = /\\(begin|end|item)\b(\s*\[[^\]]*\])?/g; let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) { if (m[1] === 'begin') d++; else if (m[1] === 'end') d--; else if (!d) { if (start >= 0) out.push(s.slice(start, m.index)); start = re.lastIndex; } }
+  if (start >= 0) out.push(s.slice(start)); return out;
+}
+const HAVE = new Set(['fontenc', 'inputenc', 'amsmath', 'amssymb', 'amsfonts', 'bm', 'cite', 'graphicx', 'xcolor', 'color', 'booktabs', 'multirow', 'array', 'subfig', 'textcomp', 'url', 'hyperref', 'subfigure', 'subcaption', 'caption', 'epsfig', 'epstopdf', 'times', 'mathptmx', 'balance']);
+function foreignPreamble(pre: string): string {
+  const out: string[] = []; let i = 0;
+  while ((i = pre.indexOf('\\', i)) >= 0) {
+    const m = /^\\([a-zA-Z@]+)\*?/.exec(pre.slice(i, i + 40)); if (!m) { i += 2; continue; }
+    let e = i + m[0].length; const start = i;
+    if (/^(re)?newcommand$|^providecommand$|^DeclareMathOperator$|^def$|^newtheorem$|^usepackage$|^newenvironment$/.test(m[1])) {
+      if (m[1] === 'def') { e = pre.indexOf('{', e); if (e < 0) break; e = group(pre, e)[1]; } else for (;;) { const j = skip(pre, e); if (pre[j] === '{') e = group(pre, j)[1]; else if (pre[j] === '[') e = group(pre, j, '[', ']')[1]; else if (pre[j] === '\\' && e === start + m[0].length && m[1] !== 'usepackage') e = j + /^\\([a-zA-Z@]+|.)/.exec(pre.slice(j))![0].length; else break; }
+      let text = pre.slice(start, e);
+      if (m[1] === 'usepackage') { const names = /\{([^}]*)\}/.exec(text)?.[1].split(',').map((x) => x.trim()).filter((x) => x && !HAVE.has(x)) ?? []; text = names.length ? text.replace(/\{[^}]*\}/, `{${names.join(',')}}`) : ''; }
+      if (text) out.push(text);
+    }
+    i = e;
+  }
+  return out.join('\n');
+}
+/** Simple macros from the preamble, so the editor can render equations that use them. */
+export function katexMacros(preamble: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of preamble.matchAll(/\\(?:re)?(?:newcommand|providecommand)\*?\s*\{?(\\[a-zA-Z]+)\}?\s*(?:\[\d\])?\s*(?=\{)/g)) out[m[1]] = group(preamble, m.index! + m[0].length)[0];
+  for (const m of preamble.matchAll(/\\DeclareMathOperator(\*?)\s*\{?(\\[a-zA-Z]+)\}?\s*\{([^}]*)\}/g)) out[m[2]] = `\\operatorname${m[1]}{${m[3]}}`;
+  return out;
+}

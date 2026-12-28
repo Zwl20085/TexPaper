@@ -1,0 +1,39 @@
+import type { Assets } from './assets';
+
+export interface BuildResult { pdf: Uint8Array | null; log: string; ms: number; passes: number; missing: string[]; tex: string }
+
+/** Talks to the TeX worker. Only the newest request is kept while one is running. */
+export class Engine {
+  private w: Worker; private ready: Promise<void>; private busy = false; private queued: (() => void) | null = null;
+  private ids = new WeakMap<Uint8Array, number>(); private n = 1;
+  constructor() { this.w = new Worker(new URL('tex/worker.js', document.baseURI)); this.ready = this.call({ cmd: 'init' }).then((r) => { if (r.error) throw new Error(r.error as string); }); }
+  private call(m: object): Promise<Record<string, unknown>> {
+    return new Promise((ok, no) => { this.w.onmessage = (e) => ok(e.data); this.w.onerror = (e) => no(new Error(e.message || 'LaTeX engine failed to load')); this.w.postMessage(m); });
+  }
+  async compile(tex: string, assets: Assets, used: Set<string>): Promise<BuildResult | null> {
+    if (this.busy) { this.queued?.(); const go = await new Promise<boolean>((ok) => { this.queued = () => ok(false); this.release = () => ok(true); }); if (!go) return null; }
+    this.busy = true;
+    try {
+      await this.ready;
+      const files = [...used].flatMap((name) => { const a = assets.get(name); if (!a) return []; let id = this.ids.get(a.data); if (!id) this.ids.set(a.data, id = this.n++); return [{ name: `figures/${name}`, id, data: a.data }]; });
+      const r = await this.call({ cmd: 'compile', tex, files });
+      return { pdf: r.pdf ? new Uint8Array(r.pdf as ArrayBuffer) : null, log: (r.log as string) || (r.error as string) || '', ms: (r.ms as number) ?? 0, passes: (r.passes as number) ?? 0, missing: (r.missing as string[]) ?? [], tex };
+    } finally { this.busy = false; const go = this.release; this.queued = null; this.release = null; go?.(); }
+  }
+  private release: (() => void) | null = null;
+}
+
+/** Content that sticks out of its column by more than a hair. */
+export function texOverfull(log: string): { pt: number; line: number } | null {
+  let worst: { pt: number; line: number } | null = null;
+  for (const m of log.replace(/\n(?=\S)/g, (_, i: number) => (log.lastIndexOf('\n', i - 1) === i - 80 ? '' : '\n')).matchAll(/Overfull \\hbox \(([\d.]+)pt too wide\) [^\n]*?at lines? (\d+)/g)) { const pt = Number(m[1]); if (pt > 8 && pt > (worst?.pt ?? 0)) worst = { pt, line: Number(m[2]) }; }
+  return worst;
+}
+
+/** First real error in a TeX log, with its line number. */
+export function texError(log: string): { message: string; line: number } | null {
+  const m = /^! (?:LaTeX Error: |Package (\w+) Error: )?(.+)$/m.exec(log); if (!m) return null;
+  const rest = log.slice(m.index); const l = /^l\.(\d+) ?(.*)$/m.exec(rest);
+  let message = m[2]; if (/Undefined control sequence/.test(message) && l) { const c = /(\\[a-zA-Z]+)\s*$/.exec(l[2]); if (c) message = `Unknown command ${c[1]}`; }
+  return { message, line: l ? Number(l[1]) : 0 };
+}

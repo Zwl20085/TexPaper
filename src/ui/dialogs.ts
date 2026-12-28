@@ -1,0 +1,94 @@
+import type { Node as PMNode } from 'prosemirror-model';
+import type { Numbering } from '../numbering';
+import { refText } from '../numbering';
+import { renderMath } from '../math';
+import { formatEntry, parseBibtex } from '../bibtex';
+import { newId, schema } from '../schema';
+import { h, modal, plain, primary } from './dom';
+
+const PALETTE: [string, string][][] = [
+  [['\\frac{a}{b}', '\\frac{#@}{#?}'], ['\\sqrt{x}', '\\sqrt{#@}'], ['x^{n}', '#@^{#?}'], ['x_{n}', '#@_{#?}'], ['x_{n}^{m}', '#@_{#?}^{#?}'], ['\\sum_{i}^{n}', '\\sum_{#?}^{#?}'], ['\\int_{a}^{b}', '\\int_{#?}^{#?}'], ['\\lim_{x}', '\\lim_{#?}'], ['\\frac{\\mathrm{d}x}{\\mathrm{d}t}', '\\frac{\\mathrm{d}#?}{\\mathrm{d}#?}'], ['\\dot{x}', '\\dot{#@}'], ['\\hat{x}', '\\hat{#@}'], ['\\bar{x}', '\\bar{#@}'], ['\\mathbf{A}', '\\mathbf{#@}'], ['\\mathrm{ab}', '\\mathrm{#@}'],
+    ['\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}', '\\begin{bmatrix}#?&#?\\\\#?&#?\\end{bmatrix}'], ['\\begin{cases}a\\\\b\\end{cases}', '\\begin{cases}#?&#?\\\\#?&#?\\end{cases}']],
+  ['alpha', 'beta', 'gamma', 'delta', 'varepsilon', 'eta', 'theta', 'lambda', 'mu', 'pi', 'rho', 'sigma', 'tau', 'varphi', 'psi', 'omega', 'Delta', 'Phi', 'Psi', 'Omega', 'Sigma'].map((s) => [`\\${s}`, `\\${s}`] as [string, string]),
+  ['times', 'cdot', 'pm', 'leq', 'geq', 'neq', 'approx', 'propto', 'infty', 'partial', 'nabla', 'in', 'forall', 'rightarrow', 'Rightarrow', 'angle', 'parallel', 'perp'].map((s) => [`\\${s}`, `\\${s}`] as [string, string]),
+];
+interface MathField extends HTMLElement { value: string; getValue(f?: string): string; setValue(v: string, o?: object): void; insert(s: string, o?: object): boolean; mathVirtualKeyboardPolicy: string; smartFence: boolean }
+let mathlive: Promise<unknown> | null = null;
+export const loadMathlive = () => (mathlive ??= Promise.all([import('mathlive'), import('mathlive/fonts.css')]).then(([m]) => { m.MathfieldElement.soundsDirectory = null; m.MathfieldElement.fontsDirectory = null; return customElements.whenDefined('math-field'); }));
+
+export interface MathResult { latex: string; numbered: boolean; display: boolean }
+export async function equationDialog(init: MathResult): Promise<MathResult | null> {
+  await loadMathlive(); let out: MathResult | null = null;
+  await modal('Equation', (close) => {
+    const mf = document.createElement('math-field') as MathField; mf.mathVirtualKeyboardPolicy = 'manual'; mf.setAttribute('aria-label', 'Equation'); const src = h('textarea', { spellcheck: false, rows: 3, value: init.latex, 'aria-label': 'LaTeX' }); const prev = h('div', { class: 'eqprev' });
+    // The visual field cannot hold every construct; multi-line LaTeX is edited as source.
+    const visual = (s: string) => !/\\\\|&/.test(s.replace(/\\begin\{(\w+\*?)\}[\s\S]*?\\end\{\1\}/g, '')) && !/\\begin\{(aligned|split|gathered)/.test(s);
+    let from: 'mf' | 'src' | null = null; const show = () => { prev.innerHTML = src.value.trim() ? renderMath(src.value, true) : ''; mf.classList.toggle('off', !visual(src.value)); };
+    const num = h('input', { type: 'checkbox', checked: init.numbered }), disp = h('input', { type: 'checkbox', checked: init.display });
+    // The visual field reports edits a moment late, so read it directly when closing.
+    let mf0 = ''; const pull = () => mf.getValue('latex').replace(/\\placeholder\{([^{}]*)\}/g, '$1');
+    const ok = () => { if (visual(src.value) && document.activeElement === mf && pull() !== mf0) src.value = pull(); out = { latex: src.value.trim(), numbered: num.checked, display: disp.checked }; close(); };
+    src.addEventListener('input', () => { if (visual(src.value)) { from = 'src'; mf.setValue(src.value, { silenceNotifications: true }); from = null; } show(); });
+    mf.addEventListener('input', () => { if (from) return; src.value = mf.getValue('latex').replace(/\\placeholder\{([^{}]*)\}/g, '$1'); show(); });
+    const enter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (e.target === mf && !e.shiftKey))) { e.preventDefault(); e.stopPropagation(); ok(); } }; mf.addEventListener('keydown', enter, true); src.addEventListener('keydown', enter);
+    const pal = h('div', { class: 'palette' }, ...PALETTE.map((g) => h('div', { class: 'prow' }, ...g.map(([show1, ins]) => { const b = h('button', { type: 'button', title: show1, 'aria-label': show1, onclick: () => { if (visual(src.value) || !src.value) { mf.insert(ins, { focus: true, format: 'latex' }); src.value = mf.getValue('latex').replace(/\\placeholder\{([^{}]*)\}/g, '$1'); } else { src.setRangeText(ins.replace(/#[@?]/g, ''), src.selectionStart, src.selectionEnd, 'end'); src.focus(); } show(); } }); b.innerHTML = renderMath(show1, false); return b; }))));
+    return { body: [pal, h('label', { class: 'lab' }, 'Type here'), mf, h('label', { class: 'lab' }, 'LaTeX (use && to align and \\\\ for a new line)'.replace('&&', '&')), src, h('label', { class: 'lab' }, 'Preview'), prev, h('div', { class: 'checks' }, h('label', {}, disp, ' On its own line'), h('label', {}, num, ' Numbered'))],
+      actions: [plain('Cancel', close), primary('OK', ok)], onOpen: () => { if (visual(init.latex)) mf.setValue(init.latex, { silenceNotifications: true }); mf0 = pull(); show(); setTimeout(() => (visual(init.latex) ? mf : src).focus(), 30); } };
+  }, 'eqdlg');
+  return out;
+}
+
+export interface CiteResult { ids: string[]; add: PMNode[] }
+/** One place to pick existing references and to add new ones. */
+export async function citeDialog(doc: PMNode, num: Numbering, selected: string[], addOnly = false): Promise<CiteResult | null> {
+  let out: CiteResult | null = null; const chosen = new Set(selected); const added: PMNode[] = [];
+  await modal(addOnly ? 'Add references' : 'Citation', (close) => {
+    const items: { id: string; text: string; n: string }[] = []; doc.descendants((n) => { if (n.type.name === 'bibitem') items.push({ id: n.attrs.id, text: n.textContent || '(empty reference)', n: num.targets.get(n.attrs.id)?.num ?? '' }); return !n.isTextblock; });
+    const list = h('div', { class: 'picklist' }), q = h('input', { type: 'search', placeholder: 'Search references', 'aria-label': 'Search references' });
+    const draw = () => { const s = q.value.toLowerCase(); const vis = items.filter((i) => i.text.toLowerCase().includes(s)); list.replaceChildren(...(vis.length ? vis.map((i) => h('label', {}, h('input', { type: 'checkbox', checked: chosen.has(i.id), onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) chosen.add(i.id); else chosen.delete(i.id); } }), h('b', {}, i.n ? `[${i.n}]` : 'new'), h('span', {}, i.text))) : [h('p', { class: 'hint' }, items.length ? 'Nothing matches.' : 'No references yet. Paste one below.')])); };
+    q.addEventListener('input', draw); draw();
+    const ta = h('textarea', { rows: 6, spellcheck: false, placeholder: '@article{…}  or one plain reference per line', 'aria-label': 'New references' }), msg = h('p', { class: 'hint' }, 'Paste BibTeX (IEEE Xplore, Google Scholar, Zotero) or plain text. BibTeX is formatted in IEEE style.');
+    const add = (): boolean => {
+      const s = ta.value.trim(); if (!s) return true; const have = new Set([...items.map((i) => i.id)]); let nodes: PMNode[];
+      if (s.includes('@')&& /@\w+\s*[{(]/.test(s)) { nodes = parseBibtex(s).map(formatEntry); if (!nodes.length) { msg.textContent = 'That BibTeX could not be read. Check the braces.'; msg.classList.add('err'); return false; } }
+      else nodes = s.split(/\n+/).map((l) => l.replace(/^\s*\[\d+\]\s*/, '').trim()).filter(Boolean).map((l) => schema.nodes.bibitem.create({ id: newId('ref') }, schema.text(l)));
+      let dup = 0; for (const n of nodes) { if (have.has(n.attrs.id)) { dup++; chosen.add(n.attrs.id); continue; } have.add(n.attrs.id); added.push(n); items.push({ id: n.attrs.id, text: n.textContent, n: '' }); chosen.add(n.attrs.id); }
+      ta.value = ''; msg.classList.remove('err'); msg.textContent = `${nodes.length - dup} added${dup ? `, ${dup} already in the list` : ''}.`; draw(); return true;
+    };
+    const ok = () => { if (!add()) return; out = { ids: addOnly ? [] : [...chosen], add: added }; close(); };
+    return { body: [...(addOnly ? [] : [q, list, h('h3', {}, 'Add a new reference')]), ta, msg], actions: [...(addOnly ? [] : [plain('Add to list', () => void add())]), plain('Cancel', close), primary(addOnly ? 'Add' : 'Insert', ok)], onOpen: () => (addOnly || !items.length ? ta : q).focus() };
+  });
+  return out;
+}
+
+export async function xrefDialog(num: Numbering): Promise<{ target: string; bare: boolean } | null> {
+  let out: { target: string; bare: boolean } | null = null;
+  await modal('Cross-reference', (close) => {
+    const kinds = [['fig', 'Figures'], ['tab', 'Tables'], ['eq', 'Equations'], ['sec', 'Sections']] as const; const bare = h('input', { type: 'checkbox' }); const list = h('div', { class: 'picklist' });
+    for (const [k, name] of kinds) {
+      const it = [...num.targets].filter(([, t]) => t.kind === k); if (!it.length) continue; list.append(h('h3', {}, name));
+      for (const [id, t] of it) { const text = h('span', {}); if (k === 'eq') text.innerHTML = renderMath(t.text, false); else text.textContent = t.text || '(no caption)'; list.append(h('button', { type: 'button', class: 'pick', onclick: () => { out = { target: id, bare: bare.checked }; close(); } }, h('b', {}, refText(t, false)), text)); }
+    }
+    if (!list.children.length) list.append(h('p', { class: 'hint' }, 'Add a figure, table, numbered equation or heading first.'));
+    return { body: [list, h('div', { class: 'checks' }, h('label', {}, bare, ' Number only'))], actions: [plain('Cancel', close)] };
+  });
+  return out;
+}
+
+export async function infoDialog(attrs: Record<string, string>): Promise<Record<string, string> | null> {
+  let out: Record<string, string> | null = null;
+  await modal('Paper details', (close) => {
+    const f = (k: string, label: string, ph = '') => { const i = h('input', { value: attrs[k], placeholder: ph }); return { k, i, row: h('label', { class: 'field' }, label, i) }; };
+    const fs = [f('journal', 'Journal name in the page header'), f('issue', 'Volume line', 'VOL. XX, NO. X, XXXX 2026'), f('running', 'Header on odd pages', 'AUTHOR et al.: SHORT TITLE')]; const pre = h('textarea', { rows: 6, spellcheck: false, value: attrs.preamble });
+    return { body: [...fs.map((x) => x.row), h('details', { open: !!attrs.preamble }, h('summary', {}, 'Extra LaTeX preamble (macros and packages)'), pre)], actions: [plain('Cancel', close), primary('Save', () => { out = { preamble: pre.value }; for (const x of fs) out[x.k] = x.i.value.trim(); close(); })] };
+  });
+  return out;
+}
+export async function textDialog(title: string, value: string, o: { hint?: string; code?: boolean; ok?: string } = {}): Promise<string | null> {
+  let out: string | null = null;
+  await modal(title, (close) => { const t = h('textarea', { rows: o.code ? 12 : 4, value, spellcheck: !o.code, class: o.code ? 'code' : '', 'aria-label': title }); return { body: [t, o.hint && h('p', { class: 'hint' }, o.hint)].filter(Boolean) as Node[], actions: [plain('Cancel', close), primary(o.ok ?? 'OK', () => { out = t.value; close(); })], onOpen: () => t.focus() }; });
+  return out;
+}
+export async function confirmDialog(title: string, text: string, ok: string): Promise<boolean> { let r = false; await modal(title, (close) => ({ body: [h('p', {}, text)], actions: [plain('Cancel', close), primary(ok, () => { r = true; close(); })] })); return r; }
+export const listDialog = (title: string, intro: string, items: string[]) => modal(title, (close) => ({ body: [h('p', {}, intro), h('ul', { class: 'issues' }, ...items.map((i) => h('li', {}, i)))], actions: [primary('OK', close)] }));
+export const logDialog = (log: string) => modal('LaTeX log', (close) => ({ body: [h('pre', { class: 'log' }, log)], actions: [primary('Close', close)] }), 'widedlg');

@@ -1,0 +1,114 @@
+\documentclass[journal]{IEEEtran}
+\usepackage{amsmath,graphicx,cite}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\DeclareMathOperator{\diag}{diag}
+\begin{document}
+\title{Stress Test: \textit{Every} Construct with $H_\infty$ \& 100\% Coverage}
+\author{Ana~B.~C\'ordoba,~\IEEEmembership{Senior Member,~IEEE,} J\"org~M\"uller% comment
+\thanks{Manuscript received May 1.}\thanks{Footnote two, e-mail: a\_b@example.org.}}
+\markboth{IEEE Transactions on Testing, Vol.~1, No.~2, May~2026}{Author \MakeLowercase{\textit{et al.}}: Stress}
+\maketitle
+\begin{abstract}
+Abstract with math $x_1 \leq \frac{a}{b}$, ``quotes,'' and an en-dash 1--2.
+\end{abstract}
+\begin{IEEEkeywords}
+One, two, three.
+\end{IEEEkeywords}
+\section{Introduction}
+\label{sec:i}
+\IEEEPARstart{S}{tress} text cites \cite{c}, \cite{a,b,c,d} and \cite{a, d}. See Fig.~\ref{fig:sub}, Figs.~\ref{fig:wide} and \ref{fig:sub}, Table~\ref{tab:m}, \eqref{eq:max}, (\ref{eq:al}) and Section~\ref{sec:sub}. Temperature 25~$^{\circ}$C, 5\,\textmu{}F, \textbf{bold \textit{both}}, \texttt{code\_x}, H\textsubscript{2}O, m\textsuperscript{2}, \textcolor{blue}{revised text}, a footnote\footnote{Some note.} here, Greek α and Ω, \url{https://example.org/a_b}.
+% a full comment line
+Second line of same paragraph.
+
+New paragraph:
+\begin{equation}
+\label{eq:max}
+\nabla\times\vect{E} = -\frac{\partial \vect{B}}{\partial t},\quad \oint_C \vect{H}\cdot\mathrm{d}\vect{l} = \iint_S \left(\vect{J}+\frac{\partial\vect{D}}{\partial t}\right)\cdot\mathrm{d}\vect{S}
+\end{equation}
+where $\vect{E}$ is the field.
+\begin{align}
+a &= b + c \label{eq:al}\\
+d &= \sum_{k=0}^{N-1} x_k e^{-j2\pi kn/N} \nonumber
+\end{align}
+\subsection{Sub Section}\label{sec:sub}
+\begin{equation*}
+f(x)=\begin{cases} \sqrt[3]{x}, & x>0\\ 0, & \text{otherwise}\end{cases}
+\end{equation*}
+\[ \begin{bmatrix} \dot{x} \\ \hat{y} \end{bmatrix} = \begin{bmatrix} a_{11} & a_{12} \\ a_{21} & a_{22}\end{bmatrix}\bar{u} + \overline{AB} + \underbrace{p+q}_{\text{sum}} + \tilde{z} + \vec{v} + \lim_{x\to 0}\frac{\sin x}{x} + \diag(\mathcal{L},\mathbb{R}) + \left|\int_0^\infty g\,\mathrm{d}t\right| + \max_{i} \lVert w_i \rVert_2 + \overset{!}{=} \]
+\subsubsection{Third Level}
+\begin{enumerate}
+\item First item with $a^2$.
+\item Second
+\begin{itemize}
+\item nested one
+\item nested two
+\end{itemize}
+\end{enumerate}
+\paragraph{Fourth Level} Text of fourth.
+\begin{figure}[!t]
+\centering
+\subfloat[First]{\includegraphics[width=0.48\linewidth]{figs/one.png}\label{fig:s1}}
+\hfil
+\subfloat[Second, with comma]{\includegraphics[width=0.48\linewidth]{figs/two.png}}
+\caption{Two subfigures: (a) one and (b) two.}
+\label{fig:sub}
+\end{figure}
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.8\textwidth]{figs/one.png}
+\caption{A wide figure.}\label{fig:wide}
+\end{figure*}
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.3}
+\caption{Merged Cells}
+\label{tab:m}
+\centering
+\begin{tabular}{|l|c|c|}
+\hline
+\multirow{2}{*}{Case} & \multicolumn{2}{c|}{Loss (W)} \\ \cline{2-3}
+ & Low & High \\ \hline
+A & 1.0 & 2.0 \\ \hline
+B & 1.5 & $\pm 2.5$ \\ \hline
+\end{tabular}
+\end{table}
+\begin{table*}[!t]
+\caption{Long Text That Must Wrap}
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Method} & \textbf{Description} & \textbf{Remark} \\
+\midrule
+Method one & A long description that goes on for quite a while so that the column has to wrap over several lines in the paper, no matter what & Another remark that is long enough to need more than one line in the final paper \\
+Method two & Short & Short \\
+\bottomrule
+\end{tabular}
+\end{table*}
+\begin{algorithm}
+\caption{Unknown to the editor}
+\begin{algorithmic}[1]
+\State $x \gets 0$
+\While{$x < N$}
+\State $x \gets x + 1$
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+\appendices
+\section{Proof of Something}
+Appendix text.
+\section*{Acknowledgment}
+Thanks to all.
+\begin{thebibliography}{1}
+\bibitem{a} A. A, ``Title a,'' \emph{J. A}, vol. 1, 2001.
+\bibitem{b} B. B, ``Title b,'' \emph{J. B}, vol. 2, 2002.
+\bibitem{c} C. C, ``Title c,'' \emph{J. C}, vol. 3, 2003.
+\bibitem{d} D. D, ``Title d,'' \emph{J. D}, vol. 4, 2004.
+\end{thebibliography}
+\begin{IEEEbiography}[{\includegraphics[width=1in,height=1.25in,clip,keepaspectratio]{figs/two.png}}]{Ana B. C\'ordoba}
+(Senior Member, IEEE) received the degree. More text that fills some lines of the biography so the photo has something next to it, and then some more words to be sure.
+\end{IEEEbiography}
+\begin{IEEEbiographynophoto}{J\"org M\"uller}
+received nothing.
+\end{IEEEbiographynophoto}
+\end{document}

@@ -1,0 +1,32 @@
+import { createElement, type IconNode } from 'lucide';
+
+type Child = Node | string | null | undefined | false;
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Child[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === false || v === null) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v as EventListener); else if (k === 'class') e.className = v as string; else if (k in e && k !== 'list' && k !== 'style') (e as unknown as Record<string, unknown>)[k] = v; else e.setAttribute(k, v === true ? '' : String(v));
+  }
+  e.append(...kids.filter((x): x is Node | string => !!x)); return e;
+}
+export const icon = (n: IconNode, size = 18) => { const s = createElement(n, { width: size, height: size, 'stroke-width': 1.6 }); s.setAttribute('aria-hidden', 'true'); return s; };
+
+/** Modal dialog. `build` gets a close function; resolves when the dialog is gone. */
+export function modal(title: string, build: (close: () => void, d: HTMLDialogElement) => { body: Node[]; actions?: HTMLElement[]; onOpen?: () => void }, cls = ''): Promise<void> {
+  return new Promise((ok) => {
+    const d = h('dialog', { class: `modal ${cls}`, 'aria-label': title }); const close = () => d.close(); const b = build(close, d);
+    d.append(h('header', {}, h('h2', {}, title), h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: close }, '×')), h('div', { class: 'mbody' }, ...b.body)); if (b.actions) d.append(h('footer', {}, ...b.actions));
+    d.addEventListener('close', () => { d.remove(); ok(); }); document.body.append(d); d.showModal(); b.onOpen?.();
+  });
+}
+export const primary = (label: string, onclick: () => void) => h('button', { class: 'primary', type: 'button', onclick }, label);
+export const plain = (label: string, onclick: () => void) => h('button', { class: 'plain', type: 'button', onclick }, label);
+
+export function popup(anchor: HTMLElement, body: HTMLElement) {
+  document.querySelector('.popup')?.remove(); const r = anchor.getBoundingClientRect(); const p = h('div', { class: 'popup' }, body); document.body.append(p);
+  p.style.top = `${r.bottom + 4}px`; p.style.left = `${Math.max(8, Math.min(r.left, innerWidth - p.offsetWidth - 8))}px`;
+  const off = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !p.contains(e.target as Node)) done(); }; const done = () => { p.remove(); removeEventListener('pointerdown', off, true); removeEventListener('keydown', off, true); };
+  setTimeout(() => { addEventListener('pointerdown', off, true); addEventListener('keydown', off, true); }); return done;
+}
+let toastT: ReturnType<typeof setTimeout>;
+export function toast(msg: string, ms = 4500) { document.querySelector('.toast')?.remove(); const t = h('div', { class: 'toast', role: 'status' }, msg); document.body.append(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), ms); }

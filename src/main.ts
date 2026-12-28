@@ -1,0 +1,228 @@
+import 'prosemirror-view/style/prosemirror.css';
+import 'prosemirror-gapcursor/style/gapcursor.css';
+import 'prosemirror-tables/style/tables.css';
+import 'katex/dist/katex.min.css';
+import './style.css';
+import { AllSelection, EditorState, NodeSelection, TextSelection, type Command } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
+import { history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
+import { keymap } from 'prosemirror-keymap';
+import { baseKeymap, toggleMark } from 'prosemirror-commands';
+import { dropCursor } from 'prosemirror-dropcursor';
+import { gapCursor } from 'prosemirror-gapcursor';
+import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, isInTable, mergeCells, splitCell, tableEditing, toggleHeaderRow } from 'prosemirror-tables';
+import { DOMSerializer, type MarkType, type Node as PMNode } from 'prosemirror-model';
+import * as I from 'lucide';
+import { Assets } from './assets';
+import { blankDoc, makeTable, newId, schema, type FigImage } from './schema';
+import { find, findKey, goTo, jump, numbering, numberingKey, placeholders } from './plugins';
+import { nodeViews } from './nodeviews';
+import * as C from './commands';
+import { Engine, texError, texOverfull, type BuildResult } from './engine';
+import { PdfView } from './pdfview';
+import { toLatex } from './latex/export';
+import { katexMacros } from './latex/parse';
+import { setMacros } from './math';
+import { deletePaper, listPapers, loadPaper, openFile, savePaper, toZip, usedAssets } from './storage';
+import { Ribbon, type Tab } from './ui/ribbon';
+import { h, icon, popup, toast } from './ui/dom';
+import { citeDialog, confirmDialog, equationDialog, infoDialog, listDialog, logDialog, textDialog, xrefDialog } from './ui/dialogs';
+import { sampleDoc } from './sample';
+
+const N = schema.nodes, M = schema.marks;
+const assets = new Assets(); let paperId = ''; let paperName = 'Untitled paper'; let view: EditorView; let handle: FileSystemFileHandle | null = null;
+let build: BuildResult | null = null; let lines: [number, number][] = [];
+const num = () => numberingKey.getState(view.state)!.num;
+const run = (c: Command) => { c(view.state, view.dispatch, view); view.focus(); };
+
+// ---------- layout ----------
+const nameBox = h('input', { class: 'name', 'aria-label': 'Paper name', spellcheck: false, onchange: () => { paperName = nameBox.value.trim() || 'Untitled paper'; nameBox.value = paperName; dirty(); } });
+const saved = h('span', { class: 'saved', role: 'status' }); const words = h('span'); const buildInfo = h('button', { class: 'build', type: 'button', onclick: () => showProblem() }); const zoomLab = h('span', { class: 'zl' });
+const page = h('div', { class: 'page' }); const canvas = h('main', { class: 'canvas' }, page); const outline = h('nav', { class: 'outline', 'aria-label': 'Navigation' }); const pdfHost = h('div', { class: 'pdfhost' }); const splitter = h('div', { class: 'splitter', role: 'separator', 'aria-orientation': 'vertical' });
+const pdfPane = h('aside', { class: 'pdfpane' }, h('div', { class: 'ph' }, h('b', {}, 'LaTeX page'), h('span', { class: 'hint' }, 'Double-click text to find it in the editor')), pdfHost); const findBar = h('div', { class: 'findbar', hidden: true });
+const qa = (ic: I.IconNode, t: string, f: () => void) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: f, onmousedown: (e: Event) => e.preventDefault() }, icon(ic, 16));
+const top = h('div', { class: 'top' }, qa(I.Save, 'Save (Ctrl+S)', () => void save()), qa(I.Undo2, 'Undo (Ctrl+Z)', () => run(undo)), qa(I.Redo2, 'Redo (Ctrl+Y)', () => run(redo)), h('span', { class: 'grow' }), nameBox, saved, h('span', { class: 'grow' }));
+
+// ---------- actions ----------
+const has = (m: MarkType) => (s: EditorState) => { const { from, to, empty, $from } = s.selection; return empty ? !!m.isInSet(s.storedMarks ?? $from.marks()) : s.doc.rangeHasMark(from, to, m); };
+const mark = (m: MarkType, ic: I.IconNode, label: string, tip = label) => ({ label, tip, icon: ic, run: () => run(toggleMark(m)), active: has(m) });
+
+async function equation(display: boolean) {
+  const r = await equationDialog({ latex: '', numbered: true, display }); view.focus(); if (!r?.latex) return;
+  run(r.display ? C.insertBlock(N.equation.create({ latex: r.latex, numbered: r.numbered, id: newId('eq') }), true) : C.insertInline(N.inline_math.create({ latex: r.latex })));
+}
+async function editMath(pos: number) {
+  const n = view.state.doc.nodeAt(pos); if (!n) return; const block = n.type === N.equation; const r = await equationDialog({ latex: n.attrs.latex, numbered: block ? n.attrs.numbered : true, display: block }); if (!r) return view.focus();
+  let tr = view.state.tr; if (!r.latex) tr = tr.delete(pos, pos + n.nodeSize);
+  else if (r.display === block) tr = tr.setNodeMarkup(pos, null, block ? { ...n.attrs, latex: r.latex, numbered: r.numbered } : { latex: r.latex });
+  else if (block) tr = tr.replaceWith(pos, pos + n.nodeSize, N.paragraph.create(null, N.inline_math.create({ latex: r.latex })));
+  else { view.dispatch(tr.delete(pos, pos + 1).setSelection(TextSelection.create(tr.doc, pos))); return run(C.insertBlock(N.equation.create({ latex: r.latex, numbered: r.numbered, id: newId('eq') }), true)); }
+  view.dispatch(tr); view.focus();
+}
+async function editRaw(pos: number) { const n = view.state.doc.nodeAt(pos); if (!n) return; const v = await textDialog('LaTeX code', n.attrs.latex, { code: true, hint: 'This code goes into the PDF as is. Word export leaves it as highlighted text.' }); if (v !== null) view.dispatch(v.trim() ? view.state.tr.setNodeAttribute(pos, 'latex', v) : view.state.tr.delete(pos, pos + n.nodeSize)); view.focus(); }
+async function cite() {
+  const sel = view.state.selection; const cur = sel instanceof NodeSelection && sel.node.type === N.citation ? sel.node : null; const r = await citeDialog(view.state.doc, num(), cur?.attrs.ids ?? []); view.focus(); if (!r) return;
+  // References first, so the citation resolves in the same undo step.
+  let tr = view.state.tr; const b = C.bibPos(tr.doc); const end = b + tr.doc.nodeAt(b)!.nodeSize - 1; if (r.add.length) tr = tr.insert(end, r.add);
+  if (r.ids.length) { if (cur) tr = tr.setNodeAttribute(sel.from, 'ids', r.ids); else if (sel.$from.parent.inlineContent) tr = tr.replaceSelectionWith(N.citation.create({ ids: r.ids })); else toast('Put the cursor in the text first, then insert the citation.'); } else if (cur) tr = tr.delete(sel.from, sel.to);
+  view.dispatch(tr.scrollIntoView());
+}
+async function addRefs() { const r = await citeDialog(view.state.doc, num(), [], true); view.focus(); if (r?.add.length) { const b = C.bibPos(view.state.doc); view.dispatch(view.state.tr.insert(b + view.state.doc.nodeAt(b)!.nodeSize - 1, r.add)); toast(`${r.add.length} reference${r.add.length > 1 ? 's' : ''} added at the end of the paper.`); } }
+async function xref() { const r = await xrefDialog(num()); view.focus(); if (r) run(C.insertInline(N.crossref.create(r))); }
+const pick = (accept: string, multiple = false) => new Promise<File[]>((ok) => { const i = h('input', { type: 'file', accept, multiple }); i.onchange = () => ok([...(i.files ?? [])]); i.oncancel = () => ok([]); i.click(); });
+const PICS = '.png,.jpg,.jpeg,.svg,.pdf,.gif,.webp,.bmp';
+async function addPictures(files: File[]): Promise<FigImage[]> {
+  const out: FigImage[] = []; for (const f of files) try { out.push({ asset: await assets.add(f, f.name), width: 1, sub: '' }); } catch (e) { toast((e as Error).message); }
+  const w = out.length > 1 ? 0.48 : 1; return out.map((i) => ({ ...i, width: w }));
+}
+async function figure(files?: File[]) { const images = await addPictures(files ?? await pick(PICS, true)); if (images.length) run(C.insertBlock(N.figure.create({ id: newId('fig'), images }, N.caption.create()))); }
+async function morePictures() { const e = C.enclosing(view.state, N.figure); if (!e) return; const add = await addPictures(await pick(PICS, true)); if (!add.length) return; const all = [...e.node.attrs.images, ...add] as FigImage[]; const w = all.length > 1 ? 0.48 : 1; view.dispatch(view.state.tr.setNodeAttribute(e.pos, 'images', all.map((i) => ({ ...i, width: Math.min(i.width, w) })))); }
+async function subcaptions() { const e = C.enclosing(view.state, N.figure); if (!e) return; const im = e.node.attrs.images as FigImage[]; const v = await textDialog('Subfigure captions', im.map((i) => i.sub).join('\n'), { hint: 'One line for each picture: (a), (b), …' }); if (v !== null) { const l = v.split('\n'); view.dispatch(view.state.tr.setNodeAttribute(e.pos, 'images', im.map((i, k) => ({ ...i, sub: (l[k] ?? '').trim() })))); } }
+function tablePicker(a: HTMLElement) {
+  const lab = h('div', { class: 'hint' }, 'Insert table'); const g = h('div', { class: 'tgrid' }); const cells: HTMLElement[] = [];
+  for (let r = 1; r <= 8; r++) for (let c = 1; c <= 8; c++) { const b = h('button', { type: 'button', 'aria-label': `${r} rows, ${c} columns`, onmouseenter: () => { lab.textContent = `${r} × ${c} table`; cells.forEach((x, i) => x.classList.toggle('on', Math.floor(i / 8) < r && i % 8 < c)); }, onclick: () => { done(); run(C.insertBlock(makeTable(r, c))); } }); cells.push(b); g.append(b); }
+  const done = popup(a, h('div', {}, lab, g));
+}
+function symbols(a: HTMLElement) { const g = h('div', { class: 'sgrid' }, ...[...'αβγδεζηθλμπρστφχψωΓΔΘΛΣΦΨΩ±×÷·°µ≤≥≠≈∞→←↔−–—…§†‡•½²³'].map((c) => h('button', { type: 'button', onclick: () => { done(); view.dispatch(view.state.tr.insertText(c)); view.focus(); } }, c))); const done = popup(a, g); }
+async function biography() { const f = await pick('.png,.jpg,.jpeg'); let photo = ''; if (f[0]) photo = (await addPictures([f[0]]))[0]?.asset ?? ''; const end = view.state.doc.content.size; const tr = view.state.tr.insert(end, N.biography.create({ photo }, [N.bio_name.create(), N.bio_text.create()])); view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 2)).scrollIntoView()); view.focus(); }
+async function info() { const a = view.state.doc.attrs; const r = await infoDialog(a as Record<string, string>); if (r) { let tr = view.state.tr; for (const [k, v] of Object.entries(r)) if (v !== a[k]) tr = tr.setDocAttribute(k, v); if (tr.docChanged) view.dispatch(tr); } view.focus(); }
+
+function download(b: Blob, name: string) { const a = h('a', { href: URL.createObjectURL(b), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+const fileName = (ext: string) => `${paperName.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'paper'}.${ext}`;
+async function save(as = false) {
+  const blob = await toZip(view.state.doc, assets); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
+  if (picker) try {
+    if (!handle || as) handle = await picker({ suggestedName: fileName('zip'), types: [{ description: 'LaTeX project', accept: { 'application/zip': ['.zip'] } }] });
+    const w = await handle.createWritable(); await w.write(blob); await w.close(); toast(`Saved to ${handle.name}`); return;
+  } catch (e) { if ((e as Error).name === 'AbortError') return; handle = null; }
+  download(blob, fileName('zip'));
+}
+async function exportWord() {
+  toast('Making the Word file…'); const { toDocx } = await import('./docx/export'); const r = await toDocx(view.state.doc, (n) => assets.get(n));
+  download(new Blob([r.blob as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), fileName('docx')); if (r.warnings.length) await listDialog('Word file saved, with notes', 'These parts could not be turned into Word objects. Check them in Word:', r.warnings); else toast('Word file saved.');
+}
+async function exportPdf() { clearTimeout(buildT); await compile(); if (build?.pdf && !texError(build.log)) { download(new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), fileName('pdf')); toast('PDF saved.'); } else { toast('The PDF could not be built. See the LaTeX problem at the bottom.'); } }
+
+async function setPaper(doc: PMNode, id: string, name: string) {
+  paperId = id; paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); dirty();
+}
+async function openPaper(file?: File) {
+  const f = file ?? (await pick('.zip,.tex'))[0]; if (!f) return; await flush();
+  const tmp = new Assets(); try { const r = await openFile(f, tmp); assets.clear(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(zip|tex)$/i, '')); if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
+}
+async function newPaper() { await flush(); assets.clear(); await setPaper(blankDoc(), crypto.randomUUID(), 'Untitled paper'); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }
+async function fileMenu(a: HTMLElement) {
+  const m = h('div', { class: 'menu' }); const it = (ic: I.IconNode, t: string, f: () => void, sub = '') => m.append(h('button', { type: 'button', onclick: () => { done(); f(); } }, icon(ic, 18), h('span', {}, t), sub && h('small', {}, sub)));
+  it(I.FilePlus, 'New', () => void newPaper()); it(I.FolderOpen, 'Open…', () => void openPaper(), '.zip or .tex'); it(I.Save, 'Save', () => void save(), 'Ctrl+S'); it(I.SaveAll, 'Save as…', () => void save(true)); m.append(h('hr'));
+  it(I.FileText, 'Export to Word', () => void exportWord(), '.docx'); it(I.FileDown, 'Export to PDF', () => void exportPdf(), '.pdf'); it(I.FileCode, 'Export LaTeX project', () => void toZip(view.state.doc, assets).then((b) => download(b, fileName('zip'))), '.zip'); m.append(h('hr')); it(I.Settings2, 'Paper details…', () => void info()); it(I.BookOpen, 'Open the sample paper', () => void (async () => { await flush(); assets.clear(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })());
+  const done = popup(a, m); const old = (await listPapers().catch(() => [])).filter((p) => p.id !== paperId).slice(0, 8); if (!old.length) return; m.append(h('hr'), h('div', { class: 'hint' }, 'Recent papers in this browser'));
+  for (const p of old) m.append(h('div', { class: 'recent' }, h('button', { type: 'button', onclick: () => { done(); void flush().then(() => restore(p.id)); } }, h('span', {}, p.name), h('small', {}, new Date(p.time).toLocaleDateString())), h('button', { type: 'button', class: 'del', 'aria-label': `Delete ${p.name}`, onclick: () => { done(); void confirmDialog('Delete paper', `Delete “${p.name}” from this browser? Files you saved elsewhere stay.`, 'Delete').then((y) => { if (y) void deletePaper(p.id); }); } }, icon(I.Trash2, 15))));
+}
+async function restore(id: string): Promise<boolean> { const p = await loadPaper(id); if (!p) return false; const doc = schema.nodeFromJSON(p.doc); assets.clear(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name); return true; }
+
+// ---------- ribbon ----------
+const style = (id: string, label: string) => ({ id, label, cls: id }); const inFig = (s: EditorState) => !!C.enclosing(s, N.figure), inTab = (s: EditorState) => !!C.enclosing(s, N.table_block);
+const eqSel = (s: EditorState) => s.selection instanceof NodeSelection && (s.selection.node.type === N.equation || s.selection.node.type === N.inline_math);
+const attrOf = (k: string, ...t: Parameters<typeof C.enclosing>[1][]) => (s: EditorState) => !!C.enclosing(s, ...t)?.node.attrs[k];
+const toggleAttr = (k: string, ...t: Parameters<typeof C.enclosing>[1][]) => () => run(C.setAttr(k, !attrOf(k, ...t)(view.state), ...t));
+const view$ = { pdf: localStorage.getItem('pdf') !== '0', nav: localStorage.getItem('nav') === '1', web: localStorage.getItem('web') === '1' || !CSS.supports('column-wrap', 'wrap'), zoom: Number(localStorage.getItem('zoom')) || 1 };
+function applyView() { document.body.classList.toggle('nopdf', !view$.pdf); document.body.classList.toggle('nonav', !view$.nav); page.classList.toggle('web', view$.web); page.style.setProperty('zoom', String(view$.zoom)); zoomLab.textContent = `${Math.round(view$.zoom * 100)}%`; for (const k of ['pdf', 'nav', 'web'] as const) localStorage.setItem(k, view$[k] ? '1' : '0'); localStorage.setItem('zoom', String(view$.zoom)); if (view$.nav) drawOutline(); if (view$.pdf) schedule(0); if (view) ribbon.update(view.state); }
+const zoom = (d: number) => { view$.zoom = Math.min(2, Math.max(0.5, Math.round((view$.zoom + d) * 10) / 10)); applyView(); };
+const align = (a: string, ic: I.IconNode) => ({ label: `Align ${a}`, icon: ic, run: () => run(C.setAlign(a)) });
+const exportGroup = { name: 'Export', items: [{ label: 'Word', big: true, icon: I.FileText, tip: 'Export to Word (.docx)', run: () => void exportWord(), cls: 'word' }, { label: 'PDF', big: true, icon: I.FileDown, tip: 'Export to PDF', run: () => void exportPdf() }] };
+const tabs: Tab[] = [
+  { id: 'home', name: 'Home', groups: [
+    { name: 'Font', items: [mark(M.strong, I.Bold, 'Bold', 'Bold (Ctrl+B)'), mark(M.em, I.Italic, 'Italic', 'Italic (Ctrl+I)'), mark(M.underline, I.Underline, 'Underline', 'Underline (Ctrl+U)'), 'break', mark(M.sub, I.Subscript, 'Subscript', 'Subscript (Ctrl+=)'), mark(M.sup, I.Superscript, 'Superscript', 'Superscript (Ctrl+Shift+=)'), { label: 'Clear formatting', icon: I.RemoveFormatting, run: () => run(C.clearFormat) }] },
+    { name: 'Paragraph', items: [{ label: 'Bullets', icon: I.List, run: () => run(C.toggleList(N.bullet_list)), active: (s) => !!C.enclosing(s, N.bullet_list) }, { label: 'Numbered list', icon: I.ListOrdered, run: () => run(C.toggleList(N.ordered_list)), active: (s) => !!C.enclosing(s, N.ordered_list) }, 'break', { ...mark(M.revised, I.Highlighter, 'Revised text', 'Blue text for changes in a revised manuscript'), text: 'Revised' }] },
+    { name: 'Styles', items: [{ gallery: [style('body', 'Body text'), style('h1', 'Heading 1'), style('h2', 'Heading 2'), style('h3', 'Heading 3'), style('star', 'Unnumbered'), style('appendix', 'Appendix')], value: C.currentStyle, run: (v: string) => run(C.setStyle(v as C.StyleName)) }] },
+    { name: 'Insert', items: [{ label: 'Equation', big: true, icon: I.Sigma, tip: 'Equation (Ctrl+Shift+E)', run: () => void equation(true) }, { label: 'Figure', big: true, icon: I.Image, run: () => void figure() }, { label: 'Citation', big: true, icon: I.Quote, tip: 'Citation (Ctrl+Shift+C)', run: () => void cite() }] },
+    { name: 'Editing', items: [{ label: 'Find', text: 'Find and replace', icon: I.Search, tip: 'Find and replace (Ctrl+F)', run: () => openFind() }] }, exportGroup] },
+  { id: 'insert', name: 'Insert', groups: [
+    { name: 'Tables', items: [{ label: 'Table', big: true, icon: I.Table, run: tablePicker }] }, { name: 'Figures', items: [{ label: 'Figure', big: true, icon: I.Image, tip: 'PNG, JPG, SVG or PDF', run: () => void figure() }] },
+    { name: 'Math', items: [{ label: 'Equation', big: true, icon: I.Sigma, tip: 'Numbered equation (Ctrl+Shift+E)', run: () => void equation(true) }, { label: 'In-text math', big: true, icon: I.Radical, tip: 'Math in a sentence (Alt+=)', run: () => void equation(false) }, { label: 'Symbol', big: true, icon: I.Omega, run: symbols }] },
+    { name: 'Links', items: [{ label: 'Citation', big: true, icon: I.Quote, run: () => void cite() }, { label: 'Cross-reference', big: true, icon: I.Link, tip: 'Cross-reference (Ctrl+Shift+R)', run: () => void xref() }] },
+    { name: 'Other', items: [{ label: 'Footnote', text: 'Footnote', icon: I.Superscript, run: () => void textDialog('Footnote', '').then((t) => { if (t?.trim()) run(C.insertInline(N.footnote.create({ text: t.trim() }))); }) }, { label: 'Author biography', text: 'Author biography', icon: I.CircleUser, run: () => void biography() }, { label: 'LaTeX code', text: 'LaTeX code', icon: I.Code, run: () => void textDialog('LaTeX code', '', { code: true, ok: 'Insert', hint: 'This code goes into the PDF as is. Word export leaves it as highlighted text.' }).then((t) => { if (t?.trim()) run(C.insertBlock(N.raw_block.create({ latex: t }))); }) }] }] },
+  { id: 'refs', name: 'References', groups: [{ name: 'Citations', items: [{ label: 'Insert citation', big: true, icon: I.Quote, run: () => void cite() }, { label: 'Add references', big: true, icon: I.BookPlus, tip: 'Paste BibTeX or plain references', run: () => void addRefs() }] }, { name: 'Captions', items: [{ label: 'Cross-reference', big: true, icon: I.Link, run: () => void xref() }] }, { name: 'Paper', items: [{ label: 'Paper details', big: true, icon: I.Settings2, tip: 'Journal name and page headers', run: () => void info() }] }] },
+  { id: 'view', name: 'View', groups: [{ name: 'Views', items: [{ label: 'Two columns', big: true, icon: I.Columns2, enabled: () => CSS.supports('column-wrap', 'wrap'), active: () => !view$.web, run: () => { view$.web = false; applyView(); } }, { label: 'One column', big: true, icon: I.AlignJustify, active: () => view$.web, run: () => { view$.web = true; applyView(); } }] }, { name: 'Show', items: [{ label: 'Navigation', big: true, icon: I.PanelLeft, active: () => view$.nav, run: () => { view$.nav = !view$.nav; applyView(); } }, { label: 'LaTeX page', big: true, icon: I.PanelRight, active: () => view$.pdf, run: () => { view$.pdf = !view$.pdf; applyView(); } }] }, { name: 'Zoom', items: [{ label: 'Zoom out', big: true, icon: I.ZoomOut, run: () => zoom(-0.1) }, { label: 'Zoom in', big: true, icon: I.ZoomIn, run: () => zoom(0.1) }] }, { name: 'Source', items: [{ label: 'LaTeX log', big: true, icon: I.ScrollText, run: () => void logDialog(build?.log ?? 'Not built yet.') }] }] },
+  { id: 'fig', name: 'Figure', when: inFig, groups: [{ name: 'Pictures', items: [{ label: 'Add picture', big: true, icon: I.ImagePlus, run: () => void morePictures() }, { label: 'Subcaptions', big: true, icon: I.Captions, enabled: (s) => (C.enclosing(s, N.figure)?.node.attrs.images.length ?? 0) > 1, run: () => void subcaptions() }] }, { name: 'Size', items: [{ label: 'Span two columns', big: true, icon: I.StretchHorizontal, active: attrOf('wide', N.figure), run: toggleAttr('wide', N.figure) }, ...[0.5, 0.75, 1].map((w) => ({ label: `${w * 100}%`, text: `${w * 100}% width`, run: () => { const e = C.enclosing(view.state, N.figure); if (e) run(C.setAttr('images', e.node.attrs.images.map((i: FigImage) => ({ ...i, width: w })), N.figure)); } }))] }, { name: 'Figure', items: [{ label: 'Delete', big: true, icon: I.Trash2, run: () => run(C.removeBlock(N.figure)) }] }] },
+  { id: 'tab', name: 'Table', when: inTab, groups: [{ name: 'Rows and columns', items: [{ label: 'Add row', big: true, icon: I.BetweenHorizontalStart, enabled: isInTable, run: () => run(addRowAfter) }, { label: 'Add column', big: true, icon: I.BetweenVerticalStart, enabled: isInTable, run: () => run(addColumnAfter) }, { label: 'Delete row', text: 'Delete row', icon: I.Minus, enabled: isInTable, run: () => run(deleteRow) }, { label: 'Delete column', text: 'Delete column', icon: I.Minus, enabled: isInTable, run: () => run(deleteColumn) }] }, { name: 'Cells', items: [{ label: 'Merge cells', text: 'Merge cells', icon: I.TableCellsMerge, enabled: (s) => mergeCells(s), run: () => run(mergeCells) }, { label: 'Split cell', text: 'Split cell', icon: I.TableCellsSplit, enabled: (s) => splitCell(s), run: () => run(splitCell) }, { label: 'Header row', text: 'Header row', icon: I.PanelTop, enabled: isInTable, run: () => run(toggleHeaderRow) }] }, { name: 'Alignment', items: [align('left', I.AlignLeft), align('center', I.AlignCenter), align('right', I.AlignRight)] }, { name: 'Design', items: [{ label: 'All borders', big: true, icon: I.Grid3x3, active: attrOf('grid', N.table_block), run: toggleAttr('grid', N.table_block) }, { label: 'Span two columns', big: true, icon: I.StretchHorizontal, active: attrOf('wide', N.table_block), run: toggleAttr('wide', N.table_block) }] }, { name: 'Table', items: [{ label: 'Delete', big: true, icon: I.Trash2, run: () => run(C.removeBlock(N.table_block)) }] }] },
+  { id: 'eq', name: 'Equation', when: eqSel, groups: [{ name: 'Equation', items: [{ label: 'Edit', big: true, icon: I.Pencil, tip: 'Edit (double-click)', run: () => void editMath(view.state.selection.from) }, { label: 'Numbered', big: true, icon: I.Hash, enabled: (s) => !!C.enclosing(s, N.equation), active: attrOf('numbered', N.equation), run: toggleAttr('numbered', N.equation) }] }] },
+];
+const ribbon = new Ribbon(tabs, (a) => void fileMenu(a), h('span'));
+
+// ---------- find ----------
+const fq = h('input', { placeholder: 'Find', 'aria-label': 'Find' }), fr = h('input', { placeholder: 'Replace with', 'aria-label': 'Replace with' }), fc = h('span', { class: 'hint' }), fcase = h('input', { type: 'checkbox' });
+const setFind = (m: object, show = true) => { view.dispatch(view.state.tr.setMeta(findKey, m)); const f = findKey.getState(view.state)!; fc.textContent = f.query ? (f.hits.length ? `${f.index + 1} of ${f.hits.length}` : 'No matches') : ''; const x = f.hits[f.index]; if (show && x) { const d = view.domAtPos(x.from).node; (d instanceof Element ? d : d.parentElement)?.scrollIntoView({ block: 'nearest' }); } };
+const step = (d: number) => setFind({ index: findKey.getState(view.state)!.index + d });
+function replace(all: boolean) { const f = findKey.getState(view.state)!; if (!f.hits.length) return; let tr = view.state.tr; for (const x of (all ? [...f.hits] : [f.hits[f.index]]).reverse()) { const m = view.state.doc.resolve(x.from).marksAcross(view.state.doc.resolve(x.to)) ?? []; tr = fr.value ? tr.replaceWith(x.from, x.to, schema.text(fr.value, m)) : tr.delete(x.from, x.to); } view.dispatch(tr); setFind({}); if (all) toast(`${f.hits.length} replaced.`); }
+function openFind() { findBar.hidden = false; const { from, to } = view.state.selection; const s = view.state.doc.textBetween(from, to); if (s && s.length < 80) fq.value = s; fq.focus(); fq.select(); setFind({ query: fq.value, index: 0 }); }
+function closeFind() { findBar.hidden = true; setFind({ query: '' }, false); view.focus(); }
+fq.addEventListener('input', () => setFind({ query: fq.value, index: 0 })); fcase.addEventListener('change', () => setFind({ matchCase: fcase.checked })); fq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }); findBar.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFind(); });
+const fb = (t: string, f: () => void) => h('button', { type: 'button', class: 'plain', onclick: f }, t); findBar.append(fq, fb('Previous', () => step(-1)), fb('Next', () => step(1)), fc, h('label', {}, fcase, ' Match case'), fr, fb('Replace', () => replace(false)), fb('Replace all', () => replace(true)), h('span', { class: 'grow' }), h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: closeFind }, '×'));
+
+document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { class: 'work' }, outline, canvas, splitter, pdfPane), h('footer', { class: 'status' }, words, buildInfo, h('span', { class: 'grow' }), h('button', { type: 'button', 'aria-label': 'Zoom out', onclick: () => zoom(-0.1) }, '−'), zoomLab, h('button', { type: 'button', 'aria-label': 'Zoom in', onclick: () => zoom(0.1) }, '+')));
+
+// ---------- editor ----------
+function newState(doc: PMNode) {
+  const k = C.keys({ inlineMath: () => void equation(false), equation: () => void equation(true), save: () => void save(), open: () => void openPaper(), find: () => openFind(), cite: () => void cite(), xref: () => void xref() });
+  return EditorState.create({ doc, plugins: [numbering, C.rules, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapCursor(), tableEditing(), placeholders, find, jump] });
+}
+function cleanPaste(html: string) {
+  const d = new DOMParser().parseFromString(html.replace(/<!--[\s\S]*?-->/g, ''), 'text/html'); if (d.querySelector('[data-pm-slice]')) return html; d.querySelectorAll('style,script,meta,link,xml').forEach((e) => e.remove());
+  // Tables from Word and Excel need a caption around them here.
+  for (const t of d.querySelectorAll('table')) { if (t.parentElement?.closest('table')) continue; const w = d.createElement('div'); w.dataset.node = 'table'; const c = d.createElement('figcaption'); t.replaceWith(w); w.append(c, t); t.querySelectorAll('caption,colgroup').forEach((e) => { if (e.tagName === 'CAPTION') c.textContent = e.textContent; e.remove(); }); const r = t.querySelector('tr'); if (r && !r.querySelector('th')) for (const td of [...r.children]) { const th = d.createElement('th'); th.append(...td.childNodes); for (const a of ['colspan', 'rowspan']) { const v = td.getAttribute(a); if (v) th.setAttribute(a, v); } td.replaceWith(th); } }
+  return d.body.innerHTML;
+}
+const imageFiles = (l: FileList | undefined | null) => [...(l ?? [])].filter((f) => /^image\/|pdf$/.test(f.type));
+function mount() {
+  view = new EditorView(page, {
+    state: newState(blankDoc()), nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)), attributes: { class: 'doc', spellcheck: 'true', lang: 'en', 'aria-label': 'Paper' }, transformPastedHTML: cleanPaste,
+    dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); if (tr.docChanged) { if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } lazyUi(); },
+    handlePaste(_v, e) { const f = imageFiles(e.clipboardData?.files); if (!f.length || e.clipboardData?.types.includes('text/html') && e.clipboardData.getData('text/plain').trim()) return false; void figure(f); return true; },
+    handleDrop(v, e) { const all = [...(e.dataTransfer?.files ?? [])]; if (!all.length) return false; const p = all.find((x) => /\.(zip|tex)$/i.test(x.name)); if (p) { void openPaper(p); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
+  });
+  // Clicking the empty part of the paper puts the cursor at the nearest text.
+  canvas.addEventListener('dragover', (e) => e.preventDefault()); canvas.addEventListener('drop', (e) => { if (!e.defaultPrevented) e.preventDefault(); });
+}
+
+// ---------- background work: never on the keystroke itself ----------
+let uiT = 0, saveT: ReturnType<typeof setTimeout> | undefined, buildT: ReturnType<typeof setTimeout> | undefined, docT: ReturnType<typeof setTimeout> | undefined;
+function lazyUi() { if (!uiT) uiT = requestAnimationFrame(() => { uiT = 0; ribbon.update(view.state); }); }
+function dirty() { saved.textContent = 'Saving…'; clearTimeout(saveT); saveT = setTimeout(() => void flush(), 900); clearTimeout(docT); docT = setTimeout(afterDoc, 350); schedule(); }
+async function flush() {
+  clearTimeout(saveT); if (!paperId) return; const used = usedAssets(view.state.doc);
+  try { await savePaper({ id: paperId, name: paperName, time: Date.now(), doc: view.state.doc.toJSON(), assets: [...assets.map.values()].filter((a) => used.has(a.name)) }); saved.textContent = 'Saved in this browser'; } catch { saved.textContent = 'Not saved in the browser. Use Save.'; }
+}
+function afterDoc() { const t = view.state.doc.textBetween(0, view.state.doc.content.size, ' ', ' '); words.textContent = `${(t.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length} words`; if (view$.nav) drawOutline(); }
+function drawOutline() { const n = num(); outline.replaceChildren(h('b', {}, 'Navigation'), ...[...n.headings].map(([pos, label]) => { const x = view.state.doc.nodeAt(pos)!; return h('button', { type: 'button', class: `ol${x.attrs.level}`, onclick: () => goTo(view, pos) }, `${label}${label.startsWith('Appendix') ? ': ' : ''}${x.textContent || '(empty heading)'}`); })); }
+function schedule(ms = 450) { if (!view$.pdf || !paperId) return; clearTimeout(buildT); buildT = setTimeout(() => void compile(), ms); }
+let engine: Engine | null = null, pdf: PdfView | null = null;
+async function compile() {
+  engine ??= new Engine(); const { tex, unsupported, lines: l } = toLatex(view.state.doc, num()); if (build?.pdf && build.tex === tex && !needFig()) return; buildInfo.textContent = 'Building…'; const figs = figKey();
+  try {
+    const r = await engine.compile(tex, assets, usedAssets(view.state.doc)); if (!r) return; build = r; lines = l; lastFigs = figs; const err = texError(r.log), wide = err ? null : texOverfull(r.log);
+    buildInfo.classList.toggle('bad', !!err || !r.pdf || !!unsupported.length || !!wide);
+    if (r.pdf) { pdf ??= new PdfView(pdfHost, locate); if (view$.pdf) await pdf.show(r.pdf); }
+    buildInfo.textContent = err ? `LaTeX problem: ${err.message}` : !r.pdf ? 'LaTeX could not build this version' : unsupported.length ? `Not available in the PDF font: ${unsupported.slice(0, 8).join(' ')}` : wide ? `Too wide for its column by ${Math.round(wide.pt)} pt: click to see it` : `${pdf!.count || '?'} page${pdf!.count === 1 ? '' : 's'} · built in ${(r.ms / 1000).toFixed(1)} s`;
+    buildInfo.title = err || wide ? 'Click to go to the problem' : 'Click for the LaTeX log';
+  } catch (e) { buildInfo.textContent = `LaTeX engine: ${(e as Error).message}`; buildInfo.classList.add('bad'); }
+}
+let lastFigs = ''; const figKey = () => [...usedAssets(view.state.doc)].map((n) => `${n}:${assets.get(n)?.data.length}`).join(); const needFig = () => figKey() !== lastFigs;
+function showProblem() { const e = build && (texError(build.log) ?? texOverfull(build.log)); if (e?.line) { let pos = -1; for (const [n, p] of lines) if (n <= e.line) pos = p; if (pos >= 0) { goTo(view, pos); return; } } void logDialog(build?.log ?? 'Not built yet.'); }
+/** From a double-clicked PDF line to the same words in the editor. */
+function locate(text: string) {
+  const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); const want = text.split(/\s+/).map(flat).filter((w) => w.length > 1); let best = -1, score = 0;
+  view.state.doc.descendants((n, pos) => { if (!n.isTextblock) return !n.isAtom; const t = n.textBetween(0, n.content.size, ' ', ' '); const f = flat(t); for (let k = Math.min(want.length, 6); k > 0; k--) for (let i = 0; i + k <= want.length; i++) { const w = want.slice(i, i + k).join(''); if (w.length <= score) continue; if (f.includes(w)) { score = w.length; const m = t.toLowerCase().indexOf(want[i]); best = pos + 1; let left = m; if (m >= 0) n.forEach((c, o) => { if (left >= 0 && c.isText && left < c.text!.length) { best = pos + 1 + o + left; left = -1; } else if (left >= 0) left -= c.isText ? c.text!.length : 1; }); } } return false; });
+  if (best < 0 || score < 3) return; view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(best)))); const d = view.domAtPos(best).node; (d instanceof Element ? d : d.parentElement)?.scrollIntoView({ block: 'center' }); view.focus();
+}
+
+splitter.addEventListener('pointerdown', (e) => { splitter.setPointerCapture(e.pointerId); const mv = (ev: PointerEvent) => { pdfPane.style.flexBasis = `${Math.min(innerWidth * 0.7, Math.max(260, innerWidth - ev.clientX))}px`; }; splitter.addEventListener('pointermove', mv); splitter.addEventListener('pointerup', () => { splitter.removeEventListener('pointermove', mv); localStorage.setItem('pw', pdfPane.style.flexBasis); }, { once: true }); });
+pdfPane.style.flexBasis = localStorage.getItem('pw') ?? '';
+addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.defaultPrevented && !document.querySelector('dialog[open]')) { const k = e.key.toLowerCase(); if (k === 's') { e.preventDefault(); void save(); } else if (k === 'f') { e.preventDefault(); openFind(); } else if (k === 'o') { e.preventDefault(); void openPaper(); } } });
+addEventListener('visibilitychange', () => { if (document.hidden) void flush(); });
+
+mount(); applyView();
+const start = async () => { const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return; await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
+void start().then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; });
+Object.assign(window, { __app: { get view() { return view; }, get build() { return build; }, assets, toLatex, toZip: () => toZip(view.state.doc, assets), setDoc: (d: PMNode) => setPaper(d, crypto.randomUUID(), 'Test'), schema, docx: async () => (await import('./docx/export')).toDocx(view.state.doc, (n) => assets.get(n)) } });
+void AllSelection; void DOMSerializer; void undoDepth; void redoDepth;

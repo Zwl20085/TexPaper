@@ -61,6 +61,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 
 - **Familiar editing.** Tabs and buttons, heading styles, lists, tables with merged cells, find and replace, undo, and the usual shortcuts. Right-click for the options that fit the place, with paste choices. Font and Paragraph windows open from the corner of their groups. Spaces and paragraph marks are shown, and never printed.
 - **Spelling.** Misspelled words get a red line, in American or British English. Right-click one for corrections, or press `F7` for the next.
+- **Insert from the keyboard.** `Ctrl+Shift+C` refers to something and `Ctrl+/` puts in something new. Each opens a small menu at the cursor: press the letter of a kind, type a few letters or a number to filter, press Enter. View > Shortcuts lists all keys.
 - **Symbols.** One window with 570 signs, sorted into pages, from Greek and arrows to circled numbers.
 - **Automatic numbers.** Sections, figures, tables, equations and citations number themselves the way IEEEtran does. References sort by first citation.
 - **Equations.** Type visually or in LaTeX. `Alt+=` starts one in a sentence, `Ctrl+Shift+E` one on its own line. Typing `$x^2$` works too.
@@ -85,8 +86,9 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 | Shortcut | Does |
 | --- | --- |
 | `Ctrl+Alt+1` / `2` / `3` / `0` | Heading 1 / 2 / 3 / body text |
-| `Ctrl+Shift+C` | Citation |
-| `Ctrl+Shift+R` | Cross-reference |
+| `Ctrl+Shift+C` | Menu at the cursor for referring to literature, a figure, table, equation or section |
+| `Ctrl+/` | Menu at the cursor for a new table, figure, equation, heading, footnote and more |
+| `Ctrl+Shift+R` | Box for a cross-reference |
 | `Alt+Enter` | Box for the author line, reference or citation at the cursor |
 | `Ctrl+click` on a citation | Jump to the reference |
 | `F7` | Next misspelled word |

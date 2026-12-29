@@ -18,9 +18,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     ok('sample builds', /built in/.test(await page.textContent('.build')), await page.textContent('.build'));
     await caret('Use File, New'); await page.keyboard.press('Enter'); await page.keyboard.type('Energy is $E=mc^2$ and "quoted" text -- done.'); ok('typing, $math$ and smart quotes', /“quoted” text/.test(await doc('d.textContent')) && await doc(`(()=>{let m=0;d.descendants(n=>{if(n.type.name==='inline_math'&&n.attrs.latex==='E=mc^2')m++});return m})()`) === 1);
-    await page.keyboard.press('Control+Shift+C'); await page.fill('dialog textarea', '@article{new1, author={Zed, Amy}, title={Fresh Result}, journal={IEEE Trans. Test}, year=2024, volume=1}'); await page.click('dialog .primary'); await settle();
+    await page.keyboard.press('Control+Shift+C'); await page.keyboard.press('n'); await page.fill('dialog textarea', '@article{new1, author={Zed, Amy}, title={Fresh Result}, journal={IEEE Trans. Test}, year=2024, volume=1}'); await page.click('dialog .primary'); await settle();
     ok('BibTeX citation is numbered [4]', await page.evaluate(() => [...document.querySelectorAll('.cite')].at(-1).dataset.num) === '[4]');
-    await caret('This paragraph starts'); await page.keyboard.press('Control+Shift+C'); await page.click('dialog .picklist label:has-text("Fresh")'); await page.click('dialog .primary'); await settle();
+    await caret('This paragraph starts'); await page.keyboard.press('Control+Shift+C'); await page.keyboard.press('n'); await page.click('dialog .picklist label:has-text("Fresh")'); await page.click('dialog .primary'); await settle();
     ok('references stay in citation order', await page.evaluate(() => { const n = [...document.querySelectorAll('.cite')].map((e) => e.dataset.num); return n.at(-1) === '[4]' && document.querySelectorAll('.bibitem')[3].textContent.includes('Fresh'); }));
     await page.keyboard.press('Control+z'); await settle();
     await caret('Lists work as expected'); await page.keyboard.press('Control+Shift+E'); await page.waitForSelector('dialog math-field'); await page.fill('dialog textarea', 'P = VI'); await page.click('dialog .primary'); await settle();

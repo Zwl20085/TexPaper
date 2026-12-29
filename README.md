@@ -38,17 +38,20 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 
 ## What it does
 
-- **Familiar editing.** Tabs and buttons, heading styles, lists, tables with merged cells, find and replace, undo, and the usual shortcuts.
+- **Familiar editing.** Tabs and buttons, heading styles, lists, tables with merged cells, find and replace, undo, and the usual shortcuts. Right-click for the options that fit the place, with paste choices. Font and Paragraph windows open from the corner of their groups. Spaces and paragraph marks are shown, and never printed.
+- **Spelling.** Misspelled words get a red line, in American or British English. Right-click one for corrections, or press `F7` for the next.
+- **Symbols.** One window with 570 signs, sorted into pages, from Greek and arrows to circled numbers.
 - **Automatic numbers.** Sections, figures, tables, equations and citations number themselves the way IEEEtran does. References sort by first citation.
 - **Equations.** Type visually or in LaTeX. `Alt+=` starts one in a sentence, `Ctrl+Shift+E` one on its own line. Typing `$x^2$` works too.
 - **Journals.** File > New for a journal starts a paper for TPEL, TIE, TII, TIA, TTE, TMECH or TEC with its page size, look and running header. Layout > Check compares the paper with the published rules we could find for that journal.
 - **Figures.** Drop in or paste PNG, JPG, SVG, PDF and EMF, including shapes copied from PowerPoint and Visio. Vector drawings stay vector. Drag a figure wider than its column and it spans both. Subfigures are supported.
 - **Tables.** Paste from Excel or Word, pick a design, and let Auto align set text left and numbers on their decimal points. A table can span both columns.
 - **Layout.** Double-click a header or footer to edit it. Font size, line spacing and space before and after a paragraph work as in Word.
-- **Track Changes.** Insertions and deletions are recorded by author, in text, lists and table rows. They stay as real revisions in the Word file. Formatting changes are not recorded.
+- **Track Changes.** One click starts it, with no questions asked. Insertions and deletions are recorded by author, in text, lists and table rows. They stay as real revisions in the Word file. Formatting changes are not recorded.
 - **Backup file.** Choose a folder once (Chrome or Edge), and every change is added to a `.paperbackup` file there, with or without Track Changes. Open that file on any computer to go back to an earlier state.
 - **References.** Paste BibTeX and get IEEE-formatted entries.
 - **Word export.** Equations become native Word equations, citations and cross-references become Word fields, and style names and page sizes are modelled on the IEEE Transactions template.
+- **Assist, if you want it.** A separate tab checks for doubled words, unexplained abbreviations and figures you never mention, counts words against the journal's limits, and lists all your changes for the reply to the reviewers. The editor works fully without it.
 - **Open your own LaTeX.** File > Open reads a `.tex` file or a zipped project. Anything the editor does not know is kept as a LaTeX block.
 
 | Shortcut | Does |
@@ -57,6 +60,8 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 | `Ctrl+Shift+C` | Citation |
 | `Ctrl+Shift+R` | Cross-reference |
 | `Ctrl+click` on a citation | Jump to the reference |
+| `F7` | Next misspelled word |
+| `Ctrl+Shift+8` | Show or hide spaces and paragraph marks |
 | `Ctrl+S` | Save as a LaTeX project (`.zip`) |
 
 ## Same source, same output
@@ -71,6 +76,7 @@ The app ships one pdfTeX build and one fixed set of TeX files, and dates are lef
 - The current rules of IEEE Transactions on Industry Applications could not be read, so that journal uses the general IEEE ones. The journals' logos are not included.
 - An `align` with several numbers is imported as separate equations, one for each number, so they no longer line up with each other.
 - Only packages in the bundle can be used. Chinese, Japanese and Korean text is not supported by the PDF fonts; the status bar warns you.
+- Assist > Read aloud uses the voices of your browser. Some of them are online services, which receive the text that is read.
 - It does not open `.docx` files. Pasting from Word keeps headings, lists, tables and bold or italic text.
 
 ## Development

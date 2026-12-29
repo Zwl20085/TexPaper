@@ -1,4 +1,4 @@
-import type { Node as PMNode } from 'prosemirror-model';
+import type { Node as PMNode, ResolvedPos } from 'prosemirror-model';
 import { Plugin, PluginKey, TextSelection, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { isBook } from './layout';
@@ -58,6 +58,34 @@ function arrows(view: EditorView, e: KeyboardEvent): boolean {
   if (way === 'down' || way === 'up') { const x = view.coordsAtPos($head.pos).left, r = view.coordsAtPos(at), hit = view.posAtCoords({ left: x, top: (r.top + r.bottom) / 2 }); if (hit && hit.pos >= p && hit.pos <= end) at = hit.pos; }
   view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)).scrollIntoView()); return true;
 }
+/** Where the mouse is while its button is down. */
+let held: { x: number; y: number } | null = null;
+const inFoot = ($p: ResolvedPos) => $p.depth > 0 && $p.index(0) === THANKS;
+const footOf = (view: EditorView) => (view.dom.parentElement?.matches('.foot, .footend') ? view.dom.querySelector<HTMLElement>(':scope > .pf-thanks') : null);
+/** The place in the footnote that is nearest to a point. */
+function nearest(view: EditorView, foot: HTMLElement, x: number, y: number): ResolvedPos | null {
+  const t = foot.firstElementChild!.getBoundingClientRect(), l = foot.lastElementChild!.getBoundingClientRect(), clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b);
+  const hit = view.posAtCoords({ left: clamp(x, l.left + 1, l.right - 1), top: clamp(y, t.top + 2, l.bottom - 2) }), $p = hit && view.state.doc.resolve(hit.pos); return $p && inFoot($p) && $p.parent.isTextblock ? $p : null;
+}
+/** Empty paper: neither text nor anything else to click on. */
+const blank = (view: EditorView, foot: HTMLElement, x: number, y: number) => { const e = document.elementFromPoint(x, y); return !e || e === view.dom || e === foot || !view.dom.contains(e); };
+/** A selection that is dragged out of the footnote over empty paper stays in the footnote; the browser would take the end of the whole text. Over other text it goes there. */
+function within(view: EditorView, $a: ResolvedPos, $h: ResolvedPos) {
+  const foot = footOf(view); if (!held || !foot || !inFoot($a) || $a.pos === $h.pos || !blank(view, foot, held.x, held.y)) return null; const $p = nearest(view, foot, held.x, held.y); return $p && TextSelection.between($a, $p);
+}
+/** A click on the empty paper around the footnote (its line, the margin beside and below it) goes to the footnote, not to the end of the text. */
+function press(view: EditorView, e: MouseEvent): boolean {
+  if (e.button !== 0) return false; held = { x: e.clientX, y: e.clientY }; const foot = footOf(view); let from: number | null = null;
+  if (foot && !e.shiftKey && e.detail < 2 && (e.target === view.dom || e.target === foot)) {
+    const r = foot.getBoundingClientRect(), pages = view.dom.parentElement!.matches('.foot'), k = r.width / 252, $p = e.clientY >= r.top && (!pages || e.clientX <= r.right + 7 * k && e.clientY <= r.bottom + 48 * k) ? nearest(view, foot, e.clientX, e.clientY) : null;
+    if ($p) { e.preventDefault(); from = $p.pos; view.focus(); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from)).setMeta('pointer', true)); }
+  }
+  const move = (m: MouseEvent) => {
+    held = { x: m.clientX, y: m.clientY }; if (from === null || !foot?.isConnected) return; const hit = blank(view, foot, m.clientX, m.clientY) ? nearest(view, foot, m.clientX, m.clientY)?.pos : view.posAtCoords({ left: m.clientX, top: m.clientY })?.pos;
+    if (hit !== undefined && hit !== view.state.selection.head) view.dispatch(view.state.tr.setSelection(TextSelection.between(view.state.doc.resolve(from), view.state.doc.resolve(hit))).setMeta('pointer', true));
+  };
+  const up = () => { removeEventListener('mousemove', move, true); removeEventListener('mouseup', up, true); setTimeout(() => { held = null; }, 60); }; addEventListener('mousemove', move, true); addEventListener('mouseup', up, true); return from !== null;
+}
 export const firstPage = new Plugin<number>({
   key,
   state: {
@@ -65,6 +93,9 @@ export const firstPage = new Plugin<number>({
     apply(tr, at, _old, s) { const to = tr.getMeta(key) as number | undefined; if (to !== undefined) return to; if (!tr.docChanged || at === THANKS) return at; // Behind the same block, wherever it is now.
       const p = tr.mapping.map(posOf(tr.before, at), -1), i = s.doc.resolve(Math.min(p, s.doc.content.size)).index(0); return i > THANKS && isWide(s.doc.child(i - 1)) ? i : THANKS; },
   },
-  props: { handleKeyDown: arrows, decorations: (s) => (isBook(s.doc) ? null : DecorationSet.create(s.doc, [Decoration.widget(posOf(s.doc, Math.min(key.getState(s)!, s.doc.childCount)), make, { side: -1, key: 'fp', ignoreSelection: true })])) },
+  props: {
+    handleKeyDown: arrows, createSelectionBetween: within,
+    handleDOMEvents: { mousedown: press },
+    decorations: (s) => (isBook(s.doc) ? null : DecorationSet.create(s.doc, [Decoration.widget(posOf(s.doc, Math.min(key.getState(s)!, s.doc.childCount)), make, { side: -1, key: 'fp', ignoreSelection: true })])) },
   view: (v) => new Foot(v),
 });

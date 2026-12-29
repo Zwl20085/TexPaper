@@ -58,6 +58,8 @@ button, input, select, textarea { font: inherit; color: inherit; } button { curs
 .page.foot .pf-thanks { position: absolute; left: var(--ms); top: calc(var(--mt) + var(--h)); transform: translateY(-100%); width: calc((var(--w) - 2 * var(--ms) - var(--cg)) / 2); box-sizing: border-box; margin: 0; border: 0; padding: 11.5pt 0 0; line-height: 9.2pt; }
 .page.foot .pf-thanks::before { content: ""; position: absolute; top: 6.6pt; left: 0; width: 144pt; border-top: .5pt solid #000; }
 .page.foot.nofoot .pf-thanks { transform: none; padding: 0; } .page.foot.nofoot .pf-thanks::before { content: "First-page footnote: dates, funding and affiliations"; top: 0; border: 0; width: auto; white-space: nowrap; font: 7pt/9.2pt "Segoe UI", system-ui, sans-serif; color: #9aa3b0; pointer-events: none; }
+/* It lies over the text: a list that goes on in the next column would otherwise lie over it and take its clicks. */
+.page:is(.foot, .footend) .pf-thanks { z-index: 1; }
 /* In one column, which is all that a browser without column-wrap can show, there are no pages, so it stands below the end of the text. */
 .page.web.footend .doc { padding-bottom: calc(48px + var(--foot, 0px) + 16pt); } .page.web.footend .pf-thanks { position: absolute; left: 48px; right: 48px; bottom: 48px; margin: 0; border: 0; padding: 6pt 0 0; font-size: 10pt; line-height: 1.4; } .page.web.footend .pf-thanks::after { content: ""; position: absolute; top: 0; left: 0; width: 144pt; border-top: .5pt solid #000; } .page.web.footend .pf-thanks::before { font-size: 8pt; line-height: 12pt; }
 .page.vpage:not([data-look=book]) .doc { display: flex; flex-direction: column; } .page.vpage:not([data-look=book]) .pf-thanks { order: 1; margin: 12pt 0 0; }

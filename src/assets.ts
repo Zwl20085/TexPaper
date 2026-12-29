@@ -1,3 +1,5 @@
+import type { Tell } from './large';
+
 export interface Asset {
   name: string; mime: string; data: Uint8Array; w: number; h: number;
   /** PNG shown on screen and placed in Word when the original is PDF. */
@@ -27,8 +29,8 @@ export class Assets {
     const base = plainStem(m[1]);
     let n = `${base.replace(new RegExp(`-${tag}$`), '')}-${tag}${ext}`; const same = this.map.get(n); if (same && same.data.length !== data.length) for (let i = 2; this.map.has(n); i++) n = `${base}-${tag}-${i}${ext}`; return n;
   }
-  async add(file: Blob, fileName: string, keepName = false): Promise<string> {
-    const { convertPicture } = await import('./pictures'); const { ext, ...p } = await convertPicture(new Uint8Array(await file.arrayBuffer()), fileName, file.type);
+  async add(file: Blob, fileName: string, keepName = false, tell?: Tell): Promise<string> {
+    const { convertPicture } = await import('./pictures'); const { ext, ...p } = await convertPicture(new Uint8Array(await file.arrayBuffer()), fileName, file.type, tell);
     const n = keepName ? fileName.split('/').pop()!.replace(/\.\w+$/, '') + ext : this.uniqueName(fileName.replace(/\.\w+$/, '') + ext, p.data);
     this.put({ name: n, ...p }); return n;
   }

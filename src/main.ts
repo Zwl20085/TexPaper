@@ -39,6 +39,7 @@ import { addRefsBox, authorsBox, bioBox, refBox } from './ui/boxes';
 import { boxAt, boxClicks, editAsText, inText, type Spot as BoxSpot } from './boxclick';
 import { letters, visible } from './fields';
 import { textInto } from './worddiff';
+import { bigNote } from './ui/bignote';
 import { h, icon, modal, plain, popup, primary, toast, unfinished } from './ui/dom';
 import { aboutText, agentDialog, citeDialog, COLORS, confirmDialog, equationDialog, FACES, fontDialog, infoDialog, listDialog, loadMathlive, logDialog, paraDialog, symbolDialog, textDialog, xrefDialog } from './ui/dialogs';
 import { fillCells, fillFromHtml, gridCells, isGrid, readHtml, reflow, rtfPictures, splitRefs, tableFromGrid } from './paste';
@@ -177,8 +178,8 @@ async function addPictures(files: File[]): Promise<FigImage[]> {
   try { return await convertAll(files); } finally { clearTimeout(soon); (note as HTMLElement | null)?.remove(); }
 }
 async function convertAll(files: File[]): Promise<FigImage[]> {
-  const out: FigImage[] = []; for (const f of files) try { const name = await assets.add(f, f.name), a = assets.get(name); out.push({ asset: name, width: 1, sub: '' }); if (a?.mime === 'image/png' && /\.(svgz?|emf|emz|wmf|wmz)$/i.test(f.name)) setTimeout(() => toast(`${f.name} ${a.big ? 'has very many parts, so the paper holds it' : 'would not look the same as a PDF drawing, so the paper holds it'} as a sharp picture, ${a.w} pixels wide.${a.big && !a.orig ? ' The SVG file itself is too large for the paper, so keep it in a safe place.' : ''}`, 8000)); } catch (e) { toast((e as Error).message); }
-  const w = out.length > 1 ? 0.48 : 1; return out.map((i) => ({ ...i, width: w }));
+  const out: FigImage[] = [], note = bigNote(); for (const f of files) try { let told = false; const name = await assets.add(f, f.name, false, (e) => { told ||= 'how' in e; note.tell(e); }), a = assets.get(name); out.push({ asset: name, width: 1, sub: '' }); if (!told && a?.mime === 'image/png' && /\.(svgz?|emf|emz|wmf|wmz)$/i.test(f.name)) setTimeout(() => toast(`${f.name} ${a.big ? 'has very many parts, so the paper holds it' : 'would not look the same as a PDF drawing, so the paper holds it'} as a sharp picture, ${a.w} pixels wide.${a.big && !a.orig ? ' The SVG file itself is too large for the paper, so keep it in a safe place.' : ''}`, 8000)); } catch (e) { toast((e as Error).message, 12000); }
+  note.end(); const w = out.length > 1 ? 0.48 : 1; return out.map((i) => ({ ...i, width: w }));
 }
 async function figure(files?: File[], place = keepPlace()) { const got = files ?? await pick(PICS, true), images = got.length ? await addPictures(got) : []; if (!images.length) return void places.delete(place); if (!atPlace(place, () => run(C.insertBlock(N.figure.create({ id: newId('fig'), images }, N.caption.create()))))) return; if (images.length > 1) toast(`One figure with (a) to (${letter(images.length - 1)}). Drag a picture to change the order. Arrange:`, 12000, ...(images.length > 2 ? (['stack', 'two', 'row'] as Arrangement[]) : (['stack', 'row'] as Arrangement[])).map((l): [string, () => void] => [ARRANGE.find((a) => a[0] === l)![1], () => run(arrange(l))])); }
 /** The usual ways to place (a), (b), (c), (d). */
@@ -702,7 +703,7 @@ function dropped(v: EditorView, e: DragEvent, moved: boolean, slice: Slice): boo
   const html = d.getData('text/html'), text = d.getData('text/plain'); if (!html && !text) return false; v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); v.focus();
   if (!paste({ clipboardData: d } as unknown as ClipboardEvent)) { if (html) v.pasteHTML(html); else v.pasteText(text); } return true;
 }
-const imageFiles = (l: FileList | undefined | null) => [...(l ?? [])].filter((f) => /^image\/|pdf$/.test(f.type) || /\.(png|jpe?g|svgz?|pdf|emf|wmf|emz|wmz|tiff?|gif|webp|bmp)$/i.test(f.name));
+const imageFiles = (l: FileList | undefined | null) => [...(l ?? [])].filter((f) => /^image\/|pdf$/.test(f.type) || /\.(png|jpe?g|svgz?|pdf|emf|wmf|emz|wmz|tiff?|gif|webp|bmp|vsdx?)$/i.test(f.name));
 /** A jump from the pages of the whole book leaves them as they are; typing builds the chapter again. */
 let fromPages = false;
 /** Another chapter is on screen: its pages are built next. */

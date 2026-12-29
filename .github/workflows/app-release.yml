@@ -29,7 +29,11 @@ jobs:
       - if: steps.v.outputs.version
         run: npm ci && npm test && npm run build
       - if: steps.v.outputs.version
-        run: cd desktop && npm ci && xvfb-run -a node test.mjs
+        run: |
+          cd desktop && npm ci
+          # The helper of Chromium's sandbox has to belong to root, which npm cannot do.
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          xvfb-run -a node test.mjs
   build:
     needs: test
     if: needs.test.outputs.version

@@ -172,5 +172,10 @@
 {"id": "BX3", "what": "The box for authors stays open after Insert, so that several can be added", "by": "user", "test": "tests/regress-boxes.mjs"},
 {"id": "BX4", "what": "Several references pasted at once are told apart and set in IEEE style, and the box stays open", "by": "user", "test": "tests/regress-boxes.mjs"},
 {"id": "BX5", "what": "A click on a citation, a cross-reference, a footnote mark or the name in a biography opens its box", "by": "user", "test": "tests/regress-boxes.mjs"},
-{"id": "BX6", "what": "The boxes open on the finished page too", "by": "user", "test": "tests/regress-boxes.mjs"}
+{"id": "BX6", "what": "The boxes open on the finished page too", "by": "user", "test": "tests/regress-boxes.mjs"},
+{"id": "SS1", "what": "A website reference with “Accessed” or an arXiv number is cut wrongly in its box, and a new DOI lands inside “[Online]. Available”", "by": "test", "test": "tests/regress-refs.test.ts", "step": "[SS1]", "open": true},
+{"id": "SS2", "what": "A Chicago style reference from Google Scholar gets a wrong volume and journal", "by": "test", "test": "tests/regress-refs.test.ts", "step": "[SS2]", "open": true},
+{"id": "SS3", "what": "A citation copied from IEEE Xplore is read as a conference paper and keeps its keywords", "by": "test", "test": "tests/regress-refs.test.ts", "step": "[SS3]", "open": true},
+{"id": "SS4", "what": "“A. Bee (Member, IEEE)” is read as two authors", "by": "test", "test": "tests/regress-refs.test.ts", "step": "[SS4]", "open": true},
+{"id": "SS5", "what": "Changes made in the boxes for references and authors, tracked, accepted, rejected and undone", "by": "test", "test": "tests/regress-boxes-track.mjs", "step": "[SS5]"}
 ]

@@ -13,7 +13,7 @@ export class Ribbon {
   constructor(private tabs: Tab[], file: (el: HTMLElement) => void, right: HTMLElement) {
     const fb = h('button', { class: 'tab file', type: 'button', onclick: () => file(fb) }, 'File'); this.bar.append(fb);
     for (const t of tabs) {
-      const b = h('button', { class: `tab${t.when ? ' ctx' : ''}`, type: 'button', role: 'tab', hidden: !!t.when, onclick: () => this.open(t.id) }, t.name); this.btn.set(t.id, b); this.bar.append(b);
+      const b = h('button', { class: `tab${t.when ? ' ctx' : ''}`, type: 'button', role: 'tab', hidden: !!t.when, onclick: () => { const again = this.cur === t.id && !this.dom.classList.contains('shut'); this.open(t.id); this.dom.classList.toggle('shut', again); this.byKeys = false; this.fit(); } }, t.name); this.btn.set(t.id, b); this.bar.append(b);
       const p = h('div', { class: 'pane', hidden: true, role: 'tabpanel' }, ...t.groups.map((g) => this.group(t.id, g))); this.pane.set(t.id, p); this.body.append(p);
     }
     this.bar.append(h('span', { class: 'grow' }), right); this.dom.append(this.bar, this.body);
@@ -26,6 +26,9 @@ export class Ribbon {
     const fold = h('button', { type: 'button', class: 'big fold', title: g.name, 'aria-label': `${g.name} group`, 'aria-haspopup': 'true', onclick: () => (el.classList.contains('drop') ? this.shut?.() : this.drop(el, inner)) }, first ? icon(first.icon!, 26) : h('span', { class: 'aa' }, 'Aa'), h('span', {}, g.name, icon(ChevronDown, 11) as unknown as Node));
     const el = h('div', { class: 'group' }, fold, inner); el.dataset.rank = String(g.rank ?? 1); if (g.when) this.upd.push({ tab, f: (s) => { const off = !g.when!(s); if (el.hidden !== off) { el.hidden = off; this.fit(); } } }); return el;
   }
+  private byKeys = false;
+  /** Only the names of the tabs stay while the on-screen keyboard is up; a tap on one brings its commands. Matters on small screens only (phone.css). */
+  fold(on: boolean) { const c = this.dom.classList; if (on ? !c.contains('shut') : this.byKeys) { this.shut?.(); c.toggle('shut', on); this.byKeys = on; if (!on) this.fit(); } }
   private shut: (() => void) | null = null;
   /** Opens a folded group below its button. */
   private drop(el: HTMLElement, inner: HTMLElement) {

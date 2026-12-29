@@ -1,4 +1,4 @@
 - **Second screen**, above the LaTeX page or in the View tab, puts the finished pages in a window of their own. On two screens it opens on the other one.
 - **AI agents** such as Claude Code can now read, change, check and export your papers. Their edits arrive as tracked changes. File > Connect an AI agent… shows how. Nothing connects unless you set it up.
-- When another program changes the file of an open paper, the app shows the new version, or tells you if you have changes of your own.
+- When another program changes the file of an open paper, its changes come in and your own unsaved ones stay. The app asks only when both changed the same place.
 - In Word files of a book, the contents list no longer lists itself.

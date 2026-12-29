@@ -1,11 +1,11 @@
 // Problems found by drafting, in saving with the installed app: xvfb-run -a node regress-saving.mjs. Needs a build in ../dist. ONLY=a113,a114 runs single steps.
-import { fileDo } from '../tests/file-menu.mjs'; import { kill as end } from './kill.mjs';
+import { fileDo } from '../tests/file-menu.mjs'; import { launch } from './launch.mjs';
 import { _electron } from 'playwright-core'; import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs'; import { createRequire } from 'node:module'; import os from 'node:os'; import path from 'node:path';
 const list = path.join(import.meta.dirname, '..', 'tests', 'regressions-attack.json'); let open = new Set(); try { open = new Set(JSON.parse(readFileSync(list, 'utf8')).filter((x) => x.open).map((x) => x.id)); } catch { /* no list yet */ }
 const electron = process.env.APP || createRequire(import.meta.url)('electron'), only = process.env.ONLY?.split(','), W = (ms) => new Promise((ok) => setTimeout(ok, ms)); let app, w, dir, failed = 0; const P = (n) => path.join(dir, n);
 const ready = (x) => x.waitForFunction(() => document.body.dataset.ready === '1' && window.__app?.view, null, { timeout: 60000 });
 const start = async (...files) => {
-  app = await _electron.launch({ executablePath: electron, args: [...(process.env.APP ? [] : [import.meta.dirname]), '--no-sandbox', ...files], env: { ...process.env, EDITOR_DATA: P('data'), EDITOR_NO_UPDATE: '1' } });
+  app = await launch(_electron, { executablePath: electron, args: [...(process.env.APP ? [] : [import.meta.dirname]), '--no-sandbox', ...files], env: { ...process.env, EDITOR_DATA: P('data'), EDITOR_NO_UPDATE: '1' } });
   await app.evaluate(({ dialog }) => { globalThis.asked = []; globalThis.reply = 0; globalThis.saveTo = ''; dialog.showMessageBox = async (_w, o) => { asked.push(o.message); return { response: reply }; }; dialog.showSaveDialog = async () => ({ canceled: !globalThis.saveTo, filePath: globalThis.saveTo }); dialog.showOpenDialog = async () => ({ canceled: !globalThis.openThis, filePaths: [globalThis.openThis] }); });
   w = await app.firstWindow(); w.setDefaultTimeout(9000); await ready(w); await W(200);
 };
@@ -17,14 +17,14 @@ const save = async (n) => { if (n) await set({ saveTo: P(n) }); await w.evaluate
 const inFile = async (n) => { const z = await (await import('jszip').catch(() => import('../node_modules/jszip/lib/index.js'))).default.loadAsync(readFileSync(P(`${n}.texpaper`))); return z.file('main.tex').async('string'); };
 const closing = () => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); }), shut = async () => { const gone = app.waitForEvent('close', { timeout: 20000 }); await closing(); await gone; }, gone = (ms) => app.waitForEvent('close', { timeout: ms }).then(() => true, () => false);
 /** The power goes: nothing of the app gets a chance to act. */
-const kill = async () => { const g = app.waitForEvent('close').catch(() => {}); end(app.process()); await g; await W(400); };
+const kill = async () => { const g = app.waitForEvent('close').catch(() => {}); process.kill(app.process().pid, 'SIGKILL'); await g; await W(400); };
 const full = () => w.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
 /** Each step has a new folder and a new app with a new, empty paper. */
 const step = async (what, f) => {
   const [, id, name] = /^\[(\w+)\] (.*)/s.exec(what);
   if (only && !only.includes(id)) return; dir = mkdtempSync(path.join(os.tmpdir(), 'texpaper-regress-')); let bad = '';
   try { await start(); await menu('New'); await f(); } catch (e) { bad = String(e.message).replace(/\u001b\[\d+m/g, '').split('\n').filter(Boolean).slice(0, 5).join(' ').slice(0, 400); }
-  try { end(app.process()); } catch { /* closed already */ } const was = open.has(id); if (bad && !was) failed++; console.log(`${bad ? (was ? 'OPEN' : 'FAIL') : 'ok  '} [${id}] ${name}${bad ? `: ${bad}` : was ? ' (marked open, but it passes: take the mark away)' : ''}`);
+  try { process.kill(app.process().pid, 'SIGKILL'); } catch { /* closed already */ } const was = open.has(id); if (bad && !was) failed++; console.log(`${bad ? (was ? 'OPEN' : 'FAIL') : 'ok  '} [${id}] ${name}${bad ? `: ${bad}` : was ? ' (marked open, but it passes: take the mark away)' : ''}`);
 };
 
 await step('[a97] saving into a folder that is gone gives a plain message and another way', async () => { mkdirSync(P('stick')); await type('One.'); await save('stick/a'); renameSync(P('stick'), P('away')); await type(' Two.'); await save(); const s = await said(); assert.match(s, /Save as/); assert.doesNotMatch(s, /ENOENT|Error invoking/); });

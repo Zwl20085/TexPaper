@@ -45,7 +45,7 @@ import { sampleDoc } from './sample';
 import { blankBook, isBook, sections } from './book';
 import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
 import { bookTab, bookCites } from './ui/booktab';
-import { agreed, desk, exportTo, isPaperFile, PAPER, reopened, startDesk, sumOf, take, type Swapped } from './desktop';
+import { agreed, catchUp, desk, exportTo, isPaperFile, PAPER, reopened, startDesk, sumOf, take, type Swapped } from './desktop';
 import { merge, type Merge } from './merge';
 
 const SAVED = desk ? 'Saved on this computer' : 'Saved in this browser';
@@ -161,9 +161,10 @@ async function info() { const a = view.state.doc.attrs; const r = await infoDial
 function download(b: Blob, name: string) { if (desk) return void exportTo(b, name); const a = h('a', { href: URL.createObjectURL(b), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
 const fileName = (ext: string) => `${paperName.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'paper'}.${ext}`;
 /** In the installed app: straight back into the file the paper came from. */
-async function saveDesk(as: boolean): Promise<boolean> {
-  const id = paperId, blob = await toZip(view.state.doc, assets);
-  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return saveDesk(as); if (!f.error) agreed(id, blob); if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+async function saveDesk(as: boolean, joined = false): Promise<boolean> {
+  // What an agent has just written comes in first, so that saving does not have to choose.
+  if (!as) joined = await catchUp() || joined; const id = paperId, blob = await toZip(view.state.doc, assets);
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return saveDesk(as, joined); if (!f.error) agreed(id, blob); if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
 }
 async function save(as = false) {
   if (desk) return void await saveDesk(as); const blob = await toZip(view.state.doc, assets); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
@@ -220,7 +221,7 @@ async function swap(f: File, still: () => boolean, base?: File): Promise<Swapped
   const m: Merge | null = merge(old?.doc ?? before, before, r.doc); if (!m) return 'both';
   for (const a of tmp.map.values()) if (!assets.get(a.name) || assets.get(a.name)!.data.length !== a.data.length) assets.put(a); const top = canvas.scrollTop, had = T.changes(before).length;
   // Only the blocks that differ are touched, so the cursor and the rest of the page stay.
-  const at = (d: PMNode, i: number) => { let p = 0; for (let k = 0; k < i; k++) p += d.child(k).nodeSize; return p; }; let tr = view.state.tr; for (const h of m.put.reverse()) tr = tr.replaceWith(at(before, h.from), at(before, h.to), r.doc.slice(at(r.doc, h.c), at(r.doc, h.d)).content); for (const [k, v] of Object.entries(m.attrs)) tr = tr.setDocAttribute(k, v);
+  const at = (d: PMNode, i: number) => { let p = 0; for (let k = 0; k < i; k++) p += d.child(k).nodeSize; return p; }; let tr = view.state.tr; for (const h of m.put.reverse()) tr = tr.replaceWith(at(before, h.from), at(before, h.to), m.file.slice(at(m.file, h.c), at(m.file, h.d)).content); for (const [k, v] of Object.entries(m.attrs)) tr = tr.setDocAttribute(k, v);
   if (tr.docChanged) { view.dispatch(closeHistory(tr.setMeta('untracked', true))); view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); canvas.scrollTop = top; const n = T.changes(view.state.doc).length - had; toast(`${f.name} was changed by another program. You see the new version${n > 0 ? `, with ${n} new tracked change${n > 1 ? 's' : ''}` : ''}${m.kept ? '. Your own unsaved changes are still here' : ''}.`, 9000, ['Undo', () => run(undo)]); } return m.kept ? 'kept' : 'done';
 }
 async function newPaper(j?: Journal) { await flush(); wipe(); await setPaper(j ? journalPaper(j) : blankDoc(), crypto.randomUUID(), j ? `${j.short} paper` : 'Untitled paper'); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }

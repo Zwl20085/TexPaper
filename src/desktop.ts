@@ -22,6 +22,8 @@ interface Page { id(): string; zip(): Promise<Blob>; settle(): Promise<unknown>;
 export type Swapped = 'busy' | 'both' | 'bad' | 'done' | 'kept';
 let page: Page;
 /** The file as it was when the app last read or wrote it. */
+/** Takes in what another program has written to the file. True when something came in. When both changed the same place, nothing happens, and saving asks. */
+export let catchUp = async (): Promise<boolean> => false;
 let base: { id: string; data: Blob } | null = null;
 export const agreed = (id: string, data: Blob) => { base = { id, data }; };
 /** A paper that comes back from the app's own store: its file is as it was left, unless somebody wrote it. */
@@ -39,15 +41,17 @@ export function startDesk(p: Page) {
   desk.onAsk(async (what) => {
     if (what === 'save') return page.save(); await page.settle(); const f = await desk!.current(page.id()); return { name: f?.name ?? '', dirty: !!f && f.sum !== await sumOf(await page.zip()) };
   });
-  let busy = false, again = false; const once = async (force: boolean): Promise<boolean> => {
-    await page.settle(); const id = page.id(), f = await desk!.current(id), g = f && await desk!.reread(id); if (!f || !g || page.id() !== id) return true; const data = new Blob([g.data as BlobPart]), mine = await sumOf(await page.zip()), theirs = await sumOf(data);
+  let run: Promise<unknown> = Promise.resolve(), waiting = false; const once = async (force: boolean, quiet: boolean): Promise<boolean | 'in'> => {
+    await page.settle(); const id = page.id(), f = await desk!.current(id), g = f && await desk!.reread(id); if (!f || !g || g.own || page.id() !== id) return true; const data = new Blob([g.data as BlobPart]), mine = await sumOf(await page.zip()), theirs = await sumOf(data);
     if (mine === theirs) { agreed(id, data); await desk!.adopt(id, g.path, mine); return true; }
-    const ask = () => { page.ask(`${g.name} was changed by another program, and you have changes here at the same place that are not in the file. Save asks before it replaces the other version.`, ['Show the file’s version', () => void reload(true)]); return true; };
+    const ask = () => { if (!quiet) page.ask(`${g.name} was changed by another program, and you have changes here at the same place that are not in the file. Save asks before it replaces the other version.`, ['Show the file’s version', () => void reload(true)]); return true; };
     const old = !force && base?.id === id ? new File([base.data], g.name) : undefined; if (!old && !force && mine !== f.sum) return ask();
     let r = await page.swap(new File([data], g.name), () => page.id() === id, old); if (r === 'both') { if (mine !== f.sum) return ask(); r = await page.swap(new File([data], g.name), () => page.id() === id); }
-    if (r === 'busy') return page.id() !== id; if (r === 'bad') return true; agreed(id, data); await desk!.adopt(id, g.path, r === 'kept' ? theirs : await sumOf(await page.zip())); return true;
+    if (r === 'busy') return page.id() !== id; if (r === 'bad') return true; agreed(id, data); await desk!.adopt(id, g.path, r === 'kept' ? theirs : await sumOf(await page.zip())); return 'in';
   };
-  const reload = async (force: boolean) => { if (busy) { again = true; return; } busy = true; try { for (let i = 0; i < 200; i++) { again = false; if (await once(force) && !again) break; await new Promise((ok) => setTimeout(ok, 500)); } } finally { busy = false; } };
+  // One after the other. While the author is typing, it tries again.
+  const queue = (force: boolean, quiet: boolean, tries: number): Promise<boolean> => { const p = run.then(async () => { waiting = false; for (let i = 0; i < tries; i++) { const r = await once(force, quiet); if (r) return r === 'in'; await new Promise((ok) => setTimeout(ok, quiet ? 100 : 500)); } return false; }); run = p.catch(() => {}); return p; };
+  const reload = async (force: boolean) => { if (waiting && !force) return; waiting = true; await queue(force, false, 200); }; catchUp = () => queue(false, true, 5).catch(() => false);
   desk.onChanged(() => void reload(false));
   const show = (u: Update) => { page.badge.hidden = !u.ready; page.badge.textContent = `Version ${u.version} is ready. Restart to use it`; page.badge.title = 'It is also put in place when you close the app.'; };
   page.badge.addEventListener('click', () => void desk!.restart()); desk.onUpdate(show); void desk.update().then(show);

@@ -48,6 +48,10 @@ describe('nomenclature', () => {
     const br = (sub = false) => N.hard_break.create(null, null, sub ? [schema.marks.sub.create()] : []), row = (...x: PMNode[]) => symbolRow([p(...x)], [p(t('Meaning'))]);
     for (const book of [false, true]) { const r = await typeset(toLatex(doc(makeNomen([row(br(), t('a')), row(t('b'), br()), row(t('c'), br(true)), row(t('d'), br(), t('e'))]), book ? blankBook() : blankDoc())).tex, new Assets(), new Set()); expect(r.log).not.toMatch(/^!/m); expect(r.pdf).toBeTruthy(); }
   }, 60000);
+  it('keeps a formula that is the whole symbol in the line in Word', async () => {
+    const { default: JSZip } = await import('jszip'), d = doc(makeNomen([symbolRow([p(im('\\frac{a}{b}'))], [p(t('Ratio '), im('x'))])])), z = await JSZip.loadAsync((await toDocx(d, () => undefined)).blob as never), x = await z.file('word/document.xml')!.async('string');
+    expect(x.match(/<\/m:oMath><w:r>(?:<w:rPr>.*?<\/w:rPr>)?<w:t[^>]*>\u200b<\/w:t><\/w:r><\/w:p>/g)?.length).toBe(1);
+  });
   it('goes before the introduction, and fills a heading that waits for it', () => {
     let s = run(start(blankDoc()), goNomen); expect(s.doc.children.slice(5, 8).map((n) => n.type.name)).toEqual(['heading', 'nomenclature', 'heading']); expect(run(s, goNomen).doc.eq(s.doc)).toBe(true);
     const k = [...blankDoc().children]; k.splice(5, 0, N.heading.create({ level: 1, style: 'star', id: 'x' }, t('NOMENCLATURE')), p()); s = run(start(N.doc.create(null, k)), goNomen); expect(s.doc.child(6).type).toBe(N.nomenclature); expect(s.doc.child(7).type).toBe(N.heading);

@@ -116,6 +116,8 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
       const of = (k: 'ins' | 'del') => { const m = c.marks.find((x) => x.type.name === k); return m ? { kind: k, author: m.attrs.author, date: m.attrs.date } as Change : null; }; const ins = of('ins'), del = of('del');
       if (ins || del) { let x = track(out.slice(start), (del ?? ins)!); if (del && ins) x = x.replace(/<w:del [\s\S]*?<\/w:del>/g, (d) => `<w:ins ${at(ins)}>${d}</w:ins>`); out = out.slice(0, start) + x; }
     });
+    // Word centres a formula that has a paragraph to itself. An unseen character beside it keeps it in the line, where the paragraph puts it.
+    if (n.children.some((c) => c.type.name === 'inline_math') && n.children.every((c) => c.type.name === 'inline_math' || c.type.name === 'index_mark' || c.isText && !c.text!.trim())) out += run('\u200b');
     return out;
   }
 

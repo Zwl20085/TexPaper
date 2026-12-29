@@ -19,12 +19,14 @@ const text = (w) => w.evaluate(() => window.__app.view.state.doc.textContent), t
 const set = (app, o) => app.evaluate((_e, x) => Object.assign(globalThis, x), o), asked = (app) => app.evaluate(() => globalThis.asked.splice(0));
 const shut = async (app, w) => { const gone = app.waitForEvent('close'); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); await gone; };
 const until = async (f, m) => { for (let i = 0; i < 100; i++) { if (await f()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error(m); };
-const step = async (n, f) => { await f(); console.log('ok', n); };
+let app, w;
+/** A step that fails says what the page and the dialogs showed, since the run on GitHub cannot be looked at. */
+const step = async (n, f) => { try { await f(); } catch (e) { console.log('FAILED', n, '| message:', await w?.evaluate(() => document.querySelector('.toast')?.textContent, null).catch(() => '?'), '| dialogs:', await app?.evaluate(() => globalThis.asked).catch(() => '?')); throw e; } console.log('ok', n); };
 
 await step('names', () => { assert.equal(pickName(['', ' Ada \0', 'x']), 'Ada'); assert.equal(pickName([null, undefined, 'login']), 'login'); });
 await step('a file belongs to one paper, and a write leaves nothing behind', async () => { const f = new Files(P('f.json')); await f.set('a', { path: '/x' }); await f.set('b', { path: '/x' }); assert.equal(f.idOf('/x'), 'b'); assert.equal(new Files(P('f.json')).idOf('/x'), 'b'); await writeWhole(P('w'), 'one'); await writeWhole(P('w'), 'two'); assert.equal(readFileSync(P('w'), 'utf8'), 'two'); assert(!readdirSync(dir).some((x) => x.endsWith('.tmp'))); });
 
-let { app, w } = await start();
+({ app, w } = await start());
 await step('starts, and LaTeX builds the page', async () => { await w.waitForFunction(() => window.__app.build?.pdf?.length > 1000, null, { timeout: 60000 }); assert((await w.evaluate(() => window.desktop.user)).length > 0); });
 await step('the page on the right and the name for Track Changes work', async () => {
   await w.waitForFunction(() => [...document.querySelectorAll('.pdfhost canvas')].some((c) => c.width > 100 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((x) => x < 90)), null, { timeout: 30000 });

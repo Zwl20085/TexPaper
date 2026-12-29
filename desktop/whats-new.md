@@ -1,4 +1,4 @@
-- **Spoken comments**: Review > Record comments records your voice while you read, with what you point at. Save, send the `.texpaper` file, and the author hears it while the page follows. Both of you need this version. Nothing is uploaded.
-- **Tables and figures** are on the Home tab, with rows and columns added the way Word does it.
-- The top bar says whether the newest words are in the file, or only kept in the app.
-- A new version shows while it downloads. A word added to the dictionary counts in every open window.
+- **Saving**: the app asks before New, Open or a recent paper takes the place of a paper whose file is behind. The top bar says "Saved to" only when the file has every word, and it says when the file is gone.
+- When you open a paper and the app holds newer words than its file, or the other way round, a message says so and lets you see the other version.
+- Typing without a pause is stored every two seconds, so a crash takes no more than that. File lists all papers, not only the last eight.
+- **Edit on the finished page**: Review > Edit final page (Ctrl+Alt+P) shows only the finished LaTeX pages, and you click and type right on them, with Track Changes too. In a book only the chapter you are in is set again while you type.

@@ -2,7 +2,7 @@
 import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, existsSync, readdirSync, writeFileSync, unlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,4 +109,19 @@ await step('spoken comments: the microphone is allowed, the camera is not, and c
   await record(); await set(app, { reply: 0 }); const gone = app.waitForEvent('close'); await app.evaluate(({ app: a }) => a.quit()); await gone; ({ app, w } = await start(f)); assert.equal(await count(), 2); assert.equal(await w.evaluate(() => window.__app.assets.map.size >= 2), true); await set(app, { reply: 1 }); await shut(app, w);
 });
 await step('a damaged file gives a message, and the last paper is still there', async () => { writeFileSync(P('bad.texpaper'), 'not a zip'); ({ app, w } = await start(P('bad.texpaper'))); await w.waitForFunction(() => /Could not open/.test(document.querySelector('.toast')?.textContent ?? '')); assert((await text(w)).length > 50); await shut(app, w); });
+await step('leaving a paper asks when its file is behind, and the top bar tells the truth', async () => {
+  const A = P('Leave A.texpaper'), B = P('Leave B.texpaper'), head = (re) => w.waitForFunction((r) => new RegExp(r).test(document.querySelector('.saved').textContent), re, { timeout: 15000 }), said = (re) => w.waitForFunction((r) => new RegExp(r).test(document.querySelector('.toast')?.textContent ?? ''), re, { timeout: 15000 });
+  const menu = async (n) => { await w.getByRole('button', { name: 'File', exact: true }).click(); await w.getByRole('button', { name: n }).first().click(); }, has = (f, t) => cli('read', f).includes(t);
+  for (const f of [A, B]) cli('new', f, '--title', path.basename(f, '.texpaper')); ({ app, w } = await start(A)); await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, B);
+  await head('^Saved to Leave A'); await type(w, 'One '); await head('not yet in Leave A'); await set(app, { reply: 2 }); await menu(/^New$/); await until(async () => (await app.evaluate(() => globalThis.asked.length)) === 1, 'no question at New'); await asked(app); assert.match(await text(w), /^One Leave A/);
+  await set(app, { reply: 0 }); await menu(/^Open…/); await w.waitForFunction(() => /^Leave B/.test(window.__app.view.state.doc.textContent)); assert(has(A, 'One')); assert.equal((await asked(app)).length, 1); await head('^Saved to Leave B');
+  await type(w, 'Two '); await set(app, { reply: 1 }); await menu(/^New$/); await head('not in a file yet'); assert(!has(B, 'Two')); assert.equal((await asked(app)).length, 1); await menu(/^Open…/); await said('newest version.*not in Leave B'); assert.deepEqual(await asked(app), []); assert.match(await text(w), /^Two Leave B/);
+  await w.locator('.toast button', { hasText: 'Show the file' }).click(); await w.waitForFunction(() => /^Leave B/.test(window.__app.view.state.doc.textContent)); await head('^Saved to Leave B'); await w.evaluate(() => window.__app.view.focus()); await w.keyboard.press('Control+z'); await head('not yet in Leave B');
+  await set(app, { reply: 1 }); await shut(app, w); cli('edit', B, 'keywords', '--latex', 'Others', '--no-track'); ({ app, w } = await start(B)); await said('Your own version has changes'); assert.match(await text(w), /^Leave B.*Others/s); await w.locator('.toast button', { hasText: 'Open my version' }).click(); await w.waitForFunction(() => /^Two Leave B/.test(window.__app.view.state.doc.textContent)); await head('not in a file yet'); await shut(app, w);
+  ({ app, w } = await start(A)); await head('^Saved to Leave A'); unlinkSync(A); await head('gone from its folder'); await set(app, { reply: 0 }); await shut(app, w); assert(has(A, 'One'));
+});
+await step('typing without a pause is stored on the way', async () => {
+  const f = P('Fast.texpaper'); cli('new', f, '--title', 'Fast'); ({ app, w } = await start(f)); const t0 = Date.now(); let n = 0; while (Date.now() - t0 < 5000) { await type(w, `k${n++} `); await w.waitForTimeout(120); }
+  await app.evaluate(() => process.kill(process.pid, 'SIGKILL')).catch(() => {}); await new Promise((r) => setTimeout(r, 1000)); ({ app, w } = await start(f)); const kept = Number((await text(w)).match(/^k(\d+)/)?.[1] ?? -1); assert(kept > n * 0.4, `${kept} of ${n}`); await set(app, { reply: 1 }); await shut(app, w);
+});
 console.log('all desktop tests passed'); process.exit(0);

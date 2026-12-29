@@ -15,14 +15,31 @@ async function tx<T>(mode: IDBTransactionMode, store: 'papers' | 'files' | 'hist
   const d = await (db ??= open().catch((e) => { db = null; throw e; })); return new Promise((ok, no) => { const t = d.transaction(store, mode, { durability: 'strict' }); const r = f(t.objectStore(store)); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
 }
 const written = new Map<string, Uint8Array>(); const key = (id: string, n: string) => `${id}/${n}`; const range = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
+/** Browsers refuse a record of more than about 130 MB, so a large picture is stored in pieces beside its record. */
+interface Piece { piece: string; part: 'data' | 'preview' | 'orig'; i: number; data: Uint8Array }
+const PIECE = 32e6, pieceKey = (id: string, n: string, part: string, i: number) => `${key(id, n)}\u0001${part}${String(i).padStart(4, '0')}`;
+async function putAsset(id: string, a: Asset) {
+  if (a.data.length + (a.preview?.length ?? 0) + (a.orig?.data.length ?? 0) < 6e7) return void await tx('readwrite', 'files', (s) => s.put(a, key(id, a.name)));
+  const none = new Uint8Array(0); for (const [part, d] of [['data', a.data], ['preview', a.preview], ['orig', a.orig?.data]] as const) if (d) for (let i = 0; i * PIECE < d.length; i++) await tx('readwrite', 'files', (s) => s.put({ piece: a.name, part, i, data: d.slice(i * PIECE, (i + 1) * PIECE) } satisfies Piece, pieceKey(id, a.name, part, i)));
+  await tx('readwrite', 'files', (s) => s.put({ ...a, data: none, preview: a.preview && none, orig: a.orig && { ...a.orig, data: none } }, key(id, a.name)));
+}
+/** Pictures as they were, from records and pieces in the order of their keys. */
+function whole(list: (Asset | Piece)[]): Asset[] {
+  const parts = new Map<string, Uint8Array[]>(), out: Asset[] = []; for (const x of list) if ('piece' in x) { const k = `${x.part}/${x.piece}`; parts.set(k, [...parts.get(k) ?? [], x.data]); } else out.push(x); if (!parts.size) return out;
+  const join = (k: string) => { const l = parts.get(k); if (!l) return null; const o = new Uint8Array(l.reduce((n, d) => n + d.length, 0)); let p = 0; for (const d of l) { o.set(d, p); p += d.length; } return o; };
+  return out.map((a) => { const data = join(`data/${a.name}`), preview = join(`preview/${a.name}`), orig = join(`orig/${a.name}`); return data || preview || orig ? { ...a, data: data && !a.data.length ? data : a.data, ...(preview && !a.preview?.length && { preview }), ...(orig && a.orig && !a.orig.data.length && { orig: { ...a.orig, data: orig } }) } : a; });
+}
+/** Pictures that the browser would not take at the last save. The words are stored all the same. */
+export let refused: string[] = [];
 /** Writes the text always, and only the pictures that are new. False, and nothing written, when another window has saved the paper since `was`:
  * looking and writing are one step, so of two windows that save at the same moment the second one knows. */
 export async function savePaper(p: Paper, assets: Asset[], was = ''): Promise<boolean> {
-  for (const a of assets) if (written.get(key(p.id, a.name)) !== a.data) { await tx('readwrite', 'files', (s) => s.put(a, key(p.id, a.name))); written.set(key(p.id, a.name), a.data); }
+  const no: string[] = []; for (const a of assets) if (written.get(key(p.id, a.name)) !== a.data) try { await putAsset(p.id, a); written.set(key(p.id, a.name), a.data); } catch { no.push(a.name); }
+  refused = no;
   let mine = true; await tx('readwrite', 'papers', (s) => { const r = s.get(p.id); r.onsuccess = () => { const there = (r.result as Paper | undefined)?.rev; if (was && there && there !== was) mine = false; else s.put({ ...p, names: assets.map((a) => a.name) }); }; return r; }); return mine;
 }
 export async function loadPaper(id: string): Promise<(Paper & { assets: Asset[] }) | undefined> {
-  const p = await tx<Paper | undefined>('readonly', 'papers', (s) => s.get(id)); if (!p) return; const got = p.assets ?? await tx<Asset[]>('readonly', 'files', (s) => s.getAll(range(id))); if (!p.assets) for (const a of got) written.set(key(id, a.name), a.data); return { ...p, assets: got };
+  const p = await tx<Paper | undefined>('readonly', 'papers', (s) => s.get(id)); if (!p) return; const got = p.assets ?? whole(await tx<(Asset | Piece)[]>('readonly', 'files', (s) => s.getAll(range(id)))); if (!p.assets) for (const a of got) written.set(key(id, a.name), a.data); return { ...p, assets: got };
 }
 export const listPapers = async () => (await tx<Paper[]>('readonly', 'papers', (s) => s.getAll())).sort((a, b) => b.time - a.time);
 export const deletePaper = async (id: string) => { await tx('readwrite', 'papers', (s) => s.delete(id)); await tx('readwrite', 'files', (s) => s.delete(range(id))); await tx('readwrite', 'history', (s) => s.delete(range(id))); };
@@ -31,12 +48,12 @@ export const addHistory = (id: string, at: string, l: string) => tx('readwrite',
 export async function historyOf(id: string): Promise<[string, string][]> { const [k, v] = await Promise.all([tx<IDBValidKey[]>('readonly', 'history', (s) => s.getAllKeys(range(id))), tx<string[]>('readonly', 'history', (s) => s.getAll(range(id)))]); return k.slice(0, v.length).map((x, i) => [String(x), v[i]]); }
 export const dropHistory = (id: string, before: string) => tx('readwrite', 'history', (s) => s.delete(IDBKeyRange.bound(`${id}/`, before, false, true)));
 /** Every picture a paper has held, also those deleted from it since. */
-export const picturesOf = (id: string) => tx<Asset[]>('readonly', 'files', (s) => s.getAll(range(id)));
+export const picturesOf = async (id: string) => whole(await tx<(Asset | Piece)[]>('readonly', 'files', (s) => s.getAll(range(id))));
 export const getSetting = <T>(k: string) => tx<T | undefined>('readonly', 'settings', (s) => s.get(k));
 export const setSetting = (k: string, v: unknown) => tx('readwrite', 'settings', (s) => (v === undefined ? s.delete(k) : s.put(v, k)) as IDBRequest<unknown>);
 /** Finds a picture in any stored paper, for figures copied from one paper to another. */
 export async function findAsset(name: string): Promise<Asset | undefined> {
-  const keys = await tx<IDBValidKey[]>('readonly', 'files', (s) => s.getAllKeys()); const k = keys.find((x) => String(x).endsWith('/' + name)); return k === undefined ? undefined : tx<Asset>('readonly', 'files', (s) => s.get(k));
+  const keys = await tx<IDBValidKey[]>('readonly', 'files', (s) => s.getAllKeys()); const k = keys.find((x) => String(x).endsWith('/' + name)); return k === undefined ? undefined : whole(await tx<(Asset | Piece)[]>('readonly', 'files', (s) => s.getAll(IDBKeyRange.bound(k, `${String(k)}\u0001\uffff`)))).find((a) => a.name === name);
 }
 /** The last words typed before a reload or crash; localStorage is the only store that writes at once. */
 const RESCUE = 'rescue'; /** One for each paper: two windows may close at the same time. */ const slot = (id: string) => `${RESCUE}:${id}`;

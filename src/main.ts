@@ -32,7 +32,7 @@ import { PageEditor, type Made } from './pageedit';
 import { toLatex } from './latex/export';
 import { katexMacros } from './latex/parse';
 import { setMacros } from './math';
-import { type Paper, clearRescue, deletePaper, findAsset, getSetting, listPapers, loadPaper, openFile, putRescue, savePaper, setSetting, takeRescue, toZip, heldAssets, usedAssets } from './storage';
+import { clearRescue, deletePaper, findAsset, getSetting, heldAssets, listPapers, loadPaper, openFile, putRescue, refused, savePaper, setSetting, takeRescue, toZip, type Paper, usedAssets } from './storage';
 import { type Group, Ribbon, type Tab } from './ui/ribbon';
 import { addRefsBox, authorsBox, bioBox, refBox } from './ui/boxes';
 import { boxAt, boxClicks, editAsText, inText, type Spot as BoxSpot } from './boxclick';
@@ -155,11 +155,26 @@ function clickOnPage(pos: number, node: boolean) { const b = boxAt(view.state, p
 const goAuthors = () => void openBox({ kind: 'authors', pos: view.state.doc.child(0).nodeSize, node: view.state.doc.child(1) });
 const pick = (accept: string, multiple = false) => new Promise<File[]>((ok) => { const i = h('input', { type: 'file', accept, multiple }); i.onchange = () => ok([...(i.files ?? [])]); i.oncancel = () => ok([]); i.click(); });
 const PICS = '.png,.jpg,.jpeg,.svg,.svgz,.pdf,.emf,.wmf,.emz,.wmz,.tif,.tiff,.gif,.webp,.bmp';
+/** Places in the paper that something is on its way to. They move along while the author goes on working, and end when another paper is opened. */
+interface Place { from: number; to: number; alive: boolean }
+const places = new Set<Place>();
+const keepPlace = (s: { from: number; to: number } = view.state.selection): Place => { const p = { from: s.from, to: s.to, alive: true }; places.add(p); return p; };
+const LATE = 'Another paper was opened before the picture was ready, so it was not added.';
+/** Does something at a kept place. A cursor that has moved on stays where the author is working. */
+function atPlace(p: Place, f: () => void): boolean {
+  places.delete(p); if (!p.alive) { toast(LATE, 8000); return false; } const s = view.state.selection; if (s.from === p.from && s.to === p.to) { f(); return true; }
+  const me = keepPlace(s), set = (a: number, b: number) => { const d = view.state.doc; view.dispatch(view.state.tr.setSelection(TextSelection.between(d.resolve(Math.min(a, d.content.size)), d.resolve(Math.min(b, d.content.size))))); }; set(p.from, p.to); f(); places.delete(me); if (me.alive) { set(me.from, me.to); view.dispatch(view.state.tr.scrollIntoView()); } return true;
+}
 async function addPictures(files: File[]): Promise<FigImage[]> {
-  const out: FigImage[] = []; for (const f of files) try { const name = await assets.add(f, f.name), a = assets.get(name); out.push({ asset: name, width: 1, sub: '' }); if (a?.mime === 'image/png' && /\.(svgz?|emf|emz|wmf|wmz)$/i.test(f.name)) toast(`${f.name} uses effects that PDF drawings cannot hold, so the PDF shows it as a ${a.w}-pixel-wide picture.`, 8000); } catch (e) { toast((e as Error).message); }
+  // A large file may hold everything up for a while, so the note is on the screen before the work begins.
+  const text = files.length > 1 ? `Reading ${files.length} pictures…` : `Reading ${files[0]?.name}…`; let note: HTMLElement | null = null; const say = () => { note = toast(text, 6e5); note.setAttribute('aria-busy', 'true'); }, soon = setTimeout(say, 300); if (files.some((f) => f.size > 4e5)) { clearTimeout(soon); say(); await new Promise((k) => setTimeout(k, 60)); }
+  try { return await convertAll(files); } finally { clearTimeout(soon); (note as HTMLElement | null)?.remove(); }
+}
+async function convertAll(files: File[]): Promise<FigImage[]> {
+  const out: FigImage[] = []; for (const f of files) try { const name = await assets.add(f, f.name), a = assets.get(name); out.push({ asset: name, width: 1, sub: '' }); if (a?.mime === 'image/png' && /\.(svgz?|emf|emz|wmf|wmz)$/i.test(f.name)) setTimeout(() => toast(`${f.name} ${a.big ? 'has very many parts, so the paper holds it' : 'would not look the same as a PDF drawing, so the paper holds it'} as a sharp picture, ${a.w} pixels wide.`, 8000)); } catch (e) { toast((e as Error).message); }
   const w = out.length > 1 ? 0.48 : 1; return out.map((i) => ({ ...i, width: w }));
 }
-async function figure(files?: File[]) { const images = await addPictures(files ?? await pick(PICS, true)); if (!images.length) return; run(C.insertBlock(N.figure.create({ id: newId('fig'), images }, N.caption.create()))); if (images.length > 1) toast(`One figure with (a) to (${letter(images.length - 1)}). Drag a picture to change the order. Arrange:`, 12000, ...(images.length > 2 ? (['stack', 'two', 'row'] as Arrangement[]) : (['stack', 'row'] as Arrangement[])).map((l): [string, () => void] => [ARRANGE.find((a) => a[0] === l)![1], () => run(arrange(l))])); }
+async function figure(files?: File[], place = keepPlace()) { const got = files ?? await pick(PICS, true), images = got.length ? await addPictures(got) : []; if (!images.length) return void places.delete(place); if (!atPlace(place, () => run(C.insertBlock(N.figure.create({ id: newId('fig'), images }, N.caption.create()))))) return; if (images.length > 1) toast(`One figure with (a) to (${letter(images.length - 1)}). Drag a picture to change the order. Arrange:`, 12000, ...(images.length > 2 ? (['stack', 'two', 'row'] as Arrangement[]) : (['stack', 'row'] as Arrangement[])).map((l): [string, () => void] => [ARRANGE.find((a) => a[0] === l)![1], () => run(arrange(l))])); }
 /** The usual ways to place (a), (b), (c), (d). */
 const ARRANGE: [Arrangement, string, I.IconNode][] = [['stack', 'Stacked', I.Rows3], ['row', 'One row', I.Columns3], ['two', '2 per row', I.Grid2x2], ['three', '3 per row', I.Grid3x3], ['top', 'First on top', I.LayoutPanelTop]];
 const shapeOf = (n: string) => { const a = assets.get(n); return a ? a.w / a.h : 1; };
@@ -182,7 +197,8 @@ async function copyRef() {
   const f = floatHere(), t = f && num().targets.get(f.node.attrs.id); if (!f || !t) return void toast('Put the cursor in a figure or table first.'); const { dom, text } = view.serializeForClipboard(new Slice(Fragment.from(N.crossref.create({ target: f.node.attrs.id })), 0, 0)), label = refText(t, false) || text;
   try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([dom.innerHTML], { type: 'text/html' }), 'text/plain': new Blob([label], { type: 'text/plain' }) })]); toast(`${label} is copied. Paste it into a sentence; the number stays right when figures move.`, 6000); } catch { toast('The browser did not allow copying. Use Cross-reference (Ctrl+Shift+R) in the sentence instead.', 6000); } view.focus();
 }
-async function morePictures() { const e = C.enclosing(view.state, N.figure); if (!e) return; const add = await addPictures(await pick(PICS, true)); if (!add.length) return; const all = [...e.node.attrs.images, ...add] as FigImage[]; const w = all.length > 1 ? 0.48 : 1; view.dispatch(view.state.tr.setNodeAttribute(e.pos, 'images', all.map((i) => ({ ...i, width: Math.min(i.width, w) })))); }
+async function morePictures() { const e = C.enclosing(view.state, N.figure); if (!e) return; const place = keepPlace({ from: e.pos, to: e.pos + 1 }), got = await pick(PICS, true), add = got.length ? await addPictures(got) : []; places.delete(place); if (!add.length) return; if (!place.alive) return void toast(LATE, 8000);
+  const now = view.state.doc.nodeAt(place.from); if (now?.type !== N.figure) return void figure(got, keepPlace({ from: place.from, to: place.from })); const all = [...now.attrs.images, ...add] as FigImage[]; const w = all.length > 1 ? 0.48 : 1; view.dispatch(view.state.tr.setNodeAttribute(place.from, 'images', all.map((i) => ({ ...i, width: Math.min(i.width, w) })))); }
 async function subcaptions() { const e = C.enclosing(view.state, N.figure); if (!e) return; const im = e.node.attrs.images as FigImage[]; const v = await textDialog('Subfigure captions', im.map((i) => i.sub).join('\n'), { hint: 'One line for each picture: (a), (b), …' }); if (v !== null) { const l = v.split('\n'); view.dispatch(view.state.tr.setNodeAttribute(e.pos, 'images', im.map((i, k) => ({ ...i, sub: (l[k] ?? '').trim() })))); } }
 function tablePicker(a: HTMLElement) {
   const g = tableGrid((r, c) => { done(); run(C.insertBlock(makeTable(r, c))); }); g.dom.addEventListener('keydown', (e) => { if (e.key === 'Escape') view.focus(); }); const done = popup(a, g.dom); g.focus();
@@ -209,7 +225,7 @@ function footnote() { void textDialog('Footnote', '').then((t) => { view.focus()
 function latexCode() { void textDialog('LaTeX code', '', { code: true, ok: 'Insert', check: codeProblem, hint: 'This code goes into the PDF as is. In Word it becomes a picture of what LaTeX prints.' }).then((t) => { view.focus(); if (t?.trim()) { for (const x of codeNodes(t)) run(C.insertBlock(x)); } }); }
 const printable = (c: string) => { const bad = new Set<string>(); escapeText(c, bad); return !bad.size; };
 async function symbols() { await symbolDialog((c) => view.dispatch(view.state.tr.insertText(c).scrollIntoView()), printable); view.focus(); }
-async function biography() { const f = await pick('.png,.jpg,.jpeg'); let photo = ''; if (f[0]) photo = (await addPictures([f[0]]))[0]?.asset ?? ''; const end = view.state.doc.content.size; const tr = view.state.tr.insert(end, N.biography.create({ photo }, [N.bio_name.create(), N.bio_text.create()])); view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 2)).scrollIntoView()); view.focus(); }
+async function biography() { const f = await pick('.png,.jpg,.jpeg'); let photo = ''; const place = keepPlace(); if (f[0]) photo = (await addPictures([f[0]]))[0]?.asset ?? ''; places.delete(place); if (!place.alive) return void toast(LATE, 8000); const end = view.state.doc.content.size; const tr = view.state.tr.insert(end, N.biography.create({ photo }, [N.bio_name.create(), N.bio_text.create()])); view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 2)).scrollIntoView()); view.focus(); }
 // ---------- page setup ----------
 const setPage = (l: Partial<Layout>, attrs: Record<string, string> = {}, also?: (tr: Transaction) => void) => { let tr = view.state.tr; also?.(tr); tr = tr.setDocAttribute('layout', slim({ ...layoutOf(view.state.doc), ...l })); for (const [k, v] of Object.entries(attrs)) tr = tr.setDocAttribute(k, v); view.dispatch(tr.setMeta('untracked', true)); sheets.update(); };
 const sheets = new Sheets(page, () => view, (spot: Spot, text: string) => {
@@ -331,7 +347,7 @@ const openNow = (id: string) => { localStorage.setItem('paper', id); localStorag
 let paperNo = 0; function wipe() { assets.clear(); paperNo++; clearTimeout(buildT); }
 async function openPaper(file?: File, asked = false): Promise<void> {
   if (desk && !file) { const g = await desk.open(); if (g && !g.error && !await makeRoom(g.id)) return; await take(g); return; }
-  const f = file ?? (await pick(`.${PAPER},.zip,.tex,.paperbackup`))[0]; if (!f) return; if (/\.paperbackup$/i.test(f.name)) { await voice.finish(); await flush(); return versions(f); } if (!asked && !await leave()) return;
+  const f = file ?? (await pick(`.${PAPER},.zip,.tex,.paperbackup`))[0]; if (!f) return; if (/\.paperbackup$/i.test(f.name)) { await voice.finish(); await flush(); await versions(f); return; } if (!asked && !await leave()) return;
   const tmp = new Assets(); try { const r = await openFile(f, tmp); wipe(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(texpaper|zip|tex)$/i, '')); if (isBook(r.doc) && !view$.nav) { view$.nav = true; applyView(); } if (notesOf(r.doc).length) voice.open(); if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
 }
 /** The file of the open paper was written by an AI agent or somebody else: its text comes in as one step, which Undo takes back. */
@@ -579,6 +595,7 @@ document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { clas
 
 // ---------- editor ----------
 function newState(doc: PMNode) {
+  for (const p of places) p.alive = false; places.clear();
   const k = C.keys({ inlineMath: () => void equation(false), equation: () => void equation(true), save: () => void save(), open: () => void openPaper(), find: () => openFind(), cite: refMenu, insert: insertMenu, xref: () => void xref(), track: toggleTracking, box: editHere, onPage: () => setAlone(!alone), marks: toggleMarks, font: () => void font(), spell: spellNext, plain: () => void pasteFrom('text') });
   return EditorState.create({ doc, plugins: [numbering, firstPage, ...clipboards(), C.rules, Y.nomenPlugin(() => S.opts.auto), rowEnd, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapText, gapCursor(), tableEditing(), placeholders, decimals, chapterView(localStorage.getItem('whole') === '1'), breakMarks, S.spelling, T.trackView, voicePlugin(), find, jump, boxClicks((b) => void openBox(b), () => voice.listening)] });
 }
@@ -622,7 +639,7 @@ function insertHtml(html: string) {
   const b = C.bibPos(view.state.doc), last = view.state.doc.resolve(b).nodeBefore; if (last && ['table_block', 'nomenclature', 'figure', 'raw_block'].includes(last.type.name)) view.dispatch(view.state.tr.insert(b, N.paragraph.create()));
 }
 async function withPictures(html: string, images: { id: string; src: string }[], rtf: { data: Uint8Array; name: string }[], files: File[]) {
-  let lost = 0; const local = images.filter((i) => !/^(data|https?|blob):/i.test(i.src));
+  const place = keepPlace(), soon = setTimeout(() => toast('Reading the pictures…', 6e5), 400); let lost = 0; const local = images.filter((i) => !/^(data|https?|blob):/i.test(i.src));
   for (const im of images) {
     let file: File | null = null;
     try {
@@ -633,7 +650,7 @@ async function withPictures(html: string, images: { id: string; src: string }[],
     const name = file && await assets.add(file, file.name).catch(() => ''); const re = new RegExp(`<figure data-images="\\[\\]" data-pending="${im.id}">([\\s\\S]*?)</figure>`);
     if (name) html = html.replace(re, (_a, c) => `<figure data-id="" data-images="${JSON.stringify([{ asset: name, width: 1, sub: '' }]).replace(/"/g, '&quot;')}">${c}</figure>`); else { lost++; html = html.replace(re, (_a, c) => c.replace(/<\/?figcaption>/g, '')); }
   }
-  insertHtml(html); view.focus(); if (lost) toast(`${lost} picture${lost > 1 ? 's' : ''} could not be read from the clipboard. Save ${lost > 1 ? 'them' : 'it'} as a file and use Insert → Figure.`, 10000);
+  clearTimeout(soon); document.querySelector('.toast')?.remove(); if (!atPlace(place, () => insertHtml(html))) return; view.focus(); if (lost) toast(`${lost} picture${lost > 1 ? 's' : ''} could not be read from the clipboard. Save ${lost > 1 ? 'them' : 'it'} as a file and use Insert → Figure.`, 10000);
 }
 /** The paper as it was when something was last copied from it. */
 let copied: EditorState | null = null;
@@ -656,7 +673,7 @@ function mount() {
     transformPasted: (x) => view.dragging ? T.cleanSlice(x) : oneLine(rekeyed(plainPaste ? merged(T.cleanSlice(x)) : T.cleanSlice(x))), handleDOMEvents: { compositionstart(v) { const t = T.composing(v.state); if (t) v.dispatch(t); return false; } },
     dispatchTransaction(tr0) {
       // An automatic change is one step of its own for Ctrl+Z, apart from the typing before and after it.
-      const auto = !!tr0.getMeta(C.rules), tr = T.tracked(tr0, view.state); if (auto || autoWas && tr.docChanged) closeHistory(tr); if (tr.docChanged) autoWas = auto; const was = nowAt(view.state)?.from ?? -1, wide = isWhole(view.state); const r = view.state.applyTransaction(tr); view.updateState(r.state); if (!tr.docChanged && (was !== (nowAt(view.state)?.from ?? -1) || wide !== isWhole(view.state))) turned(); if (tr.getMeta('unrecorded') && Date.now() - toldAt > 6e5) { toldAt = Date.now(); toast('This change is applied, but Track Changes does not record formatting. Your co-authors will not see it marked.', 7000); } if (tr.docChanged) { recorder.record(r.transactions, r.state.doc); if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } pages?.update(tr); lazyUi(); },
+      const auto = !!tr0.getMeta(C.rules), tr = T.tracked(tr0, view.state); if (auto || autoWas && tr.docChanged) closeHistory(tr); if (tr.docChanged) autoWas = auto; const was = nowAt(view.state)?.from ?? -1, wide = isWhole(view.state); const r = view.state.applyTransaction(tr); if (tr.docChanged) for (const p of places) for (const t of r.transactions) { p.from = t.mapping.map(p.from); p.to = Math.max(p.from, t.mapping.map(p.to, -1)); } view.updateState(r.state); if (!tr.docChanged && (was !== (nowAt(view.state)?.from ?? -1) || wide !== isWhole(view.state))) turned(); if (tr.getMeta('unrecorded') && Date.now() - toldAt > 6e5) { toldAt = Date.now(); toast('This change is applied, but Track Changes does not record formatting. Your co-authors will not see it marked.', 7000); } if (tr.docChanged) { recorder.record(r.transactions, r.state.doc); if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } pages?.update(tr); lazyUi(); },
     handleScrollToSelection: () => alone,
     handlePaste(v, e, slice) { return !inner && !plainPaste && pasteBack(v, e.clipboardData) || paste(e) || fitPaste(v, slice); },
     handleClickOn(v, _p, n, pos, e) { if (n.type !== N.figure || !(e.target as HTMLElement).closest('.pics')) return false; v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos))); return true; },
@@ -702,6 +719,7 @@ function fileInfo(wait: number) {
     if (!now()) return; fileOf = { id, name: f?.name ?? '' }; say(!f ? NOFILE : f.gone ? `Saved in the app. ${f.name} is gone from its folder` : f.sum === sum ? `Saved to ${f.name}` : behind(f.name));
   }, wait);
 }
+let toldPic = '';
 let writing: Promise<void> = Promise.resolve();
 const flush = () => { recorder.capture(); return (writing = writing.then(store, store)); };
 async function store() {
@@ -711,6 +729,8 @@ async function store() {
     const t0 = performance.now(), json = doc.toJSON(); keep = Math.min(8000, Math.max(2000, (performance.now() - t0) * 150)); const next = crypto.randomUUID(), put = (was: string) => savePaper({ id: paperId, name: paperName, time: Date.now(), rev: next, doc: json }, [...assets.map.values()].filter((a) => used.has(a.name)), was);
     if (!(await put(rev))) { paperId = crypto.randomUUID(); rev = ''; paperName += ' (this window)'; nameBox.value = paperName; openNow(paperId); toast('This paper was also changed in another window. Your version here is now saved as a separate paper; both are in the File menu.', 12000); await put(''); }
     rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(paperId); if (edits === mine) keptInfo();
+    // The words are safe; the author has to know which picture is not.
+    if (refused.length) { const l = refused.join(', '); if (edits === mine) saved.textContent = 'A picture is not saved. Use Save.'; if (l !== toldPic) { toldPic = l; toast(`The text is saved, but there was no room here for ${l}. Use File, Save to keep it in a file.`, 15000); } } else toldPic = '';
   } catch { saved.textContent = desk ? 'Not saved in the app. Use Save.' : 'Not saved in the browser. Use Save.'; }
 }
 window.addEventListener('storage', (e) => { if (e.key === 'dictionary') { S.relearn(); void S.refresh(view); } });

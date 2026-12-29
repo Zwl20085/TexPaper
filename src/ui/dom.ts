@@ -41,4 +41,4 @@ export function popup(anchor: HTMLElement, body: HTMLElement) {
   setTimeout(() => { addEventListener('pointerdown', off, true); addEventListener('keydown', off, true); }); return done;
 }
 let toastT: ReturnType<typeof setTimeout>;
-export function toast(msg: string, ms = 4500, ...acts: [string, () => void][]) { document.querySelector('.toast')?.remove(); const t = h('div', { class: 'toast', role: 'status' }, msg, ...acts.map(([l, f]) => h('button', { type: 'button', onclick: () => { t.remove(); f(); } }, l))); document.body.append(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), ms); }
+export function toast(msg: string, ms = 4500, ...acts: [string, () => void][]) { document.querySelector('.toast')?.remove(); const t = h('div', { class: 'toast', role: 'status' }, msg, ...acts.map(([l, f]) => h('button', { type: 'button', onclick: () => { t.remove(); f(); } }, l))); document.body.append(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), ms); return t; }

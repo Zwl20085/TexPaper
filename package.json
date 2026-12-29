@@ -8,7 +8,8 @@
     "cli": "vite build -c vite.cli.ts",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:e2e": "node tests/e2e.mjs"
+    "test:e2e": "node tests/e2e.mjs",
+    "regress": "node tests/all.mjs"
   },
   "license": "AGPL-3.0-or-later",
   "dependencies": {

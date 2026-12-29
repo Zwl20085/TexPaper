@@ -581,9 +581,9 @@ function trackUi() {
   const l = layoutOf(view.state.doc); trackInfo.textContent = `Track Changes: ${l.track ? 'on' : 'off'}`; trackPill.lastElementChild!.textContent = trackInfo.textContent; for (const b of [trackPill, trackInfo]) { b.classList.toggle('on', l.track); b.setAttribute('aria-pressed', String(l.track)); } page.classList.toggle('final', l.markup === 'final');
 }
 let edits = 0, savedAt = 0, rev = ''; const peers = 'BroadcastChannel' in window ? new BroadcastChannel('ieee-paper-editor') : null;
-/** Typing without a pause is stored this often, in milliseconds, so that a crash takes no more than that. */
-const KEEP = 2000; let firstT = 0;
-function dirty() { edits++; saved.textContent = 'Saving…'; saved.title = ''; firstT ||= Date.now(); clearTimeout(saveT); saveT = setTimeout(() => void flush(), Math.max(0, Math.min(500, firstT + KEEP - Date.now()))); clearTimeout(docT); docT = setTimeout(afterDoc, 350); schedule(); }
+/** Typing without a pause is stored this often, in milliseconds, so that a crash takes no more than that: every 2 s, and in a long book, where storing takes time, up to every 8 s. */
+let keep = 2000, firstT = 0;
+function dirty() { edits++; saved.textContent = 'Saving…'; saved.title = ''; firstT ||= Date.now(); clearTimeout(saveT); saveT = setTimeout(() => void flush(), Math.max(0, Math.min(500, firstT + keep - Date.now()))); clearTimeout(docT); docT = setTimeout(afterDoc, 350); schedule(); }
 /** In the installed app: whether the file has the newest words too. Until that is known, it does not say "Saved". */
 let fileT: ReturnType<typeof setTimeout> | undefined, fileOf: { id: string; name: string } | null = null;
 const NOFILE = 'Saved in the app, not in a file yet', behind = (n: string) => `Saved in the app, not yet in ${n}`, say = (t: string) => { saved.textContent = saved.title = t; };
@@ -600,7 +600,7 @@ async function store() {
   clearTimeout(saveT); firstT = 0; if (!paperId || edits === savedAt) return; const mine = edits, doc = freshen(view.state), used = heldAssets(doc);
   try {
     // Another window saved this paper meanwhile: keep both versions instead of overwriting one.
-    const next = crypto.randomUUID(), put = (was: string) => savePaper({ id: paperId, name: paperName, time: Date.now(), rev: next, doc: doc.toJSON() }, [...assets.map.values()].filter((a) => used.has(a.name)), was);
+    const t0 = performance.now(), json = doc.toJSON(); keep = Math.min(8000, Math.max(2000, (performance.now() - t0) * 150)); const next = crypto.randomUUID(), put = (was: string) => savePaper({ id: paperId, name: paperName, time: Date.now(), rev: next, doc: json }, [...assets.map.values()].filter((a) => used.has(a.name)), was);
     if (!(await put(rev))) { paperId = crypto.randomUUID(); rev = ''; paperName += ' (this window)'; nameBox.value = paperName; openNow(paperId); toast('This paper was also changed in another window. Your version here is now saved as a separate paper; both are in the File menu.', 12000); await put(''); }
     rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(paperId); if (edits === mine) keptInfo();
   } catch { saved.textContent = desk ? 'Not saved in the app. Use Save.' : 'Not saved in the browser. Use Save.'; }

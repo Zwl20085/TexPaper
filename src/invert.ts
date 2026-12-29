@@ -5,9 +5,12 @@ import { canvasOf, cleanSvg, decode, encode, metafileSvg, rasterPdf } from './pi
 /** A new picture file, ready to be added to the paper like any other. A drawing stays a drawing where the result is proven right. */
 export async function invertPicture(a: Asset, add: (f: File) => Promise<Asset>): Promise<Asset> {
   const stem = a.name.replace(/\.\w+$/, '').replace(/-[a-z0-9]{4}(-\d+)?$/, ''), file = (d: Uint8Array | string, ext: string, type: string) => new File([d as BlobPart], `${stem}-inverted.${ext}`, { type });
-  if (a.orig && !a.big) try { const svg = await invertDrawing(a.orig); if (svg) { const b = await add(file(svg, 'svg', 'image/svg+xml')); if (b.mime === a.mime && (a.mime !== 'application/pdf' || await negatives(a.data, b.data))) return b; } } catch { /* The picture of it does as well. */ }
+  const svg = a.orig && !a.big ? await invertDrawing(a.orig).catch(() => null) : null;
+  if (svg && a.mime === 'application/pdf') try { const b = await add(file(svg, 'svg', 'image/svg+xml')); if (b.mime === a.mime && await negatives(a.data, b.data)) return b; } catch { /* The picture of it does as well. */ }
   const c = a.mime === 'application/pdf' ? (await rasterPdf(a.data.slice(), 4300)).c : await draw(new Blob([a.data as BlobPart], { type: a.mime })); negate(c);
-  return add(a.mime === 'image/jpeg' ? file(await encode(c, 'image/jpeg', 0.95), 'jpg', 'image/jpeg') : file(await encode(c), 'png', 'image/png'));
+  const b = await add(a.mime === 'image/jpeg' ? file(await encode(c, 'image/jpeg', 0.95), 'jpg', 'image/jpeg') : file(await encode(c), 'png', 'image/png'));
+  // The paper holds a picture of this drawing, as sharp as before. Word shows the drawing.
+  if (svg) b.orig = { name: `${stem}-inverted.svg`, mime: 'image/svg+xml', data: new TextEncoder().encode(svg) }; return b;
 }
 async function draw(b: Blob, width = 0): Promise<HTMLCanvasElement> { const u = URL.createObjectURL(b); try { const i = await decode(u), k = width ? width / i.naturalWidth : 1, [c, g] = canvasOf(i.naturalWidth * k, i.naturalHeight * k); g.drawImage(i, 0, 0, c.width, c.height); return c; } finally { URL.revokeObjectURL(u); } }
 function negate(c: HTMLCanvasElement) { const g = c.getContext('2d')!; g.save(); g.globalCompositeOperation = 'difference'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.restore(); }

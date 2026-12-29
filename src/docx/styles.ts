@@ -3,39 +3,41 @@ export const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 const style = (id: string, name: string, ppr: string, rpr: string, o: { based?: string; next?: string; q?: boolean; link?: string } = {}) =>
-  `<w:style w:type="paragraph" ${['Title', 'Header', 'FootnoteText', 'ListParagraph'].includes(id) || id.startsWith('Heading') ? '' : 'w:customStyle="1" '}w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${o.based ?? 'Normal'}"/>${o.next ? `<w:next w:val="${o.next}"/>` : ''}${o.q === false ? '' : '<w:qFormat/>'}<w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
+  `<w:style w:type="paragraph" ${['Title', 'Header', 'Footer', 'FootnoteText', 'ListParagraph'].includes(id) || id.startsWith('Heading') ? '' : 'w:customStyle="1" '}w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${o.based ?? 'Normal'}"/>${o.next ? `<w:next w:val="${o.next}"/>` : ''}${o.q === false ? '' : '<w:qFormat/>'}<w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
 const sp = (before: number, after: number, line = 240, rule = 'auto') => `<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="${rule}"/>`;
 const sz = (half: number) => `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`;
 const jc = (v: string) => `<w:jc w:val="${v}"/>`;
 const numPr = (l: number, id: number) => `<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${id}"/></w:numPr>`;
 
-export const STYLES = `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/>${sz(20)}<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>`
+/** `look` follows the journal: IEEE Transactions, or the sans-serif Industrial Electronics design. */
+export const STYLES = (look: string, line: number) => { const ff = look === 'ieee' ? '' : '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>', blue = look === 'tii' ? '<w:color w:val="004393"/>' : ''; const L = Math.round(252 * line); return `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/>${sz(20)}<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>`
   + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
   + '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style>'
   + '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>'
   + '<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>'
-  + style('Title', 'Title', sp(0, 160) + jc('center'), '<w:kern w:val="28"/>' + sz(48), { next: 'Authors' })
-  + style('Authors', 'Authors', sp(0, 160) + jc('center'), sz(22), { next: 'Abstract' })
-  + style('Abstract', 'Abstract', sp(0, 0) + '<w:ind w:firstLine="202"/>' + jc('both'), '<w:b/><w:bCs/>' + sz(18), { next: 'IndexTerms' })
-  + style('IndexTerms', 'IndexTerms', sp(160, 0) + '<w:ind w:firstLine="202"/>' + jc('both'), '<w:b/><w:bCs/>' + sz(18), { next: 'Heading1' })
-  + style('Text', 'Text', '<w:widowControl w:val="0"/>' + sp(0, 0, 252) + '<w:ind w:firstLine="202"/>' + jc('both'), '')
-  + style('Heading1', 'heading 1', '<w:keepNext/>' + numPr(0, 1) + sp(240, 80) + jc('center') + '<w:outlineLvl w:val="0"/>', '<w:smallCaps/><w:kern w:val="28"/>', { next: 'Text' })
-  + style('Heading2', 'heading 2', '<w:keepNext/>' + numPr(1, 1) + sp(120, 60) + '<w:outlineLvl w:val="1"/>', '<w:i/><w:iCs/>', { next: 'Text' })
+  + style('Title', 'Title', sp(0, 160) + jc('center'), ff + blue + '<w:kern w:val="28"/>' + sz(48), { next: 'Authors' })
+  + style('Authors', 'Authors', sp(0, 160) + jc('center'), ff + sz(22), { next: 'Abstract' })
+  + style('Abstract', 'Abstract', sp(0, 0) + '<w:ind w:firstLine="202"/>' + jc('both'), ff + '<w:b/><w:bCs/>' + sz(18), { next: 'IndexTerms' })
+  + style('IndexTerms', 'IndexTerms', sp(160, 0) + '<w:ind w:firstLine="202"/>' + jc('both'), ff + '<w:b/><w:bCs/>' + sz(18), { next: 'Heading1' })
+  + style('Text', 'Text', '<w:widowControl w:val="0"/>' + sp(0, 0, L) + '<w:ind w:firstLine="202"/>' + jc('both'), '')
+  + style('Heading1', 'heading 1', '<w:keepNext/>' + numPr(0, 1) + sp(240, 80) + jc('center') + '<w:outlineLvl w:val="0"/>', ff + '<w:smallCaps/>' + blue + '<w:kern w:val="28"/>', { next: 'Text' })
+  + style('Heading2', 'heading 2', '<w:keepNext/>' + numPr(1, 1) + sp(120, 60) + '<w:outlineLvl w:val="1"/>', ff + '<w:i/><w:iCs/>', { next: 'Text' })
   + style('Heading3', 'heading 3', '<w:keepNext/>' + numPr(2, 1) + sp(0, 0) + '<w:outlineLvl w:val="2"/>', '<w:i/><w:iCs/>', { next: 'Text' })
   + style('Heading4', 'heading 4', '<w:keepNext/>' + numPr(3, 1) + sp(0, 0) + '<w:outlineLvl w:val="3"/>', '<w:i/><w:iCs/>', { next: 'Text' })
   + style('Equation', 'Equation', '<w:widowControl w:val="0"/>' + sp(60, 60) + jc('center'), '', { next: 'Text' })
   + style('Figure', 'Figure', '<w:keepNext/>' + sp(120, 60) + jc('center'), '', { next: 'FigureCaption' })
   + style('SubCaption', 'Sub Caption', '<w:keepNext/>' + sp(0, 40) + jc('center'), sz(16), { next: 'FigureCaption' })
-  + style('FigureCaption', 'Figure Caption', sp(0, 200) + jc('both'), sz(16), { next: 'Text' })
-  + style('TableTitle', 'Table Title', '<w:keepNext/>' + sp(120, 80) + jc('center'), sz(16), { next: 'Text' })
+  + style('FigureCaption', 'Figure Caption', sp(0, 200) + jc('both'), ff + sz(16), { next: 'Text' })
+  + style('TableTitle', 'Table Title', '<w:keepNext/>' + sp(120, 80) + jc('center'), ff + sz(16), { next: 'Text' })
   + style('TableText', 'Table Text', sp(20, 20) + jc('center'), sz(16))
-  + style('ReferenceHead', 'Reference Head', '<w:keepNext/>' + sp(240, 80) + jc('center'), '<w:smallCaps/><w:kern w:val="28"/>', { next: 'References' })
+  + style('ReferenceHead', 'Reference Head', '<w:keepNext/>' + sp(240, 80) + jc('center'), ff + '<w:smallCaps/>' + blue + '<w:kern w:val="28"/>', { next: 'References' })
   + style('References', 'References', numPr(0, 2) + sp(0, 0) + jc('both'), sz(16))
-  + style('Biography', 'Biography', sp(120, 200) + jc('both'), sz(16))
-  + style('ListParagraph', 'List Paragraph', sp(0, 0, 252) + jc('both'), '')
-  + style('FootnoteText', 'footnote text', sp(0, 0) + '<w:ind w:firstLine="202"/>' + jc('both'), sz(16))
-  + style('Header', 'header', '<w:tabs><w:tab w:val="right" w:pos="10368"/></w:tabs>', sz(14), { q: false })
-  + '</w:styles>';
+  + style('Biography', 'Biography', sp(120, 200) + jc('both'), ff + sz(16))
+  + style('ListParagraph', 'List Paragraph', sp(0, 0, L) + jc('both'), '')
+  + style('FootnoteText', 'footnote text', sp(0, 0) + '<w:ind w:firstLine="202"/>' + jc('both'), ff + sz(16))
+  + style('Header', 'header', '<w:tabs><w:tab w:val="right" w:pos="10368"/></w:tabs>', ff + sz(14), { q: false })
+  + style('Footer', 'footer', jc('center'), ff + sz(14), { q: false })
+  + '</w:styles>'; };
 
 const lvl = (i: number, fmt: string, text: string, left: number, hang: number, extra = '', rpr = '', suff = '') =>
   `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/>${extra}${suff ? `<w:suff w:val="${suff}"/>` : ''}<w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:${hang < 0 ? 'firstLine' : 'hanging'}="${Math.abs(hang)}"/></w:pPr>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ''}</w:lvl>`;
@@ -44,6 +46,7 @@ export const NUMBERING = (nums: string) => `${HEAD}<w:numbering ${NS}>`
   + `<w:abstractNum w:abstractNumId="2"><w:multiLevelType w:val="singleLevel"/>${lvl(0, 'decimal', '[%1]', 360, 360, '<w:pStyle w:val="References"/>')}</w:abstractNum>`
   + `<w:abstractNum w:abstractNumId="3"><w:multiLevelType w:val="hybridMultilevel"/>${['•', '–', '•'].map((b, i) => lvl(i, 'bullet', b, 360 * (i + 1), 200, '', '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>')).join('')}</w:abstractNum>`
   + `<w:abstractNum w:abstractNumId="4"><w:multiLevelType w:val="hybridMultilevel"/>${lvl(0, 'decimal', '%1)', 360, 240)}${lvl(1, 'lowerLetter', '%2)', 720, 240)}${lvl(2, 'lowerRoman', '%3)', 1080, 240)}</w:abstractNum>`
-  + `<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num>${nums}</w:numbering>`;
+  + `<w:abstractNum w:abstractNumId="5"><w:multiLevelType w:val="multilevel"/>${lvl(0, 'upperLetter', 'Appendix %1', 0, 0, '', '', 'nothing')}${lvl(1, 'upperLetter', '%2.', 0, 0, '', '', 'space')}${lvl(2, 'decimal', '%3)', 0, -202, '', '', 'space')}${lvl(3, 'lowerLetter', '%4)', 0, -404, '', '', 'space')}</w:abstractNum>`
+  + `<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="5"/></w:num>${nums}</w:numbering>`;
 
-export const SETTINGS = `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/><w:autoHyphenation/><w:hyphenationZone w:val="202"/><w:doNotHyphenateCaps/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:defJc m:val="centerGroup"/></m:mathPr></w:settings>`;
+export const SETTINGS = (tracking: boolean) => `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/>${tracking ? '<w:trackRevisions/>' : ''}<w:autoHyphenation/><w:hyphenationZone w:val="202"/><w:doNotHyphenateCaps/><w:evenAndOddHeaders/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:defJc m:val="centerGroup"/></m:mathPr></w:settings>`;

@@ -1,7 +1,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 
 export interface Cell { node: PMNode; row: number; col: number; rs: number; cs: number; header: boolean; align: string }
-export interface Grid { rows: number; cols: number; cells: Cell[]; headerRows: number; widths: number[] | null; natural: number[] }
+export interface Grid { rows: number; cols: number; cells: Cell[]; headerRows: number; widths: number[] | null; natural: number[]; /** Space on each side of a cell, in points. */ sep: number; /** Digits to pad on the left and right, for columns lined up on the decimal point. */ pads: Map<PMNode, [string, string]> }
 
 const textLen = (n: PMNode) => {
   let best = 0;
@@ -17,7 +17,20 @@ const textLen = (n: PMNode) => {
  * Resolves spans and picks column widths in points. `widths` is null when the
  * content fits unwrapped. PDF and Word use the same numbers, so tables match.
  */
-export function layoutTable(table: PMNode, available: number): Grid {
+const NUM = /^([+\-−–±<>≤≥~≈]?)(\d[\d,]*)?(\.\d+)?(?=$|[\s%*†‡(±×/])/;
+/** Invisible digits that line numbers up on the decimal point. */
+export function decimalPads(cells: Cell[]): Map<PMNode, [string, string]> {
+  const out = new Map<PMNode, [string, string]>(); const byCol = new Map<number, Cell[]>();
+  for (const c of cells) if (c.align === 'decimal' && !c.header && c.cs === 1) byCol.set(c.col, [...(byCol.get(c.col) ?? []), c]);
+  for (const list of byCol.values()) {
+    const parts = list.map((c) => { const t = c.node.textContent.trim(); const m = NUM.exec(t); return m && (m[2] || m[3]) ? { c, l: m[1] + (m[2] ?? ''), r: (m[3] ?? '') + t.slice(m[0].length) } : null; }).filter((x) => !!x);
+    const L = parts.reduce((a, b) => (b.l.length > a.length ? b.l : a), ''), R = parts.reduce((a, b) => (b.r.length > a.length ? b.r : a), '');
+    for (const p of parts) out.set(p.c.node, [L.slice(0, L.length - p.l.length), R.slice(p.r.length)]);
+  }
+  return out;
+}
+
+export function layoutTable(table: PMNode, available: number, size = 8, fit = 'content'): Grid {
   const cells: Cell[] = []; const taken: boolean[][] = [];
   table.forEach((row, _o, r) => {
     let c = 0; taken[r] ??= [];
@@ -33,14 +46,16 @@ export function layoutTable(table: PMNode, available: number): Grid {
   let headerRows = 0;
   while (headerRows < rows && cells.filter((c) => c.row === headerRows).every((c) => c.header) && cells.some((c) => c.row === headerRows)) headerRows++;
   const natural = Array(cols).fill(10);
-  for (const c of cells) if (c.cs === 1) natural[c.col] = Math.max(natural[c.col], textLen(c.node) * (c.header ? 4.6 : 4.1) + 2);
+  for (const c of cells) if (c.cs === 1) natural[c.col] = Math.max(natural[c.col], (textLen(c.node) * (c.header ? 4.6 : 4.1) * size) / 8 + 2);
   for (const c of cells) if (c.cs > 1) {
-    const need = textLen(c.node) * 4.3 + 2, have = natural.slice(c.col, c.col + c.cs).reduce((a, b) => a + b, 0) + 12 * (c.cs - 1);
+    const need = (textLen(c.node) * 4.3 * size) / 8 + 2, have = natural.slice(c.col, c.col + c.cs).reduce((a, b) => a + b, 0) + 12 * (c.cs - 1);
     if (need > have) for (let i = 0; i < c.cs; i++) natural[c.col + i] += (need - have) / c.cs;
   }
-  const room = available - 12 * cols;
+  const sum = natural.reduce((a, b) => a + b, 0);
+  // Tighten the gaps before wrapping any text.
+  const sep = Math.floor(Math.max(cols > 8 ? 2 : 3, Math.min(6, (available - sum) / (2 * cols))) * 10) / 10; const room = available - 2 * sep * cols;
   let widths: number[] | null = null;
-  if (natural.reduce((a, b) => a + b, 0) > room) {
+  if (sum > room + 0.5) {
     // Narrow columns keep their natural width; the rest share what is left.
     widths = Array(cols).fill(0); let left = room, open = natural.map((_, i) => i);
     for (;;) {
@@ -55,6 +70,6 @@ export function layoutTable(table: PMNode, available: number): Grid {
       if (!open.length) break;
     }
     widths = widths.map((w) => Math.round(w * 10) / 10);
-  }
-  return { rows, cols, cells, headerRows, widths, natural };
+  } else if (fit === 'column') widths = natural.map((w) => Math.floor((w * room * 10) / sum) / 10);
+  return { rows, cols, cells, headerRows, widths, natural, sep, pads: decimalPads(cells) };
 }

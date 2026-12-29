@@ -1,4 +1,5 @@
 import katex from 'katex';
+import { cleanMath, wrapAlign } from './latex/mathsrc';
 
 const cache = new Map<string, string>();
 let macros: Record<string, string> = {}, macroKey = '';
@@ -8,7 +9,7 @@ export function setMacros(m: Record<string, string>): boolean { const k = JSON.s
 export function renderMath(latex: string, display: boolean): string {
   const key = (display ? 'D' : 'I') + latex; let h = cache.get(key);
   if (h === undefined) {
-    const src = display && /\\\\|(^|[^\\])&/.test(latex.replace(/\\begin\{(\w+\*?)\}[\s\S]*?\\end\{\1\}/g, '')) ? `\\begin{aligned}${latex}\\end{aligned}` : latex;
+    const src = wrapAlign(cleanMath(latex));
     h = katex.renderToString(src, { displayMode: display, throwOnError: false, output: 'html', strict: 'ignore', macros: { ...macros } });
     if (cache.size > 4000) cache.clear(); cache.set(key, h);
   }

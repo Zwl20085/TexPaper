@@ -1,7 +1,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 
 export type RefKind = 'fig' | 'tab' | 'eq' | 'sec' | 'cite';
-export interface Target { kind: RefKind; num: string; pos: number; text: string }
+export interface Target { kind: RefKind; num: string; pos: number; text: string; app?: boolean; /** Heading ids from the section down, for composite numbers in Word. */ path?: string[] }
 export interface Numbering {
   targets: Map<string, Target>;
   /** What each heading shows before its text. */
@@ -16,7 +16,8 @@ export function roman(x: number): string {
     while (x >= v) { s += r; x -= v; }
   return s;
 }
-const alpha = (x: number) => String.fromCharCode(64 + x);
+/** A … Z, AA, BB, …, the way Word counts. */
+const alpha = (x: number) => String.fromCharCode(65 + ((x - 1) % 26)).repeat(Math.ceil(x / 26));
 
 /** Numbers everything the way IEEEtran does. Shared by the editor and the Word export. */
 export function computeNumbering(doc: PMNode): Numbering {
@@ -24,7 +25,7 @@ export function computeNumbering(doc: PMNode): Numbering {
   const headings = new Map<number, string>();
   const order: string[] = []; const seen = new Set<string>();
   const h = [0, 0, 0, 0]; let app = 0, fig = 0, tab = 0, eq = 0, bib = 0, fn = 0;
-  const sig: string[] = [];
+  const sig: string[] = []; const path = ['', '', '', ''];
   const put = (id: string, t: Target) => { sig.push(id + '=' + t.num); if (id && !targets.has(id)) targets.set(id, t); };
   doc.descendants((n, pos) => {
     switch (n.type.name) {
@@ -43,8 +44,8 @@ export function computeNumbering(doc: PMNode): Numbering {
           else if (level === 3) { label = `${h[2]}) `; num = `${top}-${a}${h[2]}`; }
           else { label = `${alpha(h[3]).toLowerCase()}) `; num = `${top}-${a}${h[2]}${alpha(h[3]).toLowerCase()}`; }
         }
-        headings.set(pos, label); sig.push(label);
-        put(id, { kind: 'sec', num, pos, text: n.textContent }); return true;
+        headings.set(pos, label); sig.push(label); path[level - 1] = id;
+        put(id, { kind: 'sec', num, pos, text: n.textContent, app: app > 0, path: path.slice(0, level) }); return true;
       }
       case 'figure': put(n.attrs.id, { kind: 'fig', num: String(++fig), pos, text: n.textContent }); return true;
       case 'table_block': put(n.attrs.id, { kind: 'tab', num: roman(++tab), pos, text: n.firstChild!.textContent }); return true;
@@ -80,10 +81,28 @@ export function refText(target: Target | undefined, bare: boolean): string {
   if (!target) return '??';
   if (target.kind === 'eq') return bare ? target.num : `(${target.num})`;
   if (bare) return target.num;
-  return { fig: 'Fig. ', tab: 'Table ', sec: 'Section ', cite: '' }[target.kind] + target.num;
+  return { fig: 'Fig. ', tab: 'Table ', sec: target.app ? 'Appendix ' : 'Section ', cite: '' }[target.kind] + target.num;
 }
 
 /** Text such as "where V is …" after an equation continues the paragraph, unindented. */
 export function isContinuation(prev: PMNode | null | undefined, n: PMNode): boolean {
-  return prev?.type.name === 'equation' && (n.type.name === 'equation' || (n.type.name === 'paragraph' && /^[a-z]/.test(n.textContent)));
+  return prev?.type.name === 'equation' && (n.type.name === 'equation' || (n.type.name === 'paragraph' && n.attrs.indent == null && /^[a-z]/.test(n.textContent)));
+}
+
+/** The large first letter. One rule for the editor, the PDF and Word. */
+export function dropCapOf(p: PMNode): { letter: string; rest: string; upper: boolean } | null {
+  const f = p.firstChild; if (p.type.name !== 'paragraph' || !f?.isText || f.marks.some((m) => m.type.name !== 'ins') || p.attrs.align === 'center' || p.attrs.align === 'right') return null;
+  const m = /^([A-Za-zÀ-ÖØ-öø-ž])([A-Za-zÀ-ÖØ-öø-ž]*)/.exec(f.text!); if (!m) return null;
+  // GaN, SiC and IoT keep their case; ordinary words continue in capitals.
+  return { letter: m[1].toUpperCase(), rest: m[2], upper: !/[A-ZÀ-ÖØ-Þ]/.test(m[2]) && !/^\d/.test(f.text!.slice(m[0].length)) };
+}
+/** Position of the paragraph that opens the paper, or -1. */
+export function dropCapPos(doc: PMNode): number {
+  if (doc.attrs.layout?.dropCap === false) return -1; let seen = false, at = -1, done = false;
+  doc.forEach((n, pos, i) => { if (i < 5 || done) return; if (n.type.name === 'heading') seen = true; else if (seen && n.type.name === 'paragraph' && n.content.size) { done = true; if (dropCapOf(n)) at = pos; } else if (seen && n.type.name !== 'paragraph') done = true; });
+  return at;
+}
+/** Cross-references and citations whose target is gone. */
+export function dangling(doc: PMNode, targets: Map<string, Target>): number[] {
+  const out: number[] = []; doc.descendants((n, pos) => { if (n.type.name === 'crossref' && !targets.has(n.attrs.target) || n.type.name === 'citation' && n.attrs.ids.some((i: string) => !targets.has(i))) out.push(pos); return !n.isAtom; }); return out;
 }

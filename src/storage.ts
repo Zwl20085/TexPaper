@@ -6,16 +6,34 @@ import { parseLatex } from './latex/parse';
 import { formatEntry, parseBibtex } from './bibtex';
 import { schema } from './schema';
 
-export interface Paper { id: string; name: string; time: number; doc: unknown; assets: Asset[] }
-const open = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('ieee-paper-editor', 1); r.onupgradeneeded = () => r.result.createObjectStore('papers', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+/** Pictures live in their own store, so saving text never rewrites them. `rev` spots a second window on the same paper. */
+export interface Paper { id: string; name: string; time: number; rev?: string; doc: unknown; names?: string[]; /** Before version 2. */ assets?: Asset[] }
+const open = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('ieee-paper-editor', 2); r.onupgradeneeded = () => { for (const n of ['papers', 'files']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, n === 'papers' ? { keyPath: 'id' } : undefined); }; r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => no(r.error); r.onblocked = () => no(new Error('Close other windows of this app')); });
 let db: Promise<IDBDatabase> | null = null;
-async function tx<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const d = await (db ??= open()); return new Promise((ok, no) => { const t = d.transaction('papers', mode); const r = f(t.objectStore('papers')); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
+async function tx<T>(mode: IDBTransactionMode, store: 'papers' | 'files', f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const d = await (db ??= open().catch((e) => { db = null; throw e; })); return new Promise((ok, no) => { const t = d.transaction(store, mode, { durability: 'strict' }); const r = f(t.objectStore(store)); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
 }
-export const savePaper = (p: Paper) => tx('readwrite', (s) => s.put(p));
-export const loadPaper = (id: string) => tx<Paper | undefined>('readonly', (s) => s.get(id));
-export const listPapers = async () => (await tx<Paper[]>('readonly', (s) => s.getAll())).sort((a, b) => b.time - a.time);
-export const deletePaper = (id: string) => tx('readwrite', (s) => s.delete(id));
+const written = new Map<string, Uint8Array>(); const key = (id: string, n: string) => `${id}/${n}`; const range = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
+/** Writes the text always, and only the pictures that are new. */
+export async function savePaper(p: Paper, assets: Asset[]) {
+  for (const a of assets) if (written.get(key(p.id, a.name)) !== a.data) { await tx('readwrite', 'files', (s) => s.put(a, key(p.id, a.name))); written.set(key(p.id, a.name), a.data); }
+  await tx('readwrite', 'papers', (s) => s.put({ ...p, names: assets.map((a) => a.name) }));
+}
+export async function loadPaper(id: string): Promise<(Paper & { assets: Asset[] }) | undefined> {
+  const p = await tx<Paper | undefined>('readonly', 'papers', (s) => s.get(id)); if (!p) return; const got = p.assets ?? await tx<Asset[]>('readonly', 'files', (s) => s.getAll(range(id))); if (!p.assets) for (const a of got) written.set(key(id, a.name), a.data); return { ...p, assets: got };
+}
+export const paperRev = async (id: string) => (await tx<Paper | undefined>('readonly', 'papers', (s) => s.get(id)))?.rev;
+export const listPapers = async () => (await tx<Paper[]>('readonly', 'papers', (s) => s.getAll())).sort((a, b) => b.time - a.time);
+export const deletePaper = async (id: string) => { await tx('readwrite', 'papers', (s) => s.delete(id)); await tx('readwrite', 'files', (s) => s.delete(range(id))); };
+/** Finds a picture in any stored paper, for figures copied from one paper to another. */
+export async function findAsset(name: string): Promise<Asset | undefined> {
+  const keys = await tx<IDBValidKey[]>('readonly', 'files', (s) => s.getAllKeys()); const k = keys.find((x) => String(x).endsWith('/' + name)); return k === undefined ? undefined : tx<Asset>('readonly', 'files', (s) => s.get(k));
+}
+/** The last words typed before a reload or crash; localStorage is the only store that writes at once. */
+const RESCUE = 'rescue';
+export const putRescue = (id: string, rev: string, doc: unknown) => { try { localStorage.setItem(RESCUE, JSON.stringify({ id, rev, doc })); } catch { /* too big: the normal save still runs */ } };
+export const takeRescue = (id: string): { rev: string; doc: unknown } | null => { const s = localStorage.getItem(RESCUE); if (!s) return null; localStorage.removeItem(RESCUE); try { const r = JSON.parse(s); return r.id === id ? r : null; } catch { return null; } };
+export const clearRescue = () => localStorage.removeItem(RESCUE);
 
 export function usedAssets(doc: PMNode): Set<string> {
   const u = new Set<string>(); doc.forEach((n) => { if (n.type.name === 'figure') for (const i of n.attrs.images) u.add(i.asset); if (n.type.name === 'biography' && n.attrs.photo) u.add(n.attrs.photo); }); return u;
@@ -24,7 +42,7 @@ export function usedAssets(doc: PMNode): Set<string> {
 /** The saved file is an ordinary LaTeX project: main.tex plus figures. */
 export async function toZip(doc: PMNode, assets: Assets): Promise<Blob> {
   const z = new JSZip(); const date = new Date(Date.UTC(1980, 0, 1)); z.file('main.tex', toLatex(doc).tex, { date });
-  for (const n of usedAssets(doc)) { const a = assets.get(n); if (a) z.file(`figures/${n}`, a.data, { date, createFolders: false }); }
+  for (const n of usedAssets(doc)) { const a = assets.get(n); if (a) { z.file(`figures/${n}`, a.data, { date, createFolders: false }); if (a.orig) z.file(`figures/originals/${a.orig.name}`, a.orig.data, { date, createFolders: false }); } }
   return z.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
@@ -39,13 +57,13 @@ export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNod
     tex = expand(src.get(main)!);
   } else throw new Error('Open a .zip or .tex file.');
   assets.clear(); const names = new Map<string, string>(); const missing: string[] = []; const jobs: Promise<void>[] = [];
-  const pathFor = (p: string) => { const c = p.replace(/^\.\//, ''); const all = [...files.keys()]; const re = /\.(pdf|png|jpe?g|svg)$/i; return all.find((f) => f === c || f.endsWith('/' + c)) ?? all.find((f) => re.test(f) && (f.replace(re, '') === c || f.replace(re, '').endsWith('/' + c))) ?? all.find((f) => re.test(f) && f.split('/').pop()!.replace(re, '') === c.split('/').pop()!.replace(/\.\w+$/, '')); };
+  const pathFor = (p: string) => { const c = p.replace(/^\.\//, ''); const all = [...files.keys()].filter((f) => !/(^|\/)originals\//.test(f)); const re = /\.(pdf|png|jpe?g|svg)$/i; return all.find((f) => f === c || f.endsWith('/' + c)) ?? all.find((f) => re.test(f) && (f.replace(re, '') === c || f.replace(re, '').endsWith('/' + c))) ?? all.find((f) => re.test(f) && f.split('/').pop()!.replace(re, '') === c.split('/').pop()!.replace(/\.\w+$/, '')); };
   const taken = new Set<string>();
   const asset = (p: string) => {
     const known = names.get(p); if (known) return known; const hit = pathFor(p); let n = (hit ?? p).split('/').pop()!; if (!/\.\w+$/.test(n)) n += '.png';
     const stem = n.replace(/\.\w+$/, ''), ext = n.slice(stem.length); for (let i = 2; taken.has(n); i++) n = `${stem}-${i}${ext}`; taken.add(n);
-    if (hit && /\.svg$/i.test(n)) n = n.replace(/\.svg$/i, '.png'); names.set(p, n);
-    if (hit) jobs.push(files.get(hit)!.async('uint8array').then(async (d) => { await assets.add(new Blob([d as BlobPart], { type: guessMime(hit) }), n, true); }).catch(() => { missing.push(p); })); else missing.push(p); return n;
+    names.set(p, n);
+    if (hit) jobs.push(files.get(hit)!.async('uint8array').then(async (d) => { const stem = hit.split('/').pop()!.replace(/\.\w+$/, ''); const o = [...files.keys()].find((f) => /(^|\/)originals\//.test(f) && f.split('/').pop()!.replace(/\.\w+$/, '') === stem); await assets.add(new Blob([d as BlobPart], { type: guessMime(hit) }), n, true); const a = assets.get(n); if (o && a) a.orig = { name: o.split('/').pop()!, mime: guessMime(o), data: await files.get(o)!.async('uint8array') }; }).catch(() => { missing.push(p); })); else missing.push(p); return n;
   };
   const bibs = await Promise.all([...files].filter(([p]) => /\.bib$/i.test(p)).map(([, f]) => f.async('string'))); const entries = new Map(bibs.flatMap((b) => parseBibtex(b)).map((e) => [e.key, e]));
   const doc = parseLatex(tex, { asset, bib: (keys) => keys.map((k) => { const e = entries.get(k); return e ? formatEntry(e) : schema.nodes.bibitem.create({ id: k }, schema.text(`${k} (not found in the .bib file)`)); }) });

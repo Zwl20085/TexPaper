@@ -14,7 +14,9 @@ import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, isInTable, mergeC
 import { DOMSerializer, type MarkType, type Node as PMNode } from 'prosemirror-model';
 import * as I from 'lucide';
 import { Assets } from './assets';
-import { blankDoc, makeTable, newId, schema, type FigImage } from './schema';
+import { blankDoc, docFromJSON, makeTable, newId, schema, type FigImage } from './schema';
+import { computeNumbering, dangling } from './numbering';
+import { layoutOf } from './layout';
 import { find, findKey, goTo, jump, numbering, numberingKey, placeholders } from './plugins';
 import { nodeViews } from './nodeviews';
 import * as C from './commands';
@@ -23,7 +25,7 @@ import { PdfView } from './pdfview';
 import { toLatex } from './latex/export';
 import { katexMacros } from './latex/parse';
 import { setMacros } from './math';
-import { deletePaper, listPapers, loadPaper, openFile, savePaper, toZip, usedAssets } from './storage';
+import { clearRescue, deletePaper, findAsset, listPapers, loadPaper, openFile, paperRev, putRescue, savePaper, takeRescue, toZip, usedAssets } from './storage';
 import { Ribbon, type Tab } from './ui/ribbon';
 import { h, icon, popup, toast } from './ui/dom';
 import { citeDialog, confirmDialog, equationDialog, infoDialog, listDialog, logDialog, textDialog, xrefDialog } from './ui/dialogs';
@@ -101,10 +103,10 @@ async function exportWord() {
   toast('Making the Word file…'); const { toDocx } = await import('./docx/export'); const r = await toDocx(view.state.doc, (n) => assets.get(n));
   download(new Blob([r.blob as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), fileName('docx')); if (r.warnings.length) await listDialog('Word file saved, with notes', 'These parts could not be turned into Word objects. Check them in Word:', r.warnings); else toast('Word file saved.');
 }
-async function exportPdf() { clearTimeout(buildT); await compile(); if (build?.pdf && !texError(build.log)) { download(new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), fileName('pdf')); toast('PDF saved.'); } else { toast('The PDF could not be built. See the LaTeX problem at the bottom.'); } }
+async function exportPdf() { clearTimeout(buildT); await compile(); if (build?.pdf && !texError(build.log)) { if (skipped.size) toast('Some items LaTeX rejected are shown as boxes in this PDF.', 8000); download(new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), fileName('pdf')); toast('PDF saved.'); } else { toast('The PDF could not be built. See the LaTeX problem at the bottom.'); } }
 
-async function setPaper(doc: PMNode, id: string, name: string) {
-  paperId = id; paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); dirty();
+async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
+  paperId = id; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = 'Saved in this browser'; }
 }
 async function openPaper(file?: File) {
   const f = file ?? (await pick('.zip,.tex'))[0]; if (!f) return; await flush();
@@ -118,7 +120,7 @@ async function fileMenu(a: HTMLElement) {
   const done = popup(a, m); const old = (await listPapers().catch(() => [])).filter((p) => p.id !== paperId).slice(0, 8); if (!old.length) return; m.append(h('hr'), h('div', { class: 'hint' }, 'Recent papers in this browser'));
   for (const p of old) m.append(h('div', { class: 'recent' }, h('button', { type: 'button', onclick: () => { done(); void flush().then(() => restore(p.id)); } }, h('span', {}, p.name), h('small', {}, new Date(p.time).toLocaleDateString())), h('button', { type: 'button', class: 'del', 'aria-label': `Delete ${p.name}`, onclick: () => { done(); void confirmDialog('Delete paper', `Delete “${p.name}” from this browser? Files you saved elsewhere stay.`, 'Delete').then((y) => { if (y) void deletePaper(p.id); }); } }, icon(I.Trash2, 15))));
 }
-async function restore(id: string): Promise<boolean> { const p = await loadPaper(id); if (!p) return false; const doc = schema.nodeFromJSON(p.doc); assets.clear(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name); return true; }
+async function restore(id: string): Promise<boolean> { const p = await loadPaper(id); if (!p) return false; const last = takeRescue(id), newer = last && last.rev === (p.rev ?? ''); const doc = docFromJSON(newer ? last.doc : p.doc); const top = id === paperId ? canvas.scrollTop : 0; assets.clear(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name, p.rev ?? '-'); canvas.scrollTop = top; if (newer) dirty(); return true; }
 
 // ---------- ribbon ----------
 const style = (id: string, label: string) => ({ id, label, cls: id }); const inFig = (s: EditorState) => !!C.enclosing(s, N.figure), inTab = (s: EditorState) => !!C.enclosing(s, N.table_block);
@@ -145,7 +147,7 @@ const tabs: Tab[] = [
   { id: 'refs', name: 'References', groups: [{ name: 'Citations', items: [{ label: 'Insert citation', big: true, icon: I.Quote, run: () => void cite() }, { label: 'Add references', big: true, icon: I.BookPlus, tip: 'Paste BibTeX or plain references', run: () => void addRefs() }] }, { name: 'Captions', items: [{ label: 'Cross-reference', big: true, icon: I.Link, run: () => void xref() }] }, { name: 'Paper', items: [{ label: 'Paper details', big: true, icon: I.Settings2, tip: 'Journal name and page headers', run: () => void info() }] }] },
   { id: 'view', name: 'View', groups: [{ name: 'Views', items: [{ label: 'Two columns', big: true, icon: I.Columns2, enabled: () => CSS.supports('column-wrap', 'wrap'), active: () => !view$.web, run: () => { view$.web = false; applyView(); } }, { label: 'One column', big: true, icon: I.AlignJustify, active: () => view$.web, run: () => { view$.web = true; applyView(); } }] }, { name: 'Show', items: [{ label: 'Navigation', big: true, icon: I.PanelLeft, active: () => view$.nav, run: () => { view$.nav = !view$.nav; applyView(); } }, { label: 'LaTeX page', big: true, icon: I.PanelRight, active: () => view$.pdf, run: () => { view$.pdf = !view$.pdf; applyView(); } }] }, { name: 'Zoom', items: [{ label: 'Zoom out', big: true, icon: I.ZoomOut, run: () => zoom(-0.1) }, { label: 'Zoom in', big: true, icon: I.ZoomIn, run: () => zoom(0.1) }] }, { name: 'Source', items: [{ label: 'LaTeX log', big: true, icon: I.ScrollText, run: () => void logDialog(build?.log ?? 'Not built yet.') }] }] },
   { id: 'fig', name: 'Figure', when: inFig, groups: [{ name: 'Pictures', items: [{ label: 'Add picture', big: true, icon: I.ImagePlus, run: () => void morePictures() }, { label: 'Subcaptions', big: true, icon: I.Captions, enabled: (s) => (C.enclosing(s, N.figure)?.node.attrs.images.length ?? 0) > 1, run: () => void subcaptions() }] }, { name: 'Size', items: [{ label: 'Span two columns', big: true, icon: I.StretchHorizontal, active: attrOf('wide', N.figure), run: toggleAttr('wide', N.figure) }, ...[0.5, 0.75, 1].map((w) => ({ label: `${w * 100}%`, text: `${w * 100}% width`, run: () => { const e = C.enclosing(view.state, N.figure); if (e) run(C.setAttr('images', e.node.attrs.images.map((i: FigImage) => ({ ...i, width: w })), N.figure)); } }))] }, { name: 'Figure', items: [{ label: 'Delete', big: true, icon: I.Trash2, run: () => run(C.removeBlock(N.figure)) }] }] },
-  { id: 'tab', name: 'Table', when: inTab, groups: [{ name: 'Rows and columns', items: [{ label: 'Add row', big: true, icon: I.BetweenHorizontalStart, enabled: isInTable, run: () => run(addRowAfter) }, { label: 'Add column', big: true, icon: I.BetweenVerticalStart, enabled: isInTable, run: () => run(addColumnAfter) }, { label: 'Delete row', text: 'Delete row', icon: I.Minus, enabled: isInTable, run: () => run(deleteRow) }, { label: 'Delete column', text: 'Delete column', icon: I.Minus, enabled: isInTable, run: () => run(deleteColumn) }] }, { name: 'Cells', items: [{ label: 'Merge cells', text: 'Merge cells', icon: I.TableCellsMerge, enabled: (s) => mergeCells(s), run: () => run(mergeCells) }, { label: 'Split cell', text: 'Split cell', icon: I.TableCellsSplit, enabled: (s) => splitCell(s), run: () => run(splitCell) }, { label: 'Header row', text: 'Header row', icon: I.PanelTop, enabled: isInTable, run: () => run(toggleHeaderRow) }] }, { name: 'Alignment', items: [align('left', I.AlignLeft), align('center', I.AlignCenter), align('right', I.AlignRight)] }, { name: 'Design', items: [{ label: 'All borders', big: true, icon: I.Grid3x3, active: attrOf('grid', N.table_block), run: toggleAttr('grid', N.table_block) }, { label: 'Span two columns', big: true, icon: I.StretchHorizontal, active: attrOf('wide', N.table_block), run: toggleAttr('wide', N.table_block) }] }, { name: 'Table', items: [{ label: 'Delete', big: true, icon: I.Trash2, run: () => run(C.removeBlock(N.table_block)) }] }] },
+  { id: 'tab', name: 'Table', when: inTab, groups: [{ name: 'Rows and columns', items: [{ label: 'Add row', big: true, icon: I.BetweenHorizontalStart, enabled: isInTable, run: () => run(addRowAfter) }, { label: 'Add column', big: true, icon: I.BetweenVerticalStart, enabled: isInTable, run: () => run(addColumnAfter) }, { label: 'Delete row', text: 'Delete row', icon: I.Minus, enabled: isInTable, run: () => run(deleteRow) }, { label: 'Delete column', text: 'Delete column', icon: I.Minus, enabled: isInTable, run: () => run(deleteColumn) }] }, { name: 'Cells', items: [{ label: 'Merge cells', text: 'Merge cells', icon: I.TableCellsMerge, enabled: (s) => mergeCells(s), run: () => run(mergeCells) }, { label: 'Split cell', text: 'Split cell', icon: I.TableCellsSplit, enabled: (s) => splitCell(s), run: () => run(splitCell) }, { label: 'Header row', text: 'Header row', icon: I.PanelTop, enabled: isInTable, run: () => run(toggleHeaderRow) }] }, { name: 'Alignment', items: [align('left', I.AlignLeft), align('center', I.AlignCenter), align('right', I.AlignRight)] }, { name: 'Design', items: [{ label: 'All borders', big: true, icon: I.Grid3x3, active: (s) => C.enclosing(s, N.table_block)?.node.attrs.look === 'grid', run: () => run(C.setAttr('look', C.enclosing(view.state, N.table_block)?.node.attrs.look === 'grid' ? 'three' : 'grid', N.table_block)) }, { label: 'Span two columns', big: true, icon: I.StretchHorizontal, active: attrOf('wide', N.table_block), run: toggleAttr('wide', N.table_block) }] }, { name: 'Table', items: [{ label: 'Delete', big: true, icon: I.Trash2, run: () => run(C.removeBlock(N.table_block)) }] }] },
   { id: 'eq', name: 'Equation', when: eqSel, groups: [{ name: 'Equation', items: [{ label: 'Edit', big: true, icon: I.Pencil, tip: 'Edit (double-click)', run: () => void editMath(view.state.selection.from) }, { label: 'Numbered', big: true, icon: I.Hash, enabled: (s) => !!C.enclosing(s, N.equation), active: attrOf('numbered', N.equation), run: toggleAttr('numbered', N.equation) }] }] },
 ];
 const ribbon = new Ribbon(tabs, (a) => void fileMenu(a), h('span'));
@@ -188,27 +190,53 @@ function mount() {
 // ---------- background work: never on the keystroke itself ----------
 let uiT = 0, saveT: ReturnType<typeof setTimeout> | undefined, buildT: ReturnType<typeof setTimeout> | undefined, docT: ReturnType<typeof setTimeout> | undefined;
 function lazyUi() { if (!uiT) uiT = requestAnimationFrame(() => { uiT = 0; ribbon.update(view.state); }); }
-function dirty() { saved.textContent = 'Saving…'; clearTimeout(saveT); saveT = setTimeout(() => void flush(), 900); clearTimeout(docT); docT = setTimeout(afterDoc, 350); schedule(); }
-async function flush() {
-  clearTimeout(saveT); if (!paperId) return; const used = usedAssets(view.state.doc);
-  try { await savePaper({ id: paperId, name: paperName, time: Date.now(), doc: view.state.doc.toJSON(), assets: [...assets.map.values()].filter((a) => used.has(a.name)) }); saved.textContent = 'Saved in this browser'; } catch { saved.textContent = 'Not saved in the browser. Use Save.'; }
+let edits = 0, savedAt = 0, rev = ''; const peers = 'BroadcastChannel' in window ? new BroadcastChannel('ieee-paper-editor') : null;
+function dirty() { edits++; saved.textContent = 'Saving…'; clearTimeout(saveT); saveT = setTimeout(() => void flush(), 500); clearTimeout(docT); docT = setTimeout(afterDoc, 350); schedule(); }
+let writing: Promise<void> = Promise.resolve();
+const flush = () => (writing = writing.then(store, store));
+async function store() {
+  clearTimeout(saveT); if (!paperId || edits === savedAt) return; const mine = edits, doc = view.state.doc, used = usedAssets(doc);
+  try {
+    // Another window saved this paper meanwhile: keep both versions instead of overwriting one.
+    const there = await paperRev(paperId); if (there && rev && there !== rev) { paperId = crypto.randomUUID(); rev = ''; paperName += ' (this window)'; nameBox.value = paperName; localStorage.setItem('paper', paperId); toast('This paper was also changed in another window. Your version here is now saved as a separate paper; both are in the File menu.', 12000); }
+    const next = crypto.randomUUID(); await savePaper({ id: paperId, name: paperName, time: Date.now(), rev: next, doc: doc.toJSON() }, [...assets.map.values()].filter((a) => used.has(a.name))); rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(); if (edits === mine) saved.textContent = 'Saved in this browser';
+  } catch { saved.textContent = 'Not saved in the browser. Use Save.'; }
 }
-function afterDoc() { const t = view.state.doc.textBetween(0, view.state.doc.content.size, ' ', ' '); words.textContent = `${(t.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length} words`; if (view$.nav) drawOutline(); }
+peers?.addEventListener('message', (e) => { if (e.data.id === paperId && e.data.rev !== rev && edits === savedAt) void restore(paperId); });
+/** Pictures of a figure copied from another paper come along from the browser's store. */
+async function adopt() {
+  const gone = [...usedAssets(view.state.doc)].filter((n) => !assets.get(n)); let got = false; for (const n of gone) { const a = await findAsset(n).catch(() => undefined); if (a) { assets.put(a); got = true; } }
+  if (got) { view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); }
+}
+function checkInfo() { /* filled in below */ }
+function afterDoc() { const t = view.state.doc.textBetween(0, view.state.doc.content.size, ' ', ' '); words.textContent = `${(t.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length} words`; if (view$.nav) drawOutline(); void adopt(); }
 function drawOutline() { const n = num(); outline.replaceChildren(h('b', {}, 'Navigation'), ...[...n.headings].map(([pos, label]) => { const x = view.state.doc.nodeAt(pos)!; return h('button', { type: 'button', class: `ol${x.attrs.level}`, onclick: () => goTo(view, pos) }, `${label}${label.startsWith('Appendix') ? ': ' : ''}${x.textContent || '(empty heading)'}`); })); }
 function schedule(ms = 450) { if (!view$.pdf || !paperId) return; clearTimeout(buildT); buildT = setTimeout(() => void compile(), ms); }
 let engine: Engine | null = null, pdf: PdfView | null = null;
+/** Blocks LaTeX rejected, by node: replaced by a marked box so the rest of the paper still builds. */
+const skipped = new Map<PMNode, string>();
 async function compile() {
-  engine ??= new Engine(); const { tex, unsupported, lines: l } = toLatex(view.state.doc, num()); if (build?.pdf && build.tex === tex && !needFig()) return; buildInfo.textContent = 'Building…'; const figs = figKey();
+  engine ??= new Engine(); const doc = view.state.doc; const at = new Map<PMNode, number>(); doc.forEach((n, p) => at.set(n, p)); for (const n of skipped.keys()) if (!at.has(n)) skipped.delete(n);
+  const opts = () => ({ numbering: computeNumbering(doc), skip: new Set([...skipped.keys()].map((n) => at.get(n)!)), final: layoutOf(doc).markup === 'final' });
+  let t = toLatex(doc, opts()); if (build?.pdf && build.tex === t.tex && !needFig()) return; buildInfo.textContent = 'Building…'; const figs = figKey();
   try {
-    const r = await engine.compile(tex, assets, usedAssets(view.state.doc)); if (!r) return; build = r; lines = l; lastFigs = figs; const err = texError(r.log), wide = err ? null : texOverfull(r.log);
-    buildInfo.classList.toggle('bad', !!err || !r.pdf || !!unsupported.length || !!wide);
+    let r = await engine.compile(t.tex, assets, usedAssets(doc)); if (!r) return; let err = texError(r.log); const first = r;
+    for (let k = 0; err && k < 8 && !stopSkips; k++) {
+      let pos = -1; for (const [n, p] of t.lines) if (n <= err.line) pos = p; const n = pos >= 0 ? doc.nodeAt(pos) : null; if (!n || n.type.name === 'bibliography' || skipped.has(n) || doc.resolve(pos).index(0) < 5) break;
+      skipped.set(n, err.message); t = toLatex(doc, opts()); const again = await engine.compile(t.tex, assets, usedAssets(doc)); if (!again) return; r = again; err = texError(r.log);
+    }
+    if (err) { skipped.clear(); r = first; err = texError(r.log); }
+    build = r; lines = t.lines; lastFigs = figs; const wide = err ? null : texOverfull(r.log), bad = [...skipped][0], lost = dangling(doc, num().targets).length;
+    buildInfo.classList.toggle('bad', !!err || !r.pdf || !!t.unsupported.length || !!wide || !!bad || !!lost);
     if (r.pdf) { pdf ??= new PdfView(pdfHost, locate); if (view$.pdf) await pdf.show(r.pdf); }
-    buildInfo.textContent = err ? `LaTeX problem: ${err.message}` : !r.pdf ? 'LaTeX could not build this version' : unsupported.length ? `Not available in the PDF font: ${unsupported.slice(0, 8).join(' ')}` : wide ? `Too wide for its column by ${Math.round(wide.pt)} pt: click to see it` : `${pdf!.count || '?'} page${pdf!.count === 1 ? '' : 's'} · built in ${(r.ms / 1000).toFixed(1)} s`;
-    buildInfo.title = err || wide ? 'Click to go to the problem' : 'Click for the LaTeX log';
+    const pages = `${pdf?.count || '?'} page${pdf?.count === 1 ? '' : 's'}`; pageCount = pdf?.count ?? 0;
+    buildInfo.textContent = err ? `LaTeX problem: ${err.message}` : bad ? `LaTeX problem: ${bad[1]}. Left out of the PDF: ${skipped.size} item${skipped.size > 1 ? 's' : ''}. Click to go there` : !r.pdf ? 'LaTeX could not build this version' : lost ? `${lost} reference${lost > 1 ? 's point' : ' points'} at something that was deleted (??). Click to go there` : t.unsupported.length ? `Not available in the PDF font: ${t.unsupported.slice(0, 8).join(' ')}` : wide ? `Too wide for its column by ${Math.round(wide.pt)} pt: click to see it` : `${pages} · built in ${(r.ms / 1000).toFixed(1)} s`;
+    buildInfo.title = buildInfo.classList.contains('bad') ? 'Click to go to the problem' : 'Click for the LaTeX log'; onBuilt();
   } catch (e) { buildInfo.textContent = `LaTeX engine: ${(e as Error).message}`; buildInfo.classList.add('bad'); }
 }
+let pageCount = 0; const stopSkips = false; const onBuilt = () => { checkInfo(); };
 let lastFigs = ''; const figKey = () => [...usedAssets(view.state.doc)].map((n) => `${n}:${assets.get(n)?.data.length}`).join(); const needFig = () => figKey() !== lastFigs;
-function showProblem() { const e = build && (texError(build.log) ?? texOverfull(build.log)); if (e?.line) { let pos = -1; for (const [n, p] of lines) if (n <= e.line) pos = p; if (pos >= 0) { goTo(view, pos); return; } } void logDialog(build?.log ?? 'Not built yet.'); }
+function showProblem() { const bad = [...skipped.keys()][0]; if (bad) { let p = -1; view.state.doc.forEach((n, o) => { if (n === bad) p = o; }); if (p >= 0) return goTo(view, p); } const lost = dangling(view.state.doc, num().targets)[0]; if (lost !== undefined && !texError(build?.log ?? '')) { view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, lost)).scrollIntoView()); (view.nodeDOM(lost) as HTMLElement | null)?.scrollIntoView?.({ block: 'center' }); return view.focus(); } const e = build && (texError(build.log) ?? texOverfull(build.log)); if (e?.line) { let pos = -1; for (const [n, p] of lines) if (n <= e.line) pos = p; if (pos >= 0) { goTo(view, pos); return; } } void logDialog(build?.log ?? 'Not built yet.'); }
 /** From a double-clicked PDF line to the same words in the editor. */
 function locate(text: string) {
   const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); const want = text.split(/\s+/).map(flat).filter((w) => w.length > 1); let best = -1, score = 0;
@@ -219,7 +247,8 @@ function locate(text: string) {
 splitter.addEventListener('pointerdown', (e) => { splitter.setPointerCapture(e.pointerId); const mv = (ev: PointerEvent) => { pdfPane.style.flexBasis = `${Math.min(innerWidth * 0.7, Math.max(260, innerWidth - ev.clientX))}px`; }; splitter.addEventListener('pointermove', mv); splitter.addEventListener('pointerup', () => { splitter.removeEventListener('pointermove', mv); localStorage.setItem('pw', pdfPane.style.flexBasis); }, { once: true }); });
 pdfPane.style.flexBasis = localStorage.getItem('pw') ?? '';
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.defaultPrevented && !document.querySelector('dialog[open]')) { const k = e.key.toLowerCase(); if (k === 's') { e.preventDefault(); void save(); } else if (k === 'f') { e.preventDefault(); openFind(); } else if (k === 'o') { e.preventDefault(); void openPaper(); } } });
-addEventListener('visibilitychange', () => { if (document.hidden) void flush(); });
+const rescue = () => { if (paperId && edits !== savedAt) putRescue(paperId, rev, view.state.doc.toJSON()); };
+addEventListener('visibilitychange', () => { if (document.hidden) { rescue(); void flush(); } }); addEventListener('pagehide', rescue); addEventListener('beforeunload', rescue);
 
 mount(); applyView();
 const start = async () => { const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return; await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };

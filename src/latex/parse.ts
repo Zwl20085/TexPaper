@@ -1,6 +1,7 @@
 import { Fragment, type Mark, type Node as PMNode } from 'prosemirror-model';
-import { schema, newId, type FigImage } from '../schema';
-import { accents, commandChars, mathChars } from './chars';
+import { schema, newId, type Change, type FigImage } from '../schema';
+import { accents, commandChars, fromGreekKeys, mathChars } from './chars';
+import { DEFAULT_LAYOUT, slim, splitJournal, type Layout } from '../layout';
 
 const N = schema.nodes, M = schema.marks;
 
@@ -34,8 +35,11 @@ export function stripComments(s: string): string {
 
 const STYLE: Record<string, () => Mark> = {
   textbf: () => M.strong.create(), textit: () => M.em.create(), emph: () => M.em.create(), textsl: () => M.em.create(), IEEEmembership: () => M.em.create(),
-  underline: () => M.underline.create(), textsuperscript: () => M.sup.create(), textsubscript: () => M.sub.create(), texttt: () => M.code.create(),
+  underline: () => M.underline.create(), uline: () => M.underline.create(), ul: () => M.underline.create(), ulx: () => M.underline.create(), textsuperscript: () => M.sup.create(), textsubscript: () => M.sub.create(), texttt: () => M.code.create(),
 };
+/** Equation source as the editor keeps it: without the wrappers our own export adds. */
+const mathSrc = (s: string) => unalign(s.trim().replace(/\\mbox\{\\typed\{([^{}]*)\}\}/g, '$1').replace(/\\typed(?:\[\{[^\]]*\}\])?\{([^{}]*)\}/g, '$1'));
+export const safeKey = (k: string) => k.trim().replace(/[\\{}%#~^$&,\s]+/g, '-').replace(/^-+|-+$/g, '') || 'ref';
 const SWITCH: Record<string, () => Mark> = { bf: STYLE.textbf, bfseries: STYLE.textbf, it: STYLE.textit, itshape: STYLE.textit, em: STYLE.textit, tt: STYLE.texttt, ttfamily: STYLE.texttt };
 const TRANSPARENT = new Set(['mbox', 'hbox', 'textrm', 'textnormal', 'textsc', 'textsf', 'text', 'uppercase', 'MakeUppercase', 'protect', 'centerline']);
 const IGNORED = new Set(['centering', 'noindent', 'indent', 'small', 'footnotesize', 'scriptsize', 'normalsize', 'large', 'Large', 'tiny', 'maketitle', 'newpage', 'clearpage', 'IEEEpeerreviewmaketitle',
@@ -45,14 +49,14 @@ const IGNORED_ARG = new Set(['vspace', 'hspace', 'vskip', 'pagestyle', 'thispage
 export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNode[] {
   const out: PMNode[] = []; let buf = '', cur = marks, i = 0; const s = src;
   const flush = () => { if (buf) out.push(schema.text(buf, cur)); buf = ''; };
-  const push = (n: PMNode) => { flush(); out.push(n); };
+  const push = (n: PMNode) => { flush(); out.push(cur.length && n.type !== N.hard_break ? n.mark(cur) : n); };
   const sub = (t: string, m: readonly Mark[]) => { flush(); out.push(...inlineFromLatex(t, m)); };
   while (i < s.length) {
     const c = s[i];
     if (c === '$') {
       const dbl = s[i + 1] === '$'; const start = i + (dbl ? 2 : 1); let j = start;
-      while (j < s.length && s[j] !== '$') j += s[j] === '\\' ? 2 : 1;
-      push(N.inline_math.create({ latex: s.slice(start, j).trim() })); i = j + (dbl ? 2 : 1); continue;
+      j = endMath(s, start);
+      push(N.inline_math.create({ latex: mathSrc(s.slice(start, j)) })); i = j + (dbl ? 2 : 1); continue;
     }
     if (c === '{') { const [g, e] = group(s, i); sub(g, cur); i = e; continue; }
     if (c === '}') { i++; continue; }
@@ -66,8 +70,8 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
     const m = /^\\([a-zA-Z@]+\*?|[\s\S])/.exec(s.slice(i, i + 64)); if (!m) { i++; continue; }
     const cmd = m[1], word = /^[a-zA-Z]/.test(cmd); const at = i; i += m[0].length; if (word) { while (s[i] === ' ' || s[i] === '\n') i++; }
     const spaced = word && i > at + m[0].length;
-    if (cmd === '\\') { const [, e] = opt(s, i); i = e; if (s[i] === '*') i++; push(N.hard_break.create()); i = skip(s, i); continue; }
-    if (cmd === '(') { const e = s.indexOf('\\)', i); const end = e < 0 ? s.length : e; push(N.inline_math.create({ latex: s.slice(i, end).trim() })); i = end + 2; continue; }
+    if (cmd === '\\') { const [, e] = opt(s, i); i = e; if (s[i] === '*') i++; push(N.hard_break.create()); i = skip(s, i); if (s.startsWith('{}', i)) i += 2; continue; }
+    if (cmd === '(') { const e = s.indexOf('\\)', i); const end = e < 0 ? s.length : e; push(N.inline_math.create({ latex: mathSrc(s.slice(i, end)) })); i = end + 2; continue; }
     if ('{}$&#%_'.includes(cmd)) { buf += cmd; continue; }
     if (cmd === ',' || cmd === ';' || cmd === ':') { buf += '\u2009'; continue; }
     if (cmd === ' ' || cmd === '\n') { buf += ' '; continue; }
@@ -75,6 +79,13 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
     if (cmd in accents && (!word || s[i] === '{' || spaced)) {
       const [g, e] = arg(s, i); const base = { '\\i': 'i', '\\j': 'j' }[g] ?? plainFromLatex(g); buf += ((base[0] ?? '') + accents[cmd]).normalize('NFC') + base.slice(1); i = e; continue;
     }
+    if (cmd === 'textgk') { const [g, e] = arg(s, i); buf += fromGreekKeys(g); i = e; continue; }
+    if (cmd === 'typed') { const [, e0] = opt(s, i); const [g, e] = arg(s, e0); buf += g; i = e; continue; }
+    if (cmd === 'lostref') { const [g, e] = arg(s, i); push(N.crossref.create({ target: g })); i = e; continue; }
+    if (cmd === 'lostcite') { const [g, e] = arg(s, i); push(N.citation.create({ ids: g.split(',') })); i = e; continue; }
+    if (cmd === 'fsize') { const [pt, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, M.size.create({ pt: Number(pt) || 10 }).addToSet(cur)); i = e; continue; }
+    if (/^tc(ins|del)x?$/.test(cmd)) { const [au, e1] = arg(s, i); const [date, e2] = arg(s, e1); const [g, e] = arg(s, e2); sub(g, M[cmd.slice(2, 5)].create({ author: plainFromLatex(au), date }).addToSet(cur)); i = e; continue; }
+    if (cmd === 'thanks') { const [g, e] = arg(s, i); push(N.footnote.create({ text: plainFromLatex(g) })); i = e; continue; }
     if (cmd in commandChars) { buf += commandChars[cmd]; if (s.startsWith('{}', i)) i += 2; continue; }
     if (cmd in STYLE) { const [g, e] = arg(s, i); sub(g, STYLE[cmd]().addToSet(cur)); i = e; continue; }
     if (cmd in SWITCH) { flush(); cur = SWITCH[cmd]().addToSet(cur); continue; }
@@ -85,18 +96,20 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
       const [g, e] = arg(s, i); const w = /^\\([a-zA-Z]+)$/.exec(g.trim())?.[1]; i = e;
       if (g === '-') buf += '−'; else if (w && w in mathChars) buf += mathChars[w]; else push(N.inline_math.create({ latex: g })); continue;
     }
-    if (/^cite[a-z]*$/.test(cmd)) { let e = i; for (;;) { const [o, x] = opt(s, e); if (o === null) break; e = x; } const [g, x] = arg(s, e); push(N.citation.create({ ids: g.split(',').map((k) => k.trim()).filter(Boolean) })); i = x; continue; }
+    // A bare math command in text: an error in LaTeX, but its meaning is plain.
+    if (word && cmd in mathChars) { buf += mathChars[cmd]; if (s.startsWith('{}', i)) i += 2; else if (spaced && /[A-Za-z0-9]/.test(s[i] ?? '')) buf += ' '; continue; }
+    if (/^cite[a-z]*$/.test(cmd)) { let e = i; for (;;) { const [o, x] = opt(s, e); if (o === null) break; e = x; } const [g, x] = arg(s, e); push(N.citation.create({ ids: g.split(',').filter((k) => k.trim()).map(safeKey) })); i = x; continue; }
     if (cmd === 'ref' || cmd === 'eqref' || cmd === 'autoref' || cmd === 'cref' || cmd === 'Cref') {
-      const [g, e] = arg(s, i); let bare = false;
+      const [g, e0] = arg(s, i); let bare = false, e = e0; const sf = cmd === 'ref' ? /^\(([a-z])\)/.exec(s.slice(e0, e0 + 3)) : null;
       if (cmd === 'ref') {
         // "Fig.~\ref{x}" becomes one cross-reference; a lone \ref keeps just the number.
         const pre = /(?:(?:Fig\.|Figure|Table|TABLE|Section|Sec\.|Appendix)[ \u00a0]|\()$/.exec(buf);
-        if (pre && (pre[0] !== '(' || s[e] === ')')) { buf = buf.slice(0, -pre[0].length); if (pre[0] === '(') { push(N.crossref.create({ target: g, bare: false })); i = e + 1; continue; } } else bare = true;
+        if (pre && (pre[0] !== '(' || s[e] === ')')) { buf = buf.slice(0, -pre[0].length); if (pre[0] === '(') { push(N.crossref.create({ target: g, bare: false })); i = e + 1; continue; } } else bare = true; if (sf) e += 3;
       }
-      push(N.crossref.create({ target: g, bare })); i = e; continue;
+      push(N.crossref.create({ target: g, bare, sub: sf?.[1] ?? '' })); i = e; continue;
     }
     if (cmd === 'footnote') { const [g, e] = arg(s, i); push(N.footnote.create({ text: plainFromLatex(g) })); i = e; continue; }
-    if (cmd === 'url' || cmd === 'nolinkurl') { const [g, e] = arg(s, i); buf += g.replace(/\\([_%#&])/g, '$1'); i = e; continue; }
+    if (cmd === 'url' || cmd === 'nolinkurl' || cmd === 'path') { const [g, e] = arg(s, i); buf += g.replace(/\\([_%#&~])/g, '$1'); i = e; continue; }
     if (cmd === 'href') { const [, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, cur); i = e; continue; }
     if (TRANSPARENT.has(cmd)) { if (s[i] === '{') { const [g, e] = arg(s, i); sub(g, cur); i = e; } continue; }
     if (IGNORED.has(cmd)) continue;
@@ -107,6 +120,11 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
   }
   flush();
   return out;
+}
+/** Index of the `$` that closes math starting at i; text inside \mbox may hold its own. */
+function endMath(s: string, i: number): number {
+  let d = 0; for (; i < s.length; i++) { if (s[i] === '\\') i++; else if (s[i] === '{') d++; else if (s[i] === '}') d--; else if (s[i] === '$' && d <= 0) return i; }
+  return s.length;
 }
 export const plainFromLatex = (s: string) => inlineFromLatex(s).map((n) => n.isText ? n.text : n.type.name === 'inline_math' ? n.attrs.latex : '').join('').trim();
 
@@ -128,7 +146,7 @@ const unalign = (s: string) => /^\\begin\{(aligned|split)\}(?:\[\w\])?([\s\S]*)\
 function equationNode(body: string, env: string, labels: Map<string, string>): PMNode {
   const ids: string[] = []; let latex = body.replace(/\\label\s*\{([^}]*)\}/g, (_, l) => { ids.push(l); return ''; }).replace(/\\(nonumber|notag)\b/g, '').trim();
   latex = latex === '\\,' ? '' : unalign(latex); if (/^(IEEE)?eqnarray/i.test(env)) latex = latex.replace(/^\{[rclRCLs?*']+\}/, '').replace(/&\s*(\\?[=<>]|\\[a-z]+)\s*&/g, '&$1 ');
-  const id = ids[0] ?? newId('eq'); for (const l of ids) labels.set(l, id);
+  latex = mathSrc(latex); const id = ids[0] ?? newId('eq'); for (const l of ids) labels.set(l, id);
   return N.equation.create({ latex: latex.trim(), id, numbered: !env.endsWith('*') && env !== '[' });
 }
 
@@ -136,7 +154,9 @@ function splitTop(s: string, sep: '&' | '\\\\'): string[] {
   const out: string[] = []; let cur = '', d = 0;
   for (let i = 0; i < s.length; i++) {
     if (s[i] === '{') d++; else if (s[i] === '}') d--;
-    if (!d && s.startsWith(sep, i)) { out.push(cur); cur = ''; i += sep.length - 1; if (sep !== '&') { if (s[i + 1] === '*') i++; if (s[i + 1] === '[') i = group(s, i + 1, '[', ']')[1] - 1; } continue; }
+    if (s[i] === '$') { const e = endMath(s, i + 1); cur += s.slice(i, e + 1); i = e; continue; }
+    if (s[i] === '\\' && s.startsWith('\\begin{', i)) { const env = arg(s, i + 6)[0], e = matchEnd(s, i + 8 + env.length, env); if (e > 0) { const to = e + 6 + env.length; cur += s.slice(i, to); i = to - 1; continue; } }
+    if (!d && s.startsWith(sep, i)) { out.push(cur); cur = ''; i += sep.length - 1; if (sep !== '&') { if (s[i + 1] === '*') i++; const k = skip(s, i + 1); if (s[k] === '[') i = group(s, k, '[', ']')[1] - 1; } continue; }
     if (s[i] === '\\') { cur += s[i] + (s[i + 1] ?? ''); i++; continue; }
     cur += s[i];
   }
@@ -161,28 +181,32 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
   i = opt(body, i)[1]; const [spec, start] = arg(body, i);
   const end = body.lastIndexOf(`\\end{${m[1]}}`); if (end < 0) return null;
   const inner = body.slice(start, end), aligns = columns(spec);
-  const cap = caption(body, labels, 'tab'); const grid = spec.includes('|') || (inner.match(/\\hline/g) ?? []).length > 4;
+  const cap = caption(body, labels, 'tab'); const tl = /\\tablelook\{(\w*)\}\{(\d+)\}\{(\d+)\}\{([^}]*)\}/.exec(body); const lines = (inner.match(/\\hline/g) ?? []).length;
+  const look = tl?.[1] ?? (/\\rowcolor/.test(inner) ? 'shaded' : spec.includes('|') ? 'grid' : /\\hline\s*\\hline/.test(inner) ? 'double' : lines > 4 ? 'rows' : !lines && !/rule/.test(inner) ? 'plain' : 'three');
+  const dec = (/dec=([\d.]+)/.exec(tl?.[4] ?? '')?.[1] ?? '').split('.').map(Number); const size = Number(/size=([\d.]+)/.exec(tl?.[4] ?? '')?.[1]) || 8;
   const rows: { cells: { tex: string; cs: number; rs: number; align?: string }[] }[] = []; const headAt: number[] = [];
   for (const raw of splitTop(inner, '\\\\')) {
     let r = raw; const rules = /^\s*(?:\\(toprule|midrule|bottomrule|hline|cline|cmidrule|addlinespace|specialrule|rule)\b(?:\([^)]*\))?(?:\[[^\]]*\])?(?:\{[^}]*\})*\s*)+/.exec(r);
     if (rules) { if (rows.length && /midrule|hline/.test(rules[0])) headAt.push(rows.length); r = r.slice(rules[0].length); }
+    r = r.replace(/^\s*\\(rowcolor|cellcolor)(\[\w+\])?\{[^}]*\}(\[[^\]]*\])*/, '').replace(/^\s*\{\}(?=[[*])/, '');
     if (!r.trim() && splitTop(r, '&').length === 1) continue;
     rows.push({ cells: splitTop(r, '&').map((c) => {
       let t = c.trim(), cs = 1, rs = 1, align: string | undefined;
       let q = /^\\multicolumn/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [sp, e2] = arg(t, e1); const [g] = arg(t, e2); cs = Number(n) || 1; align = columns(sp)[0]; t = g.trim(); }
       q = /^\\multirow(\[\w\])?/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [, e2] = arg(t, opt(t, e1)[1]); const [g] = arg(t, opt(t, e2)[1]); rs = Math.abs(Number(n)) || 1; t = g.trim(); }
       q = /^\\shortstack(\[\w\])?/.exec(t); if (q) t = arg(t, q[0].length)[0];
+      t = t.replace(/^(\\textbf\{)?((?:\\phantom\{[^{}]*\})+)/, '$1').replace(/(?:\\phantom\{[^{}]*\})+(\}?)$/, '$1').replace(/^\{\}(?=[[*])/, '');
       return { tex: t, cs, rs, align };
     }) });
   }
   if (!rows.length) return null;
   const cols = Math.max(aligns.length, ...rows.map((r) => r.cells.reduce((a, c) => a + c.cs, 0)));
-  const headers = headAt[0] ?? 0; const covered = new Set<string>(); const pmRows: PMNode[] = [];
+  const headers = tl ? Number(tl[2]) : headAt[0] ?? 0, headCols = tl ? Number(tl[3]) : 0; const covered = new Set<string>(); const pmRows: PMNode[] = [];
   rows.forEach((row, r) => {
     const cells: PMNode[] = []; let c = 0;
-    const cell = (tex: string, cs: number, rs: number, align: string) => {
-      const head = r < headers; let t = tex; if (head) { const b = /^\\textbf\s*\{/.exec(t); if (b) { const [g, e] = group(t, b[0].length - 1); if (e === t.length) t = g; } }
-      const ps = splitTop(t.replace(/\\newline\b/g, '\\\\').replace(/^\\(centering|raggedright|raggedleft)\s+/, ''), '\\\\').map((p) => N.paragraph.create(null, inl(p)));
+    const cell = (tex: string, cs: number, rs: number, al: string) => {
+      const head = r < headers || c < headCols, align = !head && cs === 1 && dec.includes(c + 1) ? 'decimal' : al; let t = tex; if (head) { const b = /^\\textbf\s*\{/.exec(t); if (b) { const [g, e] = group(t, b[0].length - 1); if (e === t.length) t = g; } }
+      const ps = splitTop(t.replace(/ ?\\newline\b/g, '\\\\').replace(/^\\(centering|raggedright|raggedleft)\s+/, ''), '\\\\').map((p) => N.paragraph.create(null, inl(p.trim() === '~' ? '' : p.replace(/^\s*\{\}/, ''))));
       cells.push(N[head ? 'table_header' : 'table_cell'].create({ colspan: cs, rowspan: rs, align }, ps));
     };
     for (const x of row.cells) {
@@ -195,7 +219,7 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
     for (; c < cols; c++) if (!covered.has(`${r},${c}`)) cell('', 1, 1, aligns[c] ?? 'center');
     pmRows.push(N.table_row.create(null, cells));
   });
-  return N.table_block.create({ id: cap.id, wide, grid }, [N.caption.create(null, cap.content), N.table.create(null, pmRows)]);
+  return N.table_block.create({ id: cap.id, wide, look, size, fit: /fit/.test(tl?.[4] ?? '') ? 'column' : 'content' }, [N.caption.create(null, cap.content), N.table.create(null, pmRows)]);
 }
 function caption(body: string, labels: Map<string, string>, prefix: string) {
   const i = body.search(/\\caption\s*[[{]/); let content = Fragment.empty, rest = body;
@@ -204,6 +228,7 @@ function caption(body: string, labels: Map<string, string>, prefix: string) {
   for (const m of body.matchAll(/\\label\s*\{([^}]*)\}/g)) labels.set(m[1], id);
   return { id, content };
 }
+const subText = (t: string) => inlineFromLatex(t.replace(/\\label\s*\{[^}]*\}/g, '')).map((n) => (n.isText ? n.text : n.type.name === 'inline_math' ? `$${n.attrs.latex}$` : '')).join('').trim();
 function figureNode(body: string, wide: boolean, labels: Map<string, string>, asset: (p: string) => string): PMNode | null {
   if (/\\begin\{(tikzpicture|algorithm|tabular)/.test(body)) return null;
   const cap = caption(body, labels, 'fig'); const images: FigImage[] = []; const full = wide ? 516 : 252;
@@ -215,7 +240,7 @@ function figureNode(body: string, wide: boolean, labels: Map<string, string>, as
       width = unit ? (v * unit) / full : w[2] === '\\textwidth' && !wide ? Math.min(1, v * 2.05) : w[2] === '\\columnwidth' && wide ? v * 0.488 : v;
     }
     const before = body.slice(0, m.index); let sub = '';
-    const sf = /\\sub(?:float|figure)\s*\[([^\]]*)\]\s*\{[^{}]*$/.exec(before); if (sf) sub = plainFromLatex(sf[1].replace(/\\label\{[^}]*\}/g, ''));
+    const sf = /\\sub(?:float|figure)\s*\[(?:\{((?:[^{}]|\{[^{}]*\})*)\}|([^\]]*))\]\s*\{[^{}]*$/.exec(before); if (sf) sub = subText(sf[1] ?? sf[2]);
     images.push({ asset: asset(m[2].trim()), width: Math.max(0.05, Math.min(1, Math.round(width * 1000) / 1000)), sub });
   }
   return N.figure.create({ id: cap.id, wide, images }, N.caption.create(null, cap.content));
@@ -228,7 +253,12 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const labels = new Map<string, string>(); const begin = src.indexOf('\\begin{document}');
   const pre = begin < 0 ? '' : src.slice(0, begin);
   const endDoc = src.lastIndexOf('\\end{document}');
+  const setup = readSetup(pre);
   let body = stripComments(src.slice(begin < 0 ? 0 : begin + 16, endDoc < 0 ? undefined : endDoc)).replace(/^\s*\\(IEEEoverridecommandlockouts)\b/gm, '');
+  // Footnotes our export typeset after a float go back to their marks.
+  const notes = new Map<string, string>();
+  for (;;) { const m = /\n?(?:\\setcounter\{footnote\}\{\d+\}\s*)?\\footnotetext\[(\d+)\]\s*(?=\{)/.exec(body); if (!m) break; const [g, e] = group(body, m.index + m[0].length); notes.set(m[1], g); body = body.slice(0, m.index) + body.slice(e); }
+  body = body.replace(/(?:\\protect\s*)?\\footnotemark\[(\d+)\]/g, (m, k) => (notes.has(k) ? `\\footnote{${notes.get(k)}}` : m));
   // Our own files mark the custom part; for others keep macros and extra packages.
   const own = /% --- custom preamble ---\n([\s\S]*?)\n% --- end custom preamble ---/.exec(pre)?.[1];
   const isOwn = pre.includes('\\pdftrailerid{}');
@@ -236,11 +266,11 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const full = stripComments(pre) + '\n' + body;
   const cmd = (name: string): string | null => { const m = new RegExp(`\\\\${name}\\s*(?:\\[[^\\]]*\\])?\\s*\\{`).exec(full); return m ? group(full, m.index + m[0].length - 1)[0] : null; };
 
-  const title = cmd('title') ?? ''; let author = cmd('author') ?? ''; const thanks: string[] = [];
+  let title = cmd('title') ?? ''; let author = (cmd('author') ?? '').replace(/^\s*\\paperauthor\s*/, ''); const thanks: string[] = [];
   for (const re = /\\thanks\s*\{/; ;) { const m = re.exec(author); if (!m) break; const [g, e] = group(author, m.index + m[0].length - 1); thanks.push(g); author = author.slice(0, m.index) + author.slice(e); }
   author = author.replace(/\\IEEEauthorblockN\s*\{/g, '{').replace(/\\IEEEauthorblockA\s*\{/g, '{');
   const mb = /\\markboth\s*\{/.exec(full); let journal = '', issue = '', running = '';
-  if (mb) { const [a, e] = group(full, mb.index + mb[0].length - 1); const p = plainFromLatex(a); const k = p.search(/,\s*vol/i); journal = k < 0 ? p : p.slice(0, k); issue = k < 0 ? '' : p.slice(k + 1).trim(); running = plainFromLatex(arg(full, e)[0]); }
+  if (mb) { const [a, e] = group(full, mb.index + mb[0].length - 1); ({ journal, issue } = splitJournal(plainFromLatex(a))); running = plainFromLatex(arg(full, e)[0]); }
   const envOf = (name: string) => new RegExp(`\\\\begin\\{${name}\\}([\\s\\S]*?)\\\\end\\{${name}\\}`).exec(body);
   const abs = envOf('abstract'), kw = envOf('IEEEkeywords') ?? envOf('keywords');
   for (const m of [abs, kw]) if (m) body = body.replace(m[0], '\n\n');
@@ -249,27 +279,36 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
     let [, e] = group(body, m.index + m[0].length - 1); if (c === 'markboth') e = arg(body, e)[1]; body = body.slice(0, m.index) + body.slice(e);
   }
   body = body.replace(/\\suppressfloats(\[\w\])?/g, '');
+  const pub = /\\IEEEpubid\s*\{/.exec(full); if (pub && !setup.firstFooter) setup.firstFooter = plainFromLatex(group(full, pub.index + pub[0].length - 1)[0].replace(/\\(?:makebox|hspace)\*?\s*(?:\[[^\]]*\]|\{\\?[\d.\w]*\})*/g, ''));
+  body = body.replace(/\\IEEEpubid(adjcol)?\s*(\{(?:[^{}]|\{[^{}]*\})*\})?/g, '');
+  title = title.replace(/^\s*\\papertitle\s*/, ''); if (title.trim() === '~') title = '';
 
   const bibitems: PMNode[] = [], bios: PMNode[] = []; const cited: string[] = [];
   let appendix = false, wantBib = false;
-  const paras = (t: string, out: PMNode[]) => { for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) { const f = inl(p); if (f.size) out.push(N.paragraph.create(null, f)); } };
+  const paras = (t: string, out: PMNode[]) => { for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) { const [u, tc] = takeChange(p); const f = inl(u); if (f.size) out.push(N.paragraph.create({ tc }, f)); } };
+  const takeChange = (t: string): [string, Change | null] => { const m = /\\tcpar\{(ins|del)\}/.exec(t); if (!m) return [t, null]; const [au, e1] = arg(t, m.index + m[0].length); const [date, e] = arg(t, e1); return [t.slice(0, m.index) + t.slice(e), { kind: m[1] as 'ins' | 'del', author: plainFromLatex(au), date }]; };
 
   function blocks(s: string, inList = false): PMNode[] {
-    const out: PMNode[] = []; let textStart = 0, i = 0;
+    const out: PMNode[] = []; let textStart = 0, i = 0; let pending: { tc: Change; at: number } | null = null;
+    const settle = () => { if (pending && out.length > pending.at) { const n = out[pending.at]; out[pending.at] = n.type.create({ ...n.attrs, tc: pending.tc }, n.content, n.marks); pending = null; } };
     const flush = (to: number) => { paras(s.slice(textStart, to), out); };
     while (i < s.length) {
-      if (s[i] === '$' && s[i + 1] === '$') { const e = s.indexOf('$$', i + 2); if (e < 0) break; flush(i); out.push(equationNode(s.slice(i + 2, e), '[', labels)); i = textStart = e + 2; continue; }
+      if (s[i] === '$' && s[i + 1] === '$') { const e = s.indexOf('$$', i + 2); if (e < 0) break; flush(i); out.push(equationNode(s.slice(i + 2, e), '[', labels)); i = textStart = e + 2; settle(); continue; }
+      if (s[i] === '$') { i = endMath(s, i + 1) + 1; continue; }
       if (s[i] !== '\\') { i++; continue; }
+      if (s[i + 1] === '(') { const e = s.indexOf('\\)', i); if (e > 0) { i = e + 2; continue; } }
       if (s[i + 1] === '[') { const e = s.indexOf('\\]', i); if (e < 0) break; flush(i); out.push(equationNode(s.slice(i + 2, e), '[', labels)); i = textStart = e + 2; continue; }
-      const m = /^\\([a-zA-Z]+)(\*?)/.exec(s.slice(i, i + 40)); if (!m) { i += 2; continue; }
+      settle(); const m = /^\\([a-zA-Z]+)(\*?)/.exec(s.slice(i, i + 40)); if (!m) { i += 2; continue; }
       const [all, name, star] = m;
+      if (name === 'tcblock') { flush(i); const [k, e1] = arg(s, i + all.length); const [au, e2] = arg(s, e1); const [date, e] = arg(s, e2); pending = { tc: { kind: k as 'ins' | 'del', author: plainFromLatex(au), date }, at: out.length }; i = textStart = e; continue; }
       const level = ['section', 'subsection', 'subsubsection', 'paragraph'].indexOf(name) + 1;
       if (level && !inList) {
         flush(i); const [, e0] = opt(s, i + all.length); let [g, e] = arg(s, e0); const lb: string[] = [];
         g = g.replace(/\\label\s*\{([^}]*)\}/g, (_, l) => { lb.push(l); return ''; });
         for (;;) { const l = /^\s*\\label\s*\{([^}]*)\}/.exec(s.slice(e)); if (!l) break; lb.push(l[1]); e += l[0].length; }
+        const tp = /^\s*(?=\\tcpar\{)/.exec(s.slice(e)); let tc: Change | null = null; if (tp) { const from = e + tp[0].length; let to = arg(s, from + 6)[1]; to = arg(s, arg(s, to)[1])[1]; tc = takeChange(s.slice(from, to))[1]; e = to; }
         const id = lb[0] ?? newId('sec'); for (const l of lb) labels.set(l, id);
-        out.push(N.heading.create({ level, id, style: star ? 'star' : appendix && level === 1 ? 'appendix' : 'num' }, inl(g))); i = textStart = e; continue;
+        out.push(N.heading.create({ level, id, style: star ? 'star' : appendix && level === 1 ? 'appendix' : 'num', tc }, inl(g))); i = textStart = e; continue;
       }
       if (name === 'appendices' || name === 'appendix' || name === 'appendixes') { flush(i); appendix = true; i = textStart = i + all.length; continue; }
       if (name === 'bibliography') { flush(i); wantBib = true; i = textStart = arg(s, i + all.length)[1]; continue; }
@@ -283,7 +322,14 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
         node = equationNode(b, base === 'displaymath' ? '[' : env, labels);
       } else if (base === 'subequations') node = blocks(inner);
       else if (base === 'figure') node = figureNode(opt(inner, 0)[0] !== null ? inner.slice(opt(inner, 0)[1]) : inner, env.endsWith('*'), labels, asset);
-      else if (base === 'table') node = tableNode(inner, env.endsWith('*'), labels);
+      else if (base === 'table') {
+        node = tableNode(inner, env.endsWith('*'), labels); const last = out.at(-1);
+        // Our own page-long pieces of one table.
+        if (node && /\\tablecont\b/.test(inner) && last?.type.name === 'table_block') { const head = Number(/\\tablelook\{\w*\}\{(\d+)\}/.exec(inner)?.[1] ?? 0); const rows: PMNode[] = []; last.child(1).forEach((x) => rows.push(x)); (node as PMNode).child(1).forEach((x, _o, k) => { if (k >= head) rows.push(x); }); out[out.length - 1] = last.copy(Fragment.from([last.child(0), last.child(1).copy(Fragment.fromArray(rows))])); node = []; }
+      } else if (base === 'parfmt') {
+        const [f, e] = arg(inner, 0); const at: Record<string, unknown> = {}; for (const kv of f.split(',')) { const [k, v] = kv.split('='); if (k === 'align') at.align = v; else if (k === 'line') at.line = v; else if (k === 'lead') at.line = `${v}pt`; else if (k !== 'auto') at[k] = Number(v); }
+        node = blocks(inner.slice(e), inList).map((x) => (x.type.name === 'paragraph' ? N.paragraph.create({ ...x.attrs, ...at }, x.content) : x));
+      }
       else if (base === 'itemize' || base === 'enumerate' || base === 'IEEEitemize' || base === 'IEEEenumerate') {
         const items = splitItems(opt(inner, 0)[0] !== null ? inner.slice(opt(inner, 0)[1]) : inner).map((t) => {
           let kids = blocks(t, true).filter((k) => ['paragraph', 'equation', 'bullet_list', 'ordered_list'].includes(k.type.name));
@@ -292,15 +338,15 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
         node = items.length ? N[/itemize/.test(base) ? 'bullet_list' : 'ordered_list'].create(null, items) : [];
       } else if (base === 'thebibliography') {
         const b = inner.slice(arg(inner, 0)[1]); node = [];
-        for (const part of b.split(/\\bibitem\b/).slice(1)) { const [, e0] = opt(part, 0); const [key, e] = arg(part, e0); bibitems.push(N.bibitem.create({ id: key.trim() }, inl(part.slice(e).replace(/\\(BIBentry\w+|newblock|hskip[^\\]*|providecommand[^\n]*)/g, '')))); }
+        for (const part of b.split(/\\bibitem\b/).slice(1)) { const [, e0] = opt(part, 0); const [key, e] = arg(part, e0); bibitems.push(N.bibitem.create({ id: safeKey(key) }, inl(part.slice(e).replace(/\\(BIBentry\w+|newblock|hskip[^\\]*|providecommand[^\n]*)/g, '')))); }
       } else if (base === 'IEEEbiography' || base === 'IEEEbiographynophoto') {
         const [o, e0] = opt(inner, 0); const [nm, e] = arg(inner, e0); const ph = /\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/.exec(o ?? '')?.[1];
         bios.push(N.biography.create({ photo: ph ? asset(ph) : '' }, [N.bio_name.create(null, inl(nm)), N.bio_text.create(null, inl(inner.slice(e)))])); node = [];
       } else if (/^(center|flushleft|flushright|IEEEproof|proof|spacing|small|quote|quotation)$/.test(base) && !/proof/i.test(base)) node = blocks(inner);
       if (node === null) node = N.raw_block.create({ latex: s.slice(i, next) });
-      out.push(...(Array.isArray(node) ? node : [node])); i = textStart = next;
+      out.push(...(Array.isArray(node) ? node : [node])); i = textStart = next; settle();
     }
-    flush(s.length);
+    flush(s.length); settle();
     return out;
   }
   let content = blocks(body);
@@ -316,7 +362,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   };
   const head = front.map(remap), main = content.map(remap);
   if (wantBib && !bibitems.length && opts.bib) bibitems.push(...opts.bib([...new Set(cited)]));
-  const attrs = { ...(journal || mb ? { journal } : {}), ...(mb ? { issue } : {}), running, preamble };
+  const l = slim(setup); const attrs = { ...(Object.keys(l).length ? { layout: l } : {}), ...(journal || mb ? { journal } : {}), ...(mb ? { issue } : {}), running, preamble };
   return N.doc.create(attrs, [...head, ...main, N.bibliography.create(null, bibitems), ...bios.map(remap)]);
 }
 function matchEnd(s: string, i: number, env: string): number {
@@ -324,12 +370,20 @@ function matchEnd(s: string, i: number, env: string): number {
   while (i < s.length) { const e = s.indexOf(c, i), b = s.indexOf(o, i); if (e < 0) return -1; if (b >= 0 && b < e) { d++; i = b + o.length; } else { if (!--d) return e; i = e + c.length; } }
   return -1;
 }
+/** Drops empty groups our export adds to protect a leading bracket. */
 function splitItems(s: string): string[] {
   const out: string[] = []; let d = 0, start = -1; const re = /\\(begin|end|item)\b(\s*\[[^\]]*\])?/g; let m: RegExpExecArray | null;
   while ((m = re.exec(s))) { if (m[1] === 'begin') d++; else if (m[1] === 'end') d--; else if (!d) { if (start >= 0) out.push(s.slice(start, m.index)); start = re.lastIndex; } }
   if (start >= 0) out.push(s.slice(start)); return out;
 }
-const HAVE = new Set(['fontenc', 'inputenc', 'amsmath', 'amssymb', 'amsfonts', 'bm', 'cite', 'graphicx', 'xcolor', 'color', 'booktabs', 'multirow', 'array', 'subfig', 'textcomp', 'url', 'hyperref', 'subfigure', 'subcaption', 'caption', 'epsfig', 'epstopdf', 'times', 'mathptmx', 'balance']);
+/** Page setup from our own comment, or guessed from the class of someone else's paper. */
+function readSetup(pre: string): Partial<Layout> {
+  const own = /^% paper-editor: (\{.*\})$/m.exec(pre)?.[1]; const cls = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/.exec(stripComments(pre)); const out: Partial<Layout> = {};
+  if (/a4paper/.test(cls?.[1] ?? '')) out.paper = 'a4'; if (/TIE$/.test(cls?.[2] ?? '')) { out.look = 'tie'; out.pageNum = 'none'; out.journal = 'tie'; } else if (cls?.[2] === 'ieeecolor') { out.look = 'tii'; out.journal = 'tii'; }
+  if (own) try { const j = JSON.parse(own) as Record<string, unknown>; for (const [k, v] of Object.entries(DEFAULT_LAYOUT)) if (typeof j[k] === typeof v) (out as Record<string, unknown>)[k] = j[k]; } catch { /* a damaged line only loses page setup */ }
+  return out;
+}
+const HAVE = new Set(['ulem', 'cancel', 'colortbl', 'generic', 'lipsum', 'flushend', 'fontenc', 'inputenc', 'amsmath', 'amssymb', 'amsfonts', 'bm', 'cite', 'graphicx', 'xcolor', 'color', 'booktabs', 'multirow', 'array', 'subfig', 'textcomp', 'url', 'hyperref', 'subfigure', 'subcaption', 'caption', 'epsfig', 'epstopdf', 'times', 'mathptmx', 'balance']);
 function foreignPreamble(pre: string): string {
   const out: string[] = []; let i = 0;
   while ((i = pre.indexOf('\\', i)) >= 0) {

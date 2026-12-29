@@ -1,85 +1,93 @@
 import type { Node as PMNode, Mark } from 'prosemirror-model';
-import { computeNumbering, isContinuation, type Numbering } from '../numbering';
-import { escapeText } from './chars';
-import { layoutTable } from './tableLayout';
-import type { FigImage } from '../schema';
+import { computeNumbering, dropCapOf, dropCapPos, isContinuation, type Numbering } from '../numbering';
+import { escapeText, mathToTex } from './chars';
+import { cleanMath, wrapAlign } from './mathsrc';
+import { layoutTable, type Grid } from './tableLayout';
+import { prelude, documentClass } from './prelude';
+import { layoutOf } from '../layout';
+import type { Change, FigImage } from '../schema';
 
-export const PREAMBLE = String.raw`\documentclass[journal]{IEEEtran}
-\usepackage[T1]{fontenc}
-\usepackage[utf8]{inputenc}
-\usepackage{amsmath,amssymb,amsfonts,bm}
-\usepackage{cite}
-\usepackage{graphicx}
-\usepackage{xcolor}
-\usepackage{booktabs,multirow,array}
-\usepackage[caption=false,font=footnotesize]{subfig}
-\usepackage{textcomp}
-\usepackage{url}
-`;
 const COLUMN = 252, PAGE = 516;
+/** Outermost first. Marks that must break across lines come last. */
+const ORDER = ['strong', 'em', 'sup', 'sub', 'code', 'revised', 'size', 'ins', 'del', 'underline'];
+const LEAF = new Set(['ins', 'del', 'underline']);
 
 export interface LatexResult { tex: string; unsupported: string[]; /** Top-level node positions by output line. */ lines: [number, number][] }
+export interface LatexOptions { numbering?: Numbering; /** Blocks replaced by a marked box, because LaTeX rejected them. */ skip?: Set<number>; /** Show the paper with all tracked changes accepted. */ final?: boolean }
 
-export function toLatex(doc: PMNode, numbering: Numbering = computeNumbering(doc)): LatexResult {
-  const bad = new Set<string>(); const { targets } = numbering;
+export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
+  const bad = new Set<string>(); const { targets } = opts.numbering ?? computeNumbering(doc); const setup = layoutOf(doc);
   const esc = (s: string) => escapeText(s, bad);
   const label = (id: string) => (id ? `\\label{${id}}` : '');
+  const who = (c: { author: string; date: string }) => `{${esc(c.author)}}{${c.date.replace(/[^\w:.+-]/g, '')}}`;
+  /** Footnotes inside floats and headings are typeset after them, where LaTeX can place them. */
+  let fn = 0, late: [number, string][] | null = null, front = false;
 
-  function wrap(s: string, marks: readonly Mark[], authors: boolean): string {
-    for (const m of [...marks].reverse()) {
-      const t = m.type.name;
-      if (t === 'strong') s = `\\textbf{${s}}`;
-      else if (t === 'em') s = authors ? `\\IEEEmembership{${s}}` : `\\textit{${s}}`;
-      else if (t === 'underline') s = `\\underline{${s}}`;
-      else if (t === 'sup') s = `\\textsuperscript{${s}}`;
-      else if (t === 'sub') s = `\\textsubscript{${s}}`;
-      else if (t === 'code') s = `\\texttt{${s}}`;
-      else if (t === 'revised') s = `\\textcolor{blue}{${s}}`;
+  function wrap(s: string, m: Mark, authors: boolean): string {
+    switch (m.type.name) {
+      case 'strong': return `\\textbf{${s}}`;
+      case 'em': return authors ? `\\IEEEmembership{${s}}` : `\\textit{${s}}`;
+      case 'sup': return `\\textsuperscript{${s}}`;
+      case 'sub': return `\\textsubscript{${s}}`;
+      case 'code': return `\\texttt{${s}}`;
+      case 'revised': return `\\textcolor{blue}{${s}}`;
+      case 'size': return `\\fsize{${m.attrs.pt}}{${s}}`;
     }
     return s;
   }
-  function atom(n: PMNode): string {
+  const math = (src: string) => mathToTex(cleanMath(src), bad);
+  function atom(n: PMNode, first: boolean): string {
     switch (n.type.name) {
       case 'text': return esc(n.text!);
-      case 'hard_break': return '\\\\ ';
-      case 'inline_math': return n.attrs.latex.trim() ? `$${n.attrs.latex.trim()}$` : '';
-      case 'citation': { const ids = n.attrs.ids.filter((i: string) => targets.has(i)); return ids.length ? `\\cite{${ids.join(',')}}` : '[?]'; }
+      case 'hard_break': return `${first ? '\\leavevmode' : ''}${late ? '\\protect' : ''}\\\\{}`;
+      case 'inline_math': { const l = math(n.attrs.latex); return l ? `$${wrapAlign(l)}$` : ''; }
+      case 'citation': { const ids = n.attrs.ids.filter((i: string) => targets.has(i)); return ids.length ? `\\cite{${ids.join(',')}}` : `\\lostcite{${n.attrs.ids.join(',')}}`; }
       case 'crossref': {
-        const t = targets.get(n.attrs.target); if (!t) return '??';
+        const t = targets.get(n.attrs.target); if (!t) return `\\lostref{${n.attrs.target}}`;
         if (t.kind === 'eq') return n.attrs.bare ? `\\ref{${n.attrs.target}}` : `\\eqref{${n.attrs.target}}`;
-        const pre = n.attrs.bare ? '' : { fig: 'Fig.~', tab: 'Table~', sec: 'Section~', cite: '' }[t.kind];
-        return `${pre}\\ref{${n.attrs.target}}`;
+        const pre = n.attrs.bare ? '' : { fig: 'Fig.~', tab: 'Table~', sec: t.app ? 'Appendix~' : 'Section~', cite: '' }[t.kind];
+        return `${pre}\\ref{${n.attrs.target}}${n.attrs.sub ? `(${n.attrs.sub})` : ''}`;
       }
-      case 'footnote': return `\\footnote{${esc(n.attrs.text)}}`;
+      case 'footnote': {
+        if (front) return `\\thanks{${esc(n.attrs.text)}}`; fn++;
+        if (!late) return `\\footnote{${esc(n.attrs.text)}}`; late.push([fn, esc(n.attrs.text)]); return `\\protect\\footnotemark[${fn}]`;
+      }
       case 'raw_inline': return n.attrs.latex;
     }
     return '';
   }
+  function leaf(n: PMNode, first: boolean): string {
+    let s = atom(n, first); if (!s || n.type.name === 'hard_break') return s;
+    const own = n.marks.filter((m) => LEAF.has(m.type.name)).sort((a, b) => ORDER.indexOf(b.type.name) - ORDER.indexOf(a.type.name)); const x = n.isText ? '' : 'x';
+    for (const m of own) {
+      if (m.type.name === 'underline') { if (n.type.name !== 'footnote') s = `\\ul${x}{${s}}`; }
+      else s = `\\tc${m.type.name}${x}${who(m.attrs as Change)}{${s}}`;
+    }
+    return s;
+  }
   // Nested marks are opened once per run, so "**a *b* c**" stays one \textbf.
   function inline(n: PMNode, authors = false): string {
-    const kids: PMNode[] = []; n.forEach((c) => kids.push(c));
-    const go = (list: PMNode[], depth: number): string => {
+    const kids: { n: PMNode; m: Mark[] }[] = [];
+    n.forEach((c) => { if (!(opts.final && c.marks.some((m) => m.type.name === 'del'))) kids.push({ n: c, m: c.marks.filter((m) => !LEAF.has(m.type.name)).sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name)) }); });
+    let started = false;
+    const go = (list: typeof kids, depth: number): string => {
       let out = '';
       for (let i = 0; i < list.length;) {
-        const m = list[i].marks[depth];
-        if (!m) { out += atom(list[i++]); continue; }
-        let j = i; while (j < list.length && list[j].marks[depth]?.eq(m)) j++;
-        out += wrap(go(list.slice(i, j), depth + 1), [m], authors); i = j;
+        const m = list[i].m[depth];
+        if (!m) { const s = leaf(list[i++].n, !started); if (s.trim()) started = true; out += s; continue; }
+        let j = i; while (j < list.length && list[j].m[depth]?.eq(m)) j++;
+        out += wrap(go(list.slice(i, j), depth + 1), m, authors); i = j;
       }
       return out;
     };
     return go(kids, 0).trim();
   }
+  const change = (n: PMNode) => { const c = n.attrs.tc as Change | null; return c ? `{${c.kind}}${who(c)}` : ''; };
 
-  function eqBody(latex: string): string {
-    const s = latex.trim();
-    return /\\\\|(^|[^\\])&/.test(s.replace(/\\begin\{(\w+\*?)\}[\s\S]*?\\end\{\1\}/g, '')) ? `\\begin{aligned}\n${s}\n\\end{aligned}` : s;
-  }
   function equation(n: PMNode): string {
-    if (!n.attrs.latex.trim()) return n.attrs.numbered ? `\\begin{equation}\n\\,${label(n.attrs.id)}\n\\end{equation}` : '';
-    return n.attrs.numbered
-      ? `\\begin{equation}\n${eqBody(n.attrs.latex)}\n${label(n.attrs.id)}\n\\end{equation}`
-      : `\\begin{equation*}\n${eqBody(n.attrs.latex)}\n\\end{equation*}`;
+    const body = math(n.attrs.latex);
+    if (!body) return n.attrs.numbered ? `\\begin{equation}\n\\,${label(n.attrs.id)}\n\\end{equation}` : '';
+    return n.attrs.numbered ? `\\begin{equation}\n${wrapAlign(body)}\n${label(n.attrs.id)}\n\\end{equation}` : `\\begin{equation*}\n${wrapAlign(body)}\n\\end{equation*}`;
   }
   function figure(n: PMNode): string {
     const env = n.attrs.wide ? 'figure*' : 'figure'; const imgs = n.attrs.images as FigImage[];
@@ -88,98 +96,140 @@ export function toLatex(doc: PMNode, numbering: Numbering = computeNumbering(doc
       const g = `\\includegraphics[width=${im.width.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}\\linewidth]{figures/${im.asset}}`;
       if (!many) return g;
       used += im.width; const brk = used > 1.001 && i > 0; if (brk) used = im.width;
-      return `${brk ? '\\\\\n' : i ? '\\hfil\n' : ''}\\subfloat[${esc(im.sub)}]{${g}}`;
+      return `${brk ? '\\\\\n' : i ? '\\hfil\n' : ''}\\subfloat[{${mixed(im.sub)}}]{${g}}`;
     }).join('');
     return `\\begin{${env}}[t]\n\\centering\n${body || '\\fbox{\\rule{0pt}{1in}\\hspace{2in}}'}\n\\caption{${inline(n.firstChild!)}}\n${label(n.attrs.id)}\n\\end{${env}}`;
   }
+  /** Plain text that may hold $math$, as in subfigure captions. */
+  const mixed = (s: string) => s.split(/(\$[^$]+\$)/).map((p) => (/^\$.+\$$/.test(p) ? `$${math(p)}$` : esc(p))).join('');
   const colAlign = (a: string) => ({ left: 'l', right: 'r' } as Record<string, string>)[a] ?? 'c';
+  /** One entry per line of a cell: paragraphs and line breaks count alike. */
+  function lines(cell: PMNode): string[] {
+    const out: string[] = [];
+    cell.forEach((p) => { let from = 0; const cut = (to: number) => out.push(inline(p.cut(from, to))); p.forEach((c, o) => { if (c.type.name === 'hard_break') { cut(o); from = o + 1; } }); cut(p.content.size); });
+    while (out.length > 1 && !out.at(-1)) out.pop(); while (out.length > 1 && !out[0]) out.shift();
+    return out;
+  }
+  const guard = (s: string) => (/^[[*]/.test(s) ? `{}${s}` : s);
   function table(n: PMNode): string {
-    const env = n.attrs.wide ? 'table*' : 'table', grid = n.attrs.grid as boolean;
-    const g = layoutTable(n.child(1), n.attrs.wide ? PAGE : COLUMN); const bar = grid ? '|' : '';
+    const env = n.attrs.wide ? 'table*' : 'table', look = n.attrs.look as string, grid = look === 'grid', size = n.attrs.size as number;
+    const g = layoutTable(n.child(1), n.attrs.wide ? PAGE : COLUMN, size, n.attrs.fit); const bar = grid ? '|' : '';
     const ragged: Record<string, string> = { left: '\\raggedright', right: '\\raggedleft' };
     const colSpec = (c: number, span: number, align: string) => {
       if (!g.widths) return colAlign(align);
-      const w = g.widths.slice(c, c + span).reduce((a, b) => a + b, 0) + 12 * (span - 1);
-      return `>{${ragged[align] ?? '\\centering'}\\arraybackslash}m{${w.toFixed(1)}pt}`;
+      const w = g.widths.slice(c, c + span).reduce((a, b) => a + b, 0) + 2 * g.sep * (span - 1);
+      return `>{${ragged[align] ?? '\\centering'}\\arraybackslash\\hspace{0pt}}m{${w.toFixed(1)}pt}`;
     };
     // The most common body alignment becomes the column's; exceptions use \multicolumn.
+    const same = (a: string) => (a === 'decimal' ? 'center' : a);
     const aligns = Array.from({ length: g.cols }, (_, c) => {
-      const a = g.cells.filter((x) => x.col === c && x.cs === 1 && x.row >= g.headerRows).map((x) => x.align);
+      const a = g.cells.filter((x) => x.col === c && x.cs === 1 && x.row >= g.headerRows).map((x) => same(x.align));
       return a.sort((x, y) => a.filter((v) => v === y).length - a.filter((v) => v === x).length)[0] ?? 'center';
     });
-    const rowsOut: string[] = [];
-    const rule = (r: number) => {
-      if (!grid) return r === 0 ? '\\toprule' : r === g.rows ? '\\bottomrule' : r === g.headerRows ? '\\midrule' : '';
-      if (r === 0 || r === g.rows) return '\\hline';
+    const rule = (r: number, last: number) => {
+      const head = r > 0 && r === g.headerRows;
+      if (look === 'plain') return ''; if (look === 'double') return r === 0 || r === last ? '\\hline\\hline' : head ? '\\hline' : '';
+      if (look === 'three' || look === 'shaded') return r === 0 ? '\\toprule' : r === last ? '\\bottomrule' : head ? '\\midrule' : '';
+      if (r === 0 || r === last) return '\\hline';
       const free = Array.from({ length: g.cols }, (_, c) => !g.cells.some((x) => x.row < r && x.row + x.rs > r && c >= x.col && c < x.col + x.cs));
       if (free.every(Boolean)) return '\\hline';
       let s = ''; for (let c = 0; c < g.cols; c++) if (free[c]) { let e = c; while (free[e + 1]) e++; s += `\\cline{${c + 1}-${e + 1}}`; c = e; }
       return s;
     };
-    for (let r = 0; r < g.rows; r++) {
-      const parts: string[] = [];
+    const height: number[] = []; const dec: number[] = [];
+    const row = (r: number): string => {
+      const parts: string[] = []; let tall = 1;
       for (let c = 0; c < g.cols; c++) {
         const x = g.cells.find((y) => r >= y.row && r < y.row + y.rs && c >= y.col && c < y.col + y.cs);
         if (!x || x.row !== r) {
           if (x && x.cs > 1) { parts.push(`\\multicolumn{${x.cs}}{${c === 0 ? bar : ''}c${bar}}{}`); c += x.cs - 1; } else parts.push('');
           continue;
         }
-        const ps: string[] = []; x.node.forEach((p) => ps.push(inline(p)));
-        let s = ps.length > 1 ? (g.widths ? ps.join(' \\newline ') : `\\shortstack{${ps.join('\\\\')}}`) : ps[0];
+        const ps = lines(x.node); const w = g.widths?.slice(c, c + x.cs).reduce((a, b) => a + b, 0);
+        tall = Math.max(tall, ps.length, w ? Math.ceil((x.node.textContent.length * 4.2 * size) / 8 / w) : 1);
+        let s = ps.length > 1 ? (g.widths ? ps.map((p) => p || '~').join(' \\newline ') : `\\shortstack{${ps.map((p) => guard(p) || '~').join('\\\\')}}`) : ps[0] ?? '';
+        if (x.align === 'decimal') { if (!dec.includes(c + 1)) dec.push(c + 1); const p = g.pads.get(x.node); if (p && s) s = `${p[0] ? `\\phantom{${esc(p[0])}}` : ''}${s}${p[1] ? `\\phantom{${esc(p[1])}}` : ''}`; }
         if (x.header && s) s = `\\textbf{${s}}`;
         if (x.rs > 1) s = `\\multirow{${x.rs}}{${g.widths && x.cs === 1 ? '=' : '*'}}{${g.widths && x.cs === 1 ? (ragged[x.align] ?? '\\centering') + ' ' : ''}${s}}`;
-        if (x.cs > 1 || x.align !== aligns[c]) s = `\\multicolumn{${x.cs}}{${c === 0 ? bar : ''}${colSpec(c, x.cs, x.align)}${bar}}{${s}}`;
+        if (x.cs > 1 || same(x.align) !== aligns[c]) s = `\\multicolumn{${x.cs}}{${c === 0 ? bar : ''}${colSpec(c, x.cs, x.align)}${bar}}{${s}}`;
         parts.push(s); c += x.cs - 1;
       }
-      rowsOut.push([rule(r), parts.join(' & ') + ' \\\\'].filter(Boolean).join('\n'));
-    }
+      height[r] = tall * size * 1.2 + (grid ? 2.5 : 1); return `${look === 'shaded' && r < g.headerRows ? '\\rowcolor[gray]{0.88}' : ''}${guard(parts.join(' & '))} \\\\`;
+    };
+    const rows = Array.from({ length: g.rows }, (_, r) => row(r));
     const spec = bar + aligns.map((a, c) => colSpec(c, 1, a)).join(bar) + bar;
-    return `\\begin{${env}}[t]\n\\caption{${inline(n.firstChild!)}}\n${label(n.attrs.id)}\n\\centering\n\\footnotesize\n${grid ? '\\renewcommand{\\arraystretch}{1.25}\n' : ''}\\begin{tabular}{${spec}}\n${rowsOut.join('\n')}\n${rule(g.rows)}\n\\end{tabular}\n\\end{${env}}`;
+    const cols = [...Array(g.cols).keys()].filter((c) => c >= 0 && g.rows > g.headerRows && g.cells.filter((x) => x.col === c && x.row >= g.headerRows).every((x) => x.header)); let hc = 0; while (cols.includes(hc)) hc++;
+    const extra = [n.attrs.fit === 'column' && 'fit', dec.length && `dec=${dec.sort((a, b) => a - b).join('.')}`, size !== 8 && `size=${size}`].filter(Boolean).join(';');
+    const piece = (from: number, to: number, cont: boolean) => {
+      const head = cont ? Array.from({ length: g.headerRows }, (_, r) => r) : []; const list = [...head, ...Array.from({ length: to - from }, (_, i) => from + i)];
+      const body = list.map((r, i) => { const at = i === 0 ? 0 : cont && i === g.headerRows ? g.headerRows : r; return [rule(at, g.rows), rows[r]].filter(Boolean).join('\n'); }).join('\n');
+      return `\\begin{${env}}[t]\n${cont ? '\\tablecont\n\\caption{(Continued)}' : `\\caption{${caption}}\n${label(n.attrs.id)}`}\n\\tablelook{${look}}{${g.headerRows}}{${hc}}{${extra}}\n\\centering\n${size === 8 ? '\\footnotesize' : `\\fontsize{${size}}{${+(size * 1.2).toFixed(1)}}\\selectfont`}\n${g.sep === 6 ? '' : `\\setlength{\\tabcolsep}{${g.sep}pt}\n`}${['grid', 'rows', 'double'].includes(look) ? '\\renewcommand{\\arraystretch}{1.25}\n' : ''}\\begin{tabular}{${spec}}\n${body}\n${rule(g.rows, g.rows)}\n\\end{tabular}\n\\end{${env}}`;
+    };
+    const caption = inline(n.firstChild!); const breaks = split(g, height); const out: string[] = [];
+    for (let i = 0; i < breaks.length - 1; i++) out.push(piece(breaks[i], breaks[i + 1], i > 0));
+    return out.join('\n\n');
   }
-  function list(n: PMNode): string {
-    const env = n.type.name === 'bullet_list' ? 'itemize' : 'enumerate'; const items: string[] = [];
-    n.forEach((li) => { const parts: string[] = []; li.forEach((c) => parts.push(block(c))); items.push('\\item ' + parts.join('\n\n')); });
-    return `\\begin{${env}}\n${items.join('\n')}\n\\end{${env}}`;
+  /** Row numbers where a table taller than a page continues on the next one. */
+  function split(g: Grid, height: number[]): number[] {
+    const max = 610, out = [0]; let used = 0; const head = height.slice(0, g.headerRows).reduce((a, b) => a + b, 0);
+    for (let r = 0; r < g.rows; r++) {
+      if (used + height[r] > max && r > g.headerRows) { let b = r; while (b > out.at(-1)! + 1 && g.cells.some((x) => x.row < b && x.row + x.rs > b)) b--; out.push(b); used = head + height.slice(b, r).reduce((a, x) => a + x, 0); }
+      used += height[r];
+    }
+    return [...out, g.rows];
   }
-  let appendix = false, dropCap = false, sawHeading = false;
+  function list(n: PMNode, depth = 1): string {
+    const env = n.type.name === 'bullet_list' ? 'itemize' : 'enumerate';
+    // LaTeX stops at four levels; anything deeper joins the fourth.
+    const items = (l: PMNode): string[] => { const out: string[] = []; l.forEach((li) => { const parts: string[] = [], more: string[] = []; li.forEach((c) => { if (/_list$/.test(c.type.name)) { if (depth >= 4) more.push(...items(c)); else parts.push(list(c, depth + 1)); } else parts.push(block(c)); }); const s = parts.join('\n\n'); out.push('\\item ' + (s.startsWith('[') ? '{}' : '') + s, ...more); }); return out; };
+    return `\\begin{${env}}\n${items(n).join('\n')}\n\\end{${env}}`;
+  }
+  let appendix = false;
   function heading(n: PMNode): string {
     const cmd = ['section', 'subsection', 'subsubsection', 'paragraph'][n.attrs.level - 1]; let pre = '';
     if (n.attrs.style === 'appendix' && !appendix) { appendix = true; pre = '\\appendices\n'; }
-    return `${pre}\\${cmd}${n.attrs.style === 'star' ? '*' : ''}{${inline(n)}}${n.attrs.style === 'star' ? '' : '\n' + label(n.attrs.id)}`;
+    const star = n.attrs.style === 'star'; return `${pre}\\${cmd}${star ? '*' : ''}{${inline(n)}}${star ? '' : '\n' + label(n.attrs.id)}`;
   }
-  function paragraph(n: PMNode): string {
-    let s = inline(n);
-    if (dropCap && s) {
-      dropCap = false; const first = n.firstChild!;
-      const m = first.isText && !first.marks.length && /^([A-Za-z])([A-Za-z]*)(?=[\s,.]|$)/.exec(s);
-      if (m) s = `\\IEEEPARstart{${m[1]}}{${m[2]}}${s.slice(m[0].length)}`;
+  const capAt = dropCapPos(doc);
+  function paragraph(n: PMNode, pos = -1): string {
+    let s = inline(n); const a = n.attrs; const cap = pos >= 0 && pos === capAt ? dropCapOf(n) : null;
+    if (cap && !n.firstChild!.marks.length) {
+      const word = esc(n.firstChild!.text!.slice(0, 1 + cap.rest.length));
+      if (s.startsWith(word)) s = cap.upper && cap.rest ? `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${esc(cap.rest)}}${s.slice(word.length)}` : `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{}${s.slice(esc(n.firstChild!.text![0]).length)}`;
     }
-    return s;
+    if (a.tc && s) s += `\\tcpar${change(n)}`;
+    // A paragraph set wholly in one size gets matching line spacing.
+    const sizes = new Set<number>(); n.forEach((c) => sizes.add(c.marks.find((m) => m.type.name === 'size')?.attrs.pt ?? 10)); const pt = sizes.size === 1 ? [...sizes][0] : 10;
+    const f = [a.align && `align=${a.align}`, a.line ? (/pt$/.test(a.line) ? `lead=${parseFloat(a.line)}` : `line=${a.line}`) : pt !== 10 && s && `auto=${+(pt * 1.2).toFixed(1)}`, a.before != null && `before=${a.before}`, a.after != null && `after=${a.after}`, a.indent != null && `indent=${a.indent}`].filter(Boolean).join(',');
+    return f && s ? `\\begin{parfmt}{${f}}\n${s}\n\\end{parfmt}` : s;
   }
-  function block(n: PMNode): string {
+  function block(n: PMNode, pos = -1): string {
+    if (pos >= 0 && opts.skip?.has(pos)) return `\\begin{center}\\fbox{\\footnotesize LaTeX could not set this ${({ equation: 'equation', figure: 'figure', table_block: 'table' } as Record<string, string>)[n.type.name] ?? 'paragraph'}.}\\end{center}`;
+    const c = n.attrs.tc as Change | null, whole = !!c && !['paragraph', 'heading'].includes(n.type.name); if (whole && opts.final && c.kind === 'del') return '';
+    late = ['heading', 'figure', 'table_block'].includes(n.type.name) ? [] : null; let s = '';
     switch (n.type.name) {
-      case 'heading': { const s = heading(n); if (!sawHeading) { sawHeading = true; dropCap = true; } return s; }
-      case 'paragraph': return paragraph(n);
-      case 'equation': return equation(n);
-      case 'figure': return figure(n);
-      case 'table_block': return table(n);
-      case 'bullet_list': case 'ordered_list': return list(n);
-      case 'raw_block': return n.attrs.latex;
+      case 'heading': s = heading(n); if (c) s += `\n\\tcpar${change(n)}`; break;
+      case 'paragraph': s = paragraph(n, pos); break;
+      case 'equation': s = equation(n); break;
+      case 'figure': s = figure(n); break;
+      case 'table_block': s = table(n); break;
+      case 'bullet_list': case 'ordered_list': s = list(n); break;
+      case 'raw_block': s = n.attrs.latex; break;
     }
-    return '';
+    if (late?.length) s += late.map(([k, t]) => `\n\\setcounter{footnote}{${k}}\\footnotetext[${k}]{${t}}`).join('');
+    late = null; return whole && s ? `\\tcblock${change(n)}\n${s}` : s;
   }
 
-  const a = doc.attrs; const out: string[] = []; const lines: [number, number][] = []; let line = 1;
-  const push = (s: string, pos = -1) => { if (pos >= 0) lines.push([line, pos]); out.push(s); line += s.split('\n').length; };
+  const out: string[] = []; const map: [number, number][] = []; let line = 1;
+  const push = (s: string, pos = -1) => { if (pos >= 0) map.push([line, pos]); out.push(s); line += s.split('\n').length; };
   const pos: number[] = []; doc.forEach((_n, o) => pos.push(o));
   const [title, authors, thanks, abstract, keywords] = [0, 1, 2, 3, 4].map((i) => doc.child(i));
-  const thanksOut: string[] = []; thanks.forEach((p) => { const s = inline(p); if (s) thanksOut.push(`\\thanks{${s}}`); });
-
-  push(PREAMBLE + (a.preamble.trim() ? `% --- custom preamble ---\n${a.preamble.trim()}\n% --- end custom preamble ---\n` : '')
-    + '% Fixed metadata, so equal sources give byte-identical PDFs.\n\\pdfinfoomitdate=1\n\\pdfsuppressptexinfo=-1\n\\pdftrailerid{}\n\\setcounter{topnumber}{4}\n\\setcounter{totalnumber}{6}\n\\setcounter{dbltopnumber}{3}\n\n\\begin{document}\n');
-  push(`\\title{${inline(title) || '~'}}\n`, pos[0]);
-  push(`\\author{${[inline(authors, true), ...thanksOut].join('%\n')}}\n`, pos[1]);
-  push(`\\markboth{${esc([a.journal, a.issue].filter(Boolean).join(', '))}}{${esc(a.running)}}\n\\maketitle\n% Keep figures from landing above the abstract.\n\\suppressfloats[t]\n`);
+  front = true; const thanksOut: string[] = []; thanks.forEach((p) => { const s = inline(p); if (s) thanksOut.push(`\\thanks{${s}}`); });
+  const titleTex = inline(title), authorTex = inline(authors, true); front = false; const sans = setup.look === 'ieee' ? '' : '\\papertitle ';
+  push(`\\title{${sans}${titleTex || '~'}}\n`, pos[0]);
+  push(`\\author{${sans && '\\paperauthor '}${[authorTex, ...thanksOut].join('%\n')}}\n`, pos[1]);
+  const even = [doc.attrs.journal, doc.attrs.issue].filter(Boolean).join(', ');
+  push(`\\markboth{${esc(even)}}{${esc(doc.attrs.running)}}\n\\maketitle\n% Keep figures from landing above the abstract.\n\\suppressfloats[t]\n`);
   if (abstract.content.size) push(`\\begin{abstract}\n${inline(abstract)}\n\\end{abstract}\n`, pos[3]);
   if (keywords.content.size) push(`\\begin{IEEEkeywords}\n${inline(keywords)}\n\\end{IEEEkeywords}\n`, pos[4]);
   doc.forEach((n, o, i) => {
@@ -193,12 +243,13 @@ export function toLatex(doc: PMNode, numbering: Numbering = computeNumbering(doc
       const opt = n.attrs.photo ? `[{\\includegraphics[width=1in,height=1.25in,clip,keepaspectratio]{figures/${n.attrs.photo}}}]` : '';
       push(`\\begin{${env}}${opt}{${inline(n.child(0))}}\n${inline(n.child(1))}\n\\end{${env}}\n`, o);
     } else {
-      const s = block(n); if (!s) return;
+      const s = block(n, o); if (!s) return;
       // No blank line around a display equation that sits inside a sentence.
-      const next = i + 1 < doc.childCount ? doc.child(i + 1) : null;
-      push(s + (next && (next.type.name === 'equation' && n.type.name === 'paragraph' || isContinuation(n, next)) ? '' : '\n'), o);
+      const next = i + 1 < doc.childCount ? doc.child(i + 1) : null; const plain = !s.startsWith('\\begin{parfmt}');
+      push(s + (next && plain && (next.type.name === 'equation' && !next.attrs.tc && n.type.name === 'paragraph' || isContinuation(n, next)) ? '' : '\n'), o);
     }
   });
   push('\\end{document}\n');
-  return { tex: out.join('\n'), unsupported: [...bad], lines };
+  const body = out.join('\n'); const head = `${documentClass(setup)}${prelude(doc, setup, body, esc)}\n\\begin{document}\n\n`; const shift = head.split('\n').length - 1;
+  return { tex: head + body, unsupported: [...bad], lines: map.map(([l, p]) => [l + shift, p]) };
 }

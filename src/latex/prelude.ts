@@ -1,0 +1,110 @@
+import type { Node as PMNode } from 'prosemirror-model';
+import { pageText, slim, type Layout } from '../layout';
+
+const R = String.raw;
+export const documentClass = (l: Layout) => `\\documentclass[journal${l.paper === 'a4' ? ',a4paper' : ''}]{IEEEtran}\n`;
+
+const BASE = R`\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsfonts,bm}
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs,multirow,array}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{textcomp}
+\usepackage{url}
+`;
+/** Added only when the paper uses them, so plain papers stay plain. Order is fixed. */
+const FEATURES: [RegExp, string][] = [
+  [/\\rowcolor/, R`\usepackage{colortbl}`],
+  [/\\[bx]?cancel(?![a-z])|\\cancelto/, R`\usepackage{cancel}`],
+  [/\\ulx?\{|\\tc(ins|del|par|block)/, R`\usepackage[normalem]{ulem}`],
+  [/\\ulx?\{/, R`\DeclareRobustCommand{\ul}[1]{\uline{#1}}
+\DeclareRobustCommand{\ulx}[1]{\uline{\mbox{#1}}}`],
+  [/\\textgk/, R`% Greek letters in running text, in a Times face.
+\DeclareFontEncoding{LGR}{}{}
+\DeclareFontSubstitution{LGR}{Tempora-TLF}{m}{n}
+\DeclareRobustCommand{\textgk}[1]{{\fontencoding{LGR}\fontfamily{Tempora-TLF}\selectfont #1}}`],
+  [/\\typed[[{]/, R`% \typed[shown]{character}: keeps a character the fonts lack, and prints a stand-in.
+\DeclareRobustCommand{\typed}[2][?]{#1}`],
+  [/\\lost(ref|cite)/, R`\DeclareRobustCommand{\lostref}[1]{\textbf{??}}
+\DeclareRobustCommand{\lostcite}[1]{\textbf{[?]}}`],
+  [/\\fsize\{/, R`\makeatletter
+\DeclareRobustCommand{\fsize}[2]{{\fontsize{#1}{\f@baselineskip}\selectfont #2}}
+\makeatother`],
+  [/\\begin\{parfmt\}/, R`% Paragraph format: align, line (multiple), lead (points), before, after, indent.
+\makeatletter
+\define@key{pf}{align}{\csname pf@#1\endcsname}
+\def\pf@left{\raggedright}\def\pf@center{\centering}\def\pf@right{\raggedleft}\def\pf@justify{}
+\define@key{pf}{line}{\baselineskip=#1\baselineskip}
+\define@key{pf}{lead}{\baselineskip=#1pt\relax}
+\define@key{pf}{auto}{\baselineskip=#1pt\relax}
+\define@key{pf}{before}{\vskip #1pt\relax}
+\define@key{pf}{after}{\def\pf@after{#1}}
+\define@key{pf}{indent}{\parindent=#1pt\relax}
+\newenvironment{parfmt}[1]{\par\def\pf@after{0}\setkeys{pf}{#1}\ignorespaces}{\par\ifdim\pf@after pt=0pt\else\vskip\pf@after pt\fi}
+\makeatother`],
+  [/\\tablelook/, R`% \tablelook{design}{header rows}{header columns}{options}: read back by the editor.
+\providecommand{\tablelook}[4]{}`],
+  [/\\tablecont/, R`\providecommand{\tablecont}{\addtocounter{table}{-1}}`],
+  [/\\tc(ins|del|par|block)/, R`% Tracked changes: {author}{date}{text}.
+\DeclareRobustCommand{\tcins}[3]{{\color{blue}\uline{#3}}}
+\DeclareRobustCommand{\tcinsx}[3]{{\color{blue}#3}}
+\DeclareRobustCommand{\tcdel}[3]{{\color{red}\sout{#3}}}
+\DeclareRobustCommand{\tcdelx}[3]{{\color{red}\sout{\mbox{#3}}}}
+\providecommand{\tcpar}[3]{}
+\providecommand{\tcblock}[3]{}`],
+];
+/** Commands the editor draws but LaTeX does not define. */
+const COMPAT: Record<string, string> = { argmax: R`\operatorname*{arg\,max}`, argmin: R`\operatorname*{arg\,min}`, bold: R`\mathbf`, R: R`\mathbb{R}`, N: R`\mathbb{N}`, Z: R`\mathbb{Z}`, Reals: R`\mathbb{R}`, lt: '<', gt: '>', infin: R`\infty`, plusmn: R`\pm`, sdot: R`\cdot`, ang: R`\angle`, empty: R`\emptyset`, real: R`\Re`, coloneqq: R`\mathrel{:=}`, Alpha: R`\mathrm{A}`, Beta: R`\mathrm{B}`, Epsilon: R`\mathrm{E}`, Mu: R`\mathrm{M}`, Rho: R`\mathrm{P}`, Tau: R`\mathrm{T}`, Eta: R`\mathrm{H}`, omicron: 'o', oiint: R`\oint\!\!\oint`, dotsi: R`\cdots`, tfrac: '' };
+
+const SANS = (color: boolean) => { const blue = color ? R`\color{paperblue}` : ''; return R`\makeatletter
+${color ? R`\definecolor{paperblue}{rgb}{0,0.263,0.576}` : ''}
+\def\papertitle{\sffamily${blue} }
+\def\paperauthor{\sffamily\def\IEEEmembership##1{{\itshape ##1}}}
+\def\@IEEEheaderstyle{\normalfont\sffamily\scriptsize}
+\def\@IEEEfooterstyle{\normalfont\sffamily\scriptsize}
+\long\def\@makefntext#1{\parindent 1em\normalfont\sffamily\footnotesize\indent\hbox{\@makefnmark}#1}
+\def\abstract{\normalfont\sffamily\parindent 1em\relax\@IEEEabskeysecsize\bfseries\indent\textit{\abstractname}---\relax\@IEEEgobbleleadPARNLSP}
+\def\IEEEkeywords{\normalfont\sffamily\parindent 1em\relax\@IEEEabskeysecsize\vspace{1\baselineskip}\bfseries\indent\textit{\IEEEkeywordsname}---\relax\@IEEEgobbleleadPARNLSP}
+\def\section{\@startsection{section}{1}{\z@}{3.0ex plus 1.5ex minus 1.5ex}{0.7ex plus 1ex minus 0ex}{\normalfont\sffamily\normalsize\centering\scshape${blue}}}
+\def\subsection{\@startsection{subsection}{2}{\z@}{3.5ex plus 1.5ex minus 1.5ex}{0.7ex plus .5ex minus 0ex}{\normalfont\sffamily\normalsize\itshape}}
+\long\def\@makecaption#1#2{\ifx\@captype\@IEEEtablestring
+\footnotesize\bgroup\par\centering\@IEEEtabletopskipstrut{\normalfont\sffamily\footnotesize #1}\\{\normalfont\sffamily\footnotesize\scshape #2}\par\addvspace{0.5\baselineskip}\egroup\@IEEEtablecaptionsepspace
+\else\@IEEEfigurecaptionsepspace\setbox\@tempboxa\hbox{\normalfont\sffamily\footnotesize {#1.}\nobreakspace\nobreakspace #2}%
+\ifdim\wd\@tempboxa>\hsize\setbox\@tempboxa\hbox{\normalfont\sffamily\footnotesize {#1.}\nobreakspace\nobreakspace}%
+\parbox[t]{\hsize}{\normalfont\sffamily\footnotesize\noindent\unhbox\@tempboxa#2}%
+\else\hbox to\hsize{\normalfont\sffamily\footnotesize\box\@tempboxa\hfil}\fi\fi}
+\let\paperbio\IEEEbiography\let\paperbionp\IEEEbiographynophoto
+\def\IEEEbiography{\def\familydefault{\sfdefault}\paperbio}\def\IEEEbiographynophoto{\def\familydefault{\sfdefault}\paperbionp}
+\makeatother`.replace(/\n\n/g, '\n'); };
+
+function headers(doc: PMNode, l: Layout, esc: (s: string) => string): string {
+  if (l.pageNum === 'header' && !l.first && !l.footer && !l.firstFooter) return '';
+  const p = pageText(doc), num = l.pageNum === 'header' ? R`\thepage` : ''; const foot = (t: string) => [t && esc(t), l.pageNum === 'footer' && R`\thepage`].filter(Boolean).join(R`\quad `);
+  const f = (t: string) => { const x = foot(t); return x ? R`\@IEEEfooterstyle\hfil ` + x + R`\hfil` : ''; };
+  return R`% Page headers and footers.
+\makeatletter
+\def\ps@headings{\def\@oddhead{\hbox{}\@IEEEheaderstyle\rightmark\hfil ${num}}\def\@evenhead{\@IEEEheaderstyle ${num}\hfil\leftmark\hbox{}}%
+\def\@oddfoot{${f(p.footer)}}\let\@evenfoot\@oddfoot}
+\def\ps@IEEEtitlepagestyle{\def\@oddhead{\hbox{}\@IEEEheaderstyle ${esc(p.first)}\hfil ${num}}\let\@evenhead\@oddhead
+\def\@oddfoot{${f(p.firstFooter)}}\let\@evenfoot\@oddfoot}
+\makeatother
+\pagestyle{headings}
+`;
+}
+
+export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) => string): string {
+  const extra = slim(l), pre = (doc.attrs.preamble as string).trim(); const all = body + pre + headers(doc, l, esc);
+  const compat = Object.entries(COMPAT).filter(([k, v]) => v && new RegExp(`\\\\${k}(?![a-zA-Z])`).test(body)).map(([k, v]) => `\\providecommand{\\${k}}{${v}}\n`).join('');
+  return BASE + FEATURES.filter(([re]) => re.test(all)).map(([, t]) => t + '\n').join('')
+    + (/\\label\{/.test(body) && many(doc) ? R`% Lettered headings past Z: AA, BB, ...
+\makeatletter\let\p@Alph\@Alph\def\@Alph#1{\ifnum#1>26 \p@Alph{\numexpr#1-26\relax}\p@Alph{\numexpr#1-26\relax}\else\p@Alph{#1}\fi}\makeatother
+` : '') + (l.look === 'ieee' ? '' : `% ${l.look === 'tie' ? 'The look of IEEE Transactions on Industrial Electronics (IEEEtranTIE).' : 'The look of IEEE Transactions on Industrial Informatics.'}\n${SANS(l.look === 'tii')}\n`)
+    + headers(doc, l, esc) + (l.line !== 1 ? `\\renewcommand{\\baselinestretch}{${l.line}}\n` : '') + compat
+    + (Object.keys(extra).length ? `% paper-editor: ${JSON.stringify(extra).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n` : '')
+    + (pre ? `% --- custom preamble ---\n${pre}\n% --- end custom preamble ---\n` : '')
+    + '% Fixed metadata, so equal sources give byte-identical PDFs.\n\\pdfinfoomitdate=1\n\\pdfsuppressptexinfo=-1\n\\pdftrailerid{}\n\\setcounter{topnumber}{4}\n\\setcounter{totalnumber}{6}\n\\setcounter{dbltopnumber}{3}\n';
+}
+function many(doc: PMNode): boolean { let n = 0, hit = false; doc.forEach((x) => { if (x.type.name !== 'heading') return; if (x.attrs.level === 1) n = 0; else if (x.attrs.level === 2 && ++n > 26) hit = true; }); return hit; }

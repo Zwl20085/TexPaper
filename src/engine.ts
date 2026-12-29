@@ -5,7 +5,7 @@ export interface BuildResult { pdf: Uint8Array | null; log: string; ms: number; 
 /** Talks to the TeX worker. Only the newest request is kept while one is running. */
 export class Engine {
   private w: Worker; private ready: Promise<void>; private busy = false; private queued: (() => void) | null = null;
-  private ids = new WeakMap<Uint8Array, number>(); private n = 1;
+  private ids = new WeakMap<Uint8Array, number>(); private n = 1; private sent = new Map<string, number>();
   constructor() { this.w = new Worker(new URL('tex/worker.js', document.baseURI)); this.ready = this.call({ cmd: 'init' }).then((r) => { if (r.error) throw new Error(r.error as string); }); }
   private call(m: object): Promise<Record<string, unknown>> {
     return new Promise((ok, no) => { this.w.onmessage = (e) => ok(e.data); this.w.onerror = (e) => no(new Error(e.message || 'LaTeX engine failed to load')); this.w.postMessage(m); });
@@ -15,8 +15,9 @@ export class Engine {
     this.busy = true;
     try {
       await this.ready;
-      const files = [...used].flatMap((name) => { const a = assets.get(name); if (!a) return []; let id = this.ids.get(a.data); if (!id) this.ids.set(a.data, id = this.n++); return [{ name: `figures/${name}`, id, data: a.data }]; });
-      const r = await this.call({ cmd: 'compile', tex, files });
+      // The worker keeps pictures between builds; only new ones are copied over.
+      const now = new Map<string, number>(); const files = [...used].flatMap((name) => { const a = assets.get(name); if (!a) return []; let id = this.ids.get(a.data); if (!id) this.ids.set(a.data, id = this.n++); now.set(name, id); return [{ name: `figures/${name}`, id, data: this.sent.get(name) === id ? undefined : a.data }]; });
+      const r = await this.call({ cmd: 'compile', tex, files }); this.sent = r.error ? new Map() : now;
       return { pdf: r.pdf ? new Uint8Array(r.pdf as ArrayBuffer) : null, log: (r.log as string) || (r.error as string) || '', ms: (r.ms as number) ?? 0, passes: (r.passes as number) ?? 0, missing: (r.missing as string[]) ?? [], tex };
     } finally { this.busy = false; const go = this.release; this.queued = null; this.release = null; go?.(); }
   }

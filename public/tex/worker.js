@@ -53,7 +53,7 @@ function compile({ tex, files, fresh }) {
   const t0 = performance.now();
   const keep = new Set(files.map((f) => f.name));
   for (const n of [...written.keys()]) if (!keep.has(n)) { try { FS.unlink('/work/' + n); } catch { /* gone */ } written.delete(n); }
-  for (const f of files) if (written.get(f.name) !== f.id) { mkdirs(f.name); FS.writeFile('/work/' + f.name, f.data); written.set(f.name, f.id); }
+  for (const f of files) if (f.data && written.get(f.name) !== f.id) { mkdirs(f.name); FS.writeFile('/work/' + f.name, f.data); written.set(f.name, f.id); }
   if (fresh) for (const e of ['aux', 'out', 'toc']) { try { FS.unlink('/work/main.' + e); } catch { /* none */ } }
   FS.writeFile('/work/main.tex', tex);
   self.mainfile = 'main.tex';

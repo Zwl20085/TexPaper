@@ -1,8 +1,9 @@
 // Packs the fixed set of TeX Live files the editor needs into one archive, then
-// builds a LaTeX format with IEEEtran preloaded, using the same WebAssembly engine
+// builds the LaTeX format, using the same WebAssembly engine
 // the app ships. Needs a local TeX Live and Chrome; only maintainers run it.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -27,6 +28,8 @@ for (const f of ['caption.sty', 'caption3.sty', 'subcaption.sty', 'keyval.sty', 
   'infwarerr.sty', 'pdftexcmds.sty', 'kvoptions.sty', 'kvsetkeys.sty', 'kvdefinekeys.sty', 'supp-pdf.mkii', 'pdftexconfig.tex',
   'latex.ltx', 'hyphen.tex', 'hyphen.cfg', 'language.dat', 'language.def', 'glyphtounicode.tex', 'UnicodeData.txt', 'CaseFolding.txt', 'SpecialCasing.txt', 'WordBreakProperty.txt', 'GraphemeBreakProperty.txt', 'load-unicode-data.tex',
   'dehypht.tex', 'loadhyph-en-us.tex', 'hyph-en-us.tex', 'loadhyph-en-gb.tex', 'hyph-en-gb.tex',
+  'colortbl.sty', 'ulem.sty', 'cancel.sty', 'lgrtempora-tlf.fd', 'lgr-tempora.enc',
+  ...['Regular', 'Bold', 'Italic', 'BoldItalic'].flatMap((w) => [`Tempora-${w}-TLF-lgr.tfm`, `Tempora-${w}.pfb`]),
   'ltxcmds.sty', 'hycolor.sty', 'auxhook.sty', 'refcount.sty', 'gettitlestring.sty', 'rerunfilecheck.sty', 'uniquecounter.sty', 'pdfescape.sty', 'intcalc.sty',
   'bitset.sty', 'bigintcalc.sty', 'atbegshi.sty', 'atveryend.sty', '8r.enc', 'cm-super-ts1.enc'])
   { const p = kpse('-progname=pdflatex', f); if (p) add(p); else console.warn('skip', f); }
@@ -39,8 +42,16 @@ for (const d of ['tfm/public/cm', 'tfm/public/amsfonts/cmextra', 'tfm/public/ams
 for (const d of ['public/amsfonts/cm', 'public/amsfonts/symbols', 'public/amsfonts/euler', 'public/amsfonts/cmextra', 'urw/times', 'urw/courier', 'urw/helvetic'])
   if (existsSync(path.join(dist, 'fonts/type1', d))) addDir('fonts/type1/' + d, /\.pfb$/);
 
+// Tempora's Greek slots for theta and kappa hold the curly math shapes; running text wants the plain letters.
+files.set('lgr-tempora.enc', Buffer.from(files.get('lgr-tempora.enc').toString('latin1').replace('/thetasymbolgreek', '/theta').replace('/kappa1', '/kappa'), 'latin1'));
+for (const [w, theta, kappa] of [['Regular', 534, 544], ['Bold', 540, 608], ['Italic', 586, 491], ['BoldItalic', 589, 549]]) {
+  const n = `Tempora-${w}-TLF-lgr.tfm`, dir = mkdtempSync(path.join(tmpdir(), 'tfm-')), pl = path.join(dir, 'a.pl'), tfm = path.join(dir, 'a.tfm'); writeFileSync(tfm, files.get(n)); execFileSync('tftopl', [tfm, pl]);
+  let t = readFileSync(pl, 'latin1'); for (const [c, v] of [['j', theta], ['k', kappa]]) t = t.replace(new RegExp(`(\\(CHARACTER C ${c}\\s+\\(CHARWD R )[\\d.]+`), `$1${(v / 1000).toFixed(3)}`);
+  writeFileSync(pl, t, 'latin1'); execFileSync('pltotf', [pl, tfm]); files.set(n, readFileSync(tfm)); rmSync(dir, { recursive: true });
+}
+
 // Font map limited to the fonts we ship.
-const map = readFileSync(kpse('pdftex.map'), 'latin1').split('\n')
+const map = (readFileSync(kpse('pdftex.map'), 'latin1') + '\n' + readFileSync(kpse('--format=map', 'tempora.map'), 'latin1')).split('\n')
   .filter((l) => { const m = l.match(/<\[?<?([\w-]+\.pfb)/); return m && files.has(m[1]); }).join('\n') + '\n';
 files.set('pdftex.map', Buffer.from(map));
 files.set('language.dat', Buffer.from('english hyphen.tex\n=usenglish\n=USenglish\n=american\ndumylang dumyhyph.tex\nnohyphenation zerohyph.tex\n'));

@@ -1,4 +1,5 @@
 import katex from 'katex';
+import { cleanMath, wrapAlign } from '../latex/mathsrc';
 
 const X = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
 const NARY = '∑∏∐∫∬∭∮∯∰⋃⋂⋁⋀⨁⨂⨀⨄⨆';
@@ -100,14 +101,15 @@ function conv(e: Element | undefined): string {
         + rows.map((r) => E('mr', Array.from({ length: n }, (_, i) => E('e', r[i] ? seq(kids(r[i])) : '')).join(''))).join(''));
     }
     case 'mphantom': return '';
-    case 'menclose': return E('borderBox', `<m:borderBoxPr>${CTRL}</m:borderBoxPr>` + E('e', seq(k)));
+    case 'menclose': if (/strike/.test(e.getAttribute('notation') ?? '')) { const nt = e.getAttribute('notation')!; return E('borderBox', `<m:borderBoxPr>${['Top', 'Bot', 'Left', 'Right'].map((x) => `<m:hide${x} m:val="1"/>`).join('')}${/updiagonal/.test(nt) ? '<m:strikeBLTR m:val="1"/>' : ''}${/downdiagonal/.test(nt) ? '<m:strikeTLBR m:val="1"/>' : ''}${CTRL}</m:borderBoxPr>` + E('e', seq(k))); }
+      return E('borderBox', `<m:borderBoxPr>${CTRL}</m:borderBoxPr>` + E('e', seq(k)));
     default: return fenced(k) ?? seq(k);
   }
 }
 
 /** LaTeX → native Word equation. Throws when the LaTeX itself is invalid. */
 export function latexToOmml(latex: string, display: boolean, macros: Record<string, string> = {}): string {
-  const s = display && /\\\\|(^|[^\\])&/.test(latex.replace(/\\begin\{(\w+\*?)\}[\s\S]*?\\end\{\1\}/g, '')) ? `\\begin{aligned}${latex}\\end{aligned}` : latex;
+  const s = wrapAlign(cleanMath(latex));
   const html = katex.renderToString(s, { output: 'mathml', displayMode: display, throwOnError: true, strict: 'ignore', macros: { ...macros } });
   const xml = /<math[\s\S]*<\/math>/.exec(html)![0].replace(/&nbsp;/g, '\u00a0');
   const root = new DOMParser().parseFromString(xml, 'text/xml').documentElement;

@@ -2,7 +2,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction, TextSelection, N
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Fragment } from 'prosemirror-model';
-import { citeText, computeNumbering, isContinuation, refText, type Numbering } from './numbering';
+import { citeText, computeNumbering, dropCapOf, dropCapPos, isContinuation, refText, type Numbering } from './numbering';
 import { schema, newId } from './schema';
 
 interface NumState { num: Numbering; deco: DecorationSet; struct: string }
@@ -10,16 +10,13 @@ export const numberingKey = new PluginKey<NumState>('numbering');
 
 /** Paragraph roles that affect looks: drop cap and "where …" continuation lines. */
 function structure(doc: PMNode): { sig: string; drop: number; cont: number[] } {
-  let drop = -1, seen = false; const cont: number[] = []; let prev: PMNode | null = null; const sig: string[] = [];
+  const cont: number[] = []; let prev: PMNode | null = null; const sig: string[] = []; const drop = dropCapPos(doc);
   doc.forEach((n, pos, i) => {
-    if (i >= 5) {
-      if (seen && drop === -1 && n.type.name === 'paragraph' && n.content.size) { drop = /^[A-Za-z]/.test(n.textContent) && n.firstChild!.isText ? pos : -2; sig.push('d' + i); }
-      if (n.type.name === 'heading') seen = true;
-      if (n.type.name === 'paragraph' && isContinuation(prev, n)) { cont.push(pos); sig.push('c' + i); }
-    }
+    if (i >= 5 && n.type.name === 'paragraph' && isContinuation(prev, n)) { cont.push(pos); sig.push('c' + i); }
+    if (pos === drop) { const c = dropCapOf(n)!; sig.push(`d${i}${c.letter}${c.rest}${c.upper}`); }
     prev = n;
   });
-  return { sig: sig.join() + '/' + (drop === -2 ? 'x' : ''), drop, cont };
+  return { sig: sig.join(), drop, cont };
 }
 function build(doc: PMNode, num: Numbering, st: ReturnType<typeof structure>): DecorationSet {
   const d: Decoration[] = []; const node = (pos: number, n: PMNode, attrs: Record<string, string>) => d.push(Decoration.node(pos, pos + n.nodeSize, attrs));
@@ -33,12 +30,12 @@ function build(doc: PMNode, num: Numbering, st: ReturnType<typeof structure>): D
       case 'equation': node(pos, n, { 'data-num': n.attrs.numbered ? `(${num.targets.get(n.attrs.id)?.num ?? '?'})` : '' }); return false;
       case 'bibitem': node(pos, n, { 'data-num': `[${num.targets.get(n.attrs.id)?.num ?? '?'}]` }); return true;
       case 'citation': node(pos, n, { 'data-num': citeText(n.attrs.ids, num.targets) }); return false;
-      case 'crossref': node(pos, n, { 'data-num': refText(num.targets.get(n.attrs.target), n.attrs.bare) }); return false;
+      case 'crossref': node(pos, n, { 'data-num': refText(num.targets.get(n.attrs.target), n.attrs.bare) + (n.attrs.sub ? `(${n.attrs.sub})` : ''), ...(num.targets.has(n.attrs.target) ? {} : { class: 'lost' }) }); return false;
       case 'footnote': node(pos, n, { 'data-num': String(++fn) }); return false;
     }
     return true;
   });
-  if (st.drop >= 0) node(st.drop, doc.nodeAt(st.drop)!, { class: 'dropcap' });
+  if (st.drop >= 0) { const p = doc.nodeAt(st.drop)!, c = dropCapOf(p)!; node(st.drop, p, { class: 'dropcap' }); if (c.upper && c.rest) d.push(Decoration.inline(st.drop + 2, st.drop + 2 + c.rest.length, { class: 'dcw' })); }
   for (const p of st.cont) node(p, doc.nodeAt(p)!, { class: 'cont' });
   return DecorationSet.create(doc, d);
 }
@@ -60,20 +57,30 @@ export const numbering = new Plugin<NumState>({
     if (!trs.some((t) => t.docChanged)) return null;
     const a = numberingKey.getState(old)!.num, b = numberingKey.getState(state)!.num;
     if (a.sig === b.sig) return null;
-    return tidy(state, a.order.join() !== b.order.join() || bibKeys(old.doc) !== bibKeys(state.doc));
+    const at = new Map<string, number>(); for (const [id, t] of a.targets) at.set(id, trs.reduce((p, t2) => t2.mapping.map(p), t.pos));
+    return tidy(state, leftover(trs, old, state), at, a.order.join() !== b.order.join() || bibKeys(old.doc) !== bibKeys(state.doc));
   },
 });
 const bibOf = (doc: PMNode) => { let r = { node: null as unknown as PMNode, pos: 0 }; doc.forEach((n, pos) => { if (n.type.name === 'bibliography') r = { node: n, pos }; }); return r; };
 const bibKeys = (doc: PMNode) => { const k: string[] = []; bibOf(doc).node.forEach((b) => k.push(b.attrs.id)); return k.join(); };
 
+/** Cutting a whole section must not leave its empty, still numbered heading behind. */
+function leftover(trs: readonly Transaction[], old: EditorState, state: EditorState): number {
+  const { $from, $to, empty } = old.selection; if (empty || $from.sameParent($to) || $from.parent.type.name !== 'heading' || $from.parentOffset) return -1;
+  const $p = state.doc.resolve(Math.min(trs.reduce((p, t) => t.mapping.map(p, -1), $from.pos), state.doc.content.size)); return $p.parent.type.name === 'heading' && !$p.parent.content.size && !trs.some((t) => t.getMeta('history$')) ? $p.before() : -1;
+}
 /** Gives pasted copies fresh ids and keeps references in order of first citation, as IEEE requires. */
-function tidy(state: EditorState, reorder: boolean): Transaction | null {
-  const tr = state.tr; const seen = new Set<string>(); const pre: Record<string, string> = { heading: 'sec', figure: 'fig', table_block: 'tab', equation: 'eq', bibitem: 'ref' };
+function tidy(state: EditorState, empty: number, at: Map<string, number>, reorder: boolean): Transaction | null {
+  const tr = state.tr; const seen = new Set<string>(); const count = new Map<string, number>();
+  state.doc.descendants((n) => { const id = n.attrs.id as string | undefined; if (id) count.set(id, (count.get(id) ?? 0) + 1); return !n.isTextblock; }); const pre: Record<string, string> = { heading: 'sec', figure: 'fig', table_block: 'tab', equation: 'eq', bibitem: 'ref' };
   state.doc.descendants((n, pos) => {
     if (n.isText) return false; const p = pre[n.type.name]; if (!p) return true;
-    if (!n.attrs.id || seen.has(n.attrs.id)) { const id = newId(p); tr.setNodeAttribute(pos, 'id', id); seen.add(id); } else seen.add(n.attrs.id);
+    // The one that was there before keeps its id, wherever the copy lands.
+    const id0 = n.attrs.id as string; const copy = count.get(id0)! > 1 && at.has(id0) && at.get(id0) !== pos && state.doc.nodeAt(at.get(id0)!)?.attrs.id === id0;
+    if (!id0 || seen.has(id0) || copy) { const id = newId(p); tr.setNodeAttribute(pos, 'id', id); seen.add(id); } else seen.add(n.attrs.id);
     return true;
   });
+  if (empty >= 0) tr.setNodeMarkup(empty, schema.nodes.paragraph);
   if (reorder) {
     const { node, pos } = bibOf(tr.doc); const items: PMNode[] = []; node.forEach((b) => items.push(b));
     const rank = new Map(computeNumbering(tr.doc).order.map((id, i) => [id, i]));
@@ -144,4 +151,3 @@ export function goTo(view: EditorView, pos: number) {
   view.dispatch(view.state.tr.setSelection(sel)); (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView?.({ block: 'center' }); view.focus();
 }
 export const isFront = (s: EditorState) => s.selection.$from.depth >= 1 && s.selection.$from.index(0) < 5;
-void schema;

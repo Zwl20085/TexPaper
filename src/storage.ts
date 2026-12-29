@@ -5,6 +5,7 @@ import { toLatex } from './latex/export';
 import { parseLatex } from './latex/parse';
 import { formatEntry, parseBibtex } from './bibtex';
 import { schema } from './schema';
+import { notesOf, readNotes, soundMime, VOICE_FILE, voiceAssets } from './voice';
 
 /** Pictures live in their own store, so saving text never rewrites them. `rev` spots a second window on the same paper. */
 export interface Paper { id: string; name: string; time: number; rev?: string; doc: unknown; names?: string[]; /** Before version 2. */ assets?: Asset[] }
@@ -47,10 +48,14 @@ export function usedAssets(doc: PMNode): Set<string> {
   const u = new Set<string>(); doc.forEach((n) => { if (n.type.name === 'figure') for (const i of n.attrs.images) u.add(i.asset); if (n.type.name === 'biography' && n.attrs.photo) u.add(n.attrs.photo); }); return u;
 }
 
-/** The saved file is an ordinary LaTeX project: main.tex plus figures. */
-export async function toZip(doc: PMNode, assets: Assets): Promise<Blob> {
+/** Everything that is stored with a paper: its pictures, and the sound of spoken comments. */
+export const heldAssets = (doc: PMNode) => new Set([...usedAssets(doc), ...voiceAssets(doc)]);
+
+/** The saved file is an ordinary LaTeX project: main.tex plus figures. Spoken comments lie beside it; a project that goes to a journal is made without them. */
+export async function toZip(doc: PMNode, assets: Assets, voice = true): Promise<Blob> {
   const z = new JSZip(); const date = new Date(Date.UTC(1980, 0, 1)); z.file('main.tex', toLatex(doc).tex, { date });
   for (const n of usedAssets(doc)) { const a = assets.get(n); if (a) { z.file(`figures/${n}`, a.data, { date, createFolders: false }); if (a.orig) z.file(`figures/originals/${a.orig.name}`, a.orig.data, { date, createFolders: false }); } }
+  if (voice && notesOf(doc).length) { z.file(VOICE_FILE, JSON.stringify({ v: 1, notes: notesOf(doc) }), { date, createFolders: false }); for (const n of voiceAssets(doc)) { const a = assets.get(n); if (a) z.file(`review/${n}`, a.data, { date, createFolders: false }); } }
   return z.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
@@ -78,5 +83,10 @@ export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNod
   await Promise.all(jobs);
   // A converted picture (SVG, TIFF) got another extension.
   if (renamed.size) { const j = JSON.stringify(doc.toJSON(), (k, v) => ((k === 'asset' || k === 'photo') && renamed.has(v) ? renamed.get(v) : v)); doc = schema.nodeFromJSON(JSON.parse(j)); }
+  const said = [...files.keys()].find((p) => p === VOICE_FILE || p.endsWith('/' + VOICE_FILE));
+  if (said) {
+    const voice = readNotes(await files.get(said)!.async('string')), dir = said.slice(0, -'voice.json'.length); if (voice.length) doc = doc.type.create({ ...doc.attrs, voice }, doc.content);
+    for (const n of voiceAssets(doc)) { const f = files.get(dir + n); if (f) assets.put({ name: n, mime: soundMime(n), data: await f.async('uint8array'), w: 0, h: 0 }); }
+  }
   doc.check(); return { doc, missing };
 }

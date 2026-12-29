@@ -2,8 +2,8 @@
 import { createServer } from 'node:http'; import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'; import path from 'node:path'; import { chromium } from 'playwright-core';
 const main = import.meta.url === `file://${process.argv[1]}`; export const out = (main && process.argv[2]) || 'test-output'; if (main) mkdirSync(out, { recursive: true }); const dist = path.resolve(import.meta.dirname, '../dist');
 export function serve() { const T = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' }; const s = createServer((q, r) => { const p = path.join(dist, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!p.startsWith(dist) || !existsSync(p)) return r.writeHead(404).end(); r.setHeader('content-type', T[path.extname(p)] ?? 'application/octet-stream'); r.end(readFileSync(p)); }).listen(0); return { url: `http://localhost:${s.address().port}/`, close: () => s.close() }; }
-export async function launch(url) {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox'] }); const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, acceptDownloads: true }); const errors = [];
+export async function launch(url, args = []) {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', ...args] }); const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, acceptDownloads: true }); const errors = [];
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); await page.goto(url); await page.waitForSelector('body[data-ready]', { timeout: 20000 }); return { browser, page, errors };
 }
 export const built = (page) => page.waitForFunction(() => /built in|problem|could not|engine|font/i.test(document.querySelector('.build').textContent), null, { timeout: 30000 });

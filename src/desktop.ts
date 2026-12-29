@@ -17,7 +17,7 @@ export const isPaperFile = (n: string) => /\.(texpaper|zip|tex)$/i.test(n);
 /** The same paper always gives the same bytes, so this tells whether a file is up to date. */
 export const sumOf = async (b: Blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-interface Page { id(): string; zip(): Promise<Blob>; settle(): Promise<unknown>; restore(id: string): Promise<boolean>; open(f: File): Promise<void>; save(): Promise<boolean>; tell(t: string): void; badge: HTMLElement; /** Shows another version of the open paper in place, as one step to undo. With `base`, the version that both come from, only the changes since then come in, and those made here stay. */ swap(f: File, still: () => boolean, base?: File): Promise<Swapped>; ask(t: string, ...acts: [string, () => void][]): void }
+interface Page { /** The window is about to close: what is still being recorded is put into the paper. */ closing(): Promise<unknown>; id(): string; zip(): Promise<Blob>; settle(): Promise<unknown>; restore(id: string): Promise<boolean>; open(f: File): Promise<void>; save(): Promise<boolean>; tell(t: string): void; badge: HTMLElement; /** Shows another version of the open paper in place, as one step to undo. With `base`, the version that both come from, only the changes since then come in, and those made here stay. */ swap(f: File, still: () => boolean, base?: File): Promise<Swapped>; ask(t: string, ...acts: [string, () => void][]): void }
 /** “busy”: the paper changed meanwhile. “both”: the same block was changed on both sides. “kept”: done, and the paper has changes that the file does not have. */
 export type Swapped = 'busy' | 'both' | 'bad' | 'done' | 'kept';
 let page: Page;
@@ -39,6 +39,7 @@ export async function take(g: Given | null): Promise<boolean> {
 export function startDesk(p: Page) {
   page = p; if (!desk) return;
   desk.onAsk(async (what) => {
+    await page.closing();
     if (what === 'save') return page.save(); await page.settle(); const f = await desk!.current(page.id()); return { name: f?.name ?? '', dirty: !!f && f.sum !== await sumOf(await page.zip()) };
   });
   let run: Promise<unknown> = Promise.resolve(), waiting = false; const once = async (force: boolean, quiet: boolean): Promise<boolean | 'in'> => {

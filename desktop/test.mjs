@@ -10,7 +10,7 @@ import { Files, pickName, writeWhole } from './files.js';
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'texpaper-')), data = path.join(dir, 'data'), electron = process.env.APP || createRequire(import.meta.url)('electron');
 const P = (n) => path.join(dir, n), start = async (...files) => {
-  const app = await _electron.launch({ executablePath: electron, args: [...(process.env.APP ? [] : [import.meta.dirname]), '--no-sandbox', ...files], env: { ...process.env, EDITOR_DATA: data, EDITOR_NO_UPDATE: '1' } });
+  const app = await _electron.launch({ executablePath: electron, args: [...(process.env.APP ? [] : [import.meta.dirname]), '--no-sandbox', '--use-fake-device-for-media-stream', ...files], env: { ...process.env, EDITOR_DATA: data, EDITOR_NO_UPDATE: '1' } });
   await app.evaluate(({ dialog }) => { globalThis.asked = []; globalThis.reply = 0; dialog.showMessageBox = async (_w, o) => { asked.push(o.message); return { response: reply }; }; dialog.showSaveDialog = async () => ({ canceled: !globalThis.saveTo, filePath: globalThis.saveTo }); dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [globalThis.openThis] }); });
   const w = await app.firstWindow(); await ready(w); return { app, w };
 };
@@ -100,6 +100,11 @@ await step('Word and PDF files from the command are those from the buttons', asy
   for (const [n, ext] of [['Word', 'docx'], ['PDF', 'pdf']]) { await set(app, { saveTo: P(`button.${ext}`) }); await w.getByRole('button', { name: n, exact: true }).first().click(); await said(`^Saved to button\\.${ext}`); cli('export', f, P(`command.${ext}`)); assert(readFileSync(P(`button.${ext}`)).equals(readFileSync(P(`command.${ext}`))), ext); }
   writeFileSync(P('dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#fff"/><circle cx="20" cy="20" r="9" fill="#c00"/></svg>'); assert.match(cli('add-figure', f, P('dot.svg'), '--caption', 'A dot', '--label', 'fig:dot'), /figures\/dot-\w+\.pdf/); await said('changed by another program'); assert.equal(await w.evaluate(() => window.__app.assets.map.size), 1);
   assert.match(cli('check', f), /builds without problems, 1 page/); await w.getByRole('button', { name: 'File', exact: true }).click(); await w.getByRole('button', { name: /^Connect an AI agent/ }).click(); assert.match(await w.locator('dialog').innerText(), /claude mcp add/); if (process.env.SHOT) await w.screenshot({ path: process.env.SHOT }); await w.keyboard.press('Escape'); await set(app, { reply: 1 }); await shut(app, w);
+});
+await step('spoken comments: the microphone is allowed, the camera is not, and closing keeps what was said', async () => {
+  const f = P('Voice.texpaper'); copyFileSync(P('My paper.texpaper'), f); ({ app, w } = await start(f)); assert.equal(await w.evaluate(() => navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'given', (e) => e.name)), 'NotAllowedError'); const count = () => w.evaluate(() => window.__app.view.state.doc.attrs.voice.length);
+  const record = async () => { await w.click('.tab:has-text("Review")'); await w.click('.pane:not([hidden]) button[aria-label="Record comments"]'); await w.waitForSelector('.recbar'); await w.waitForTimeout(1600); }; await record(); await w.click('.recbar button:has-text("Done")'); await w.waitForSelector('.vcard'); assert.equal(await count(), 1); await w.waitForTimeout(300);
+  await record(); await set(app, { reply: 0 }); const gone = app.waitForEvent('close'); await app.evaluate(({ app: a }) => a.quit()); await gone; ({ app, w } = await start(f)); assert.equal(await count(), 2); assert.equal(await w.evaluate(() => window.__app.assets.map.size >= 2), true); await set(app, { reply: 1 }); await shut(app, w);
 });
 await step('a damaged file gives a message, and the last paper is still there', async () => { writeFileSync(P('bad.texpaper'), 'not a zip'); ({ app, w } = await start(P('bad.texpaper'))); await w.waitForFunction(() => /Could not open/.test(document.querySelector('.toast')?.textContent ?? '')); assert((await text(w)).length > 50); await shut(app, w); });
 console.log('all desktop tests passed'); process.exit(0);

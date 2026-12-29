@@ -34,10 +34,19 @@ export class PdfView {
       await page.render({ canvas: c, viewport: v }).promise; if (gen === this.gen && this.pages[i]) this.pages[i].replaceChildren(c);
     } catch { if (this.drawn[i] === gen) this.drawn[i] = -1; }
   }
-  private async pick(e: MouseEvent) {
-    const i = this.pages.findIndex((p) => p.contains(e.target as Node)); if (i < 0 || !this.doc) return; const page = await this.doc.getPage(i + 1); const v = page.getViewport({ scale: 1 }); const r = this.pages[i].getBoundingClientRect();
-    const [x, y] = v.convertToPdfPoint(((e.clientX - r.left) / r.width) * v.width, ((e.clientY - r.top) / r.height) * v.height); let best = '', d = 1e9;
+  private async pick(e: MouseEvent) { const t = await this.textAt(e.clientX, e.clientY); if (t) this.onText(t); }
+  /** Tells which words are under the mouse, or in the upper part of the window while the page moves; `click` when they were clicked. */
+  watch(on: () => boolean, tell: (text: string, click: boolean) => void) {
+    let at: [number, number] | null = null, last = 0, t: ReturnType<typeof setTimeout> | undefined; const send = async (x: number, y: number, click: boolean) => { last = performance.now(); const s = await this.textAt(x, y, 100).catch(() => ''); if (s && on()) tell(s, click); };
+    this.host.addEventListener('pointermove', (e) => { at = [e.clientX, e.clientY]; if (on() && performance.now() - last > 400) void send(...at, false); }); this.host.addEventListener('pointerleave', () => { at = null; });
+    this.host.addEventListener('click', (e) => { if (on()) void send(e.clientX, e.clientY, true); });
+    this.host.addEventListener('scroll', () => { if (!on()) return; clearTimeout(t); t = setTimeout(() => { const r = this.host.getBoundingClientRect(), p = at ?? [r.left + r.width * 0.3, r.top + r.height * 0.35]; void send(p[0], p[1], false); }, 350); }, { passive: true });
+  }
+  /** The line of text at a point of the window, or nothing. With a longer reach, an equation or a figure gives the words beside it. */
+  private async textAt(cx: number, cy: number, reach = 30): Promise<string> {
+    const i = this.pages.findIndex((p) => { const r = p.getBoundingClientRect(); return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom; }); if (i < 0 || !this.doc) return ''; const page = await this.doc.getPage(i + 1); const v = page.getViewport({ scale: 1 }); const r = this.pages[i].getBoundingClientRect();
+    const [x, y] = v.convertToPdfPoint(((cx - r.left) / r.width) * v.width, ((cy - r.top) / r.height) * v.height); let best = '', d = 1e9;
     for (const it of (await page.getTextContent()).items) { if (!('str' in it) || it.str.trim().length < 3) continue; const tx = it.transform[4], ty = it.transform[5]; const dx = x < tx ? tx - x : x > tx + it.width ? x - tx - it.width : 0; const q = Math.hypot(dx, (y - ty - 3) * 2); if (q < d) { d = q; best = it.str; } }
-    if (d < 30) this.onText(best);
+    return d < reach ? best : '';
   }
 }

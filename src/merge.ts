@@ -1,5 +1,6 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { schema } from './schema';
+import { notesOf } from './voice';
 
 const N = schema.nodes;
 /** Headings and equations without a number have no label in the file, so their inner names differ. */
@@ -30,6 +31,9 @@ export function merge(base: PMNode, mine: PMNode, file: PMNode): Merge | null {
     if (m.some((k) => (h.a < k.b && k.a < h.b) || (h.a === h.b && k.a === k.b ? h.a === k.a : false))) return null;
     const by = m.reduce((n, k) => (k.b <= h.a ? n + k.d - k.c - (k.b - k.a) : n), 0); put.push({ from: h.a + by, to: h.b + by, c: h.c, d: h.d });
   }
-  const j = (v: unknown) => JSON.stringify(v); for (const k of Object.keys(file.attrs)) { const b = j(base.attrs[k]), x = j(mine.attrs[k]), y = j(file.attrs[k]); if (x !== b && x !== y) kept = true; if (y === b || y === x) continue; if (x !== b) return null; attrs[k] = file.attrs[k]; }
+  const j = (v: unknown) => JSON.stringify(v); for (const k of Object.keys(file.attrs)) { if (k === 'voice') continue; const b = j(base.attrs[k]), x = j(mine.attrs[k]), y = j(file.attrs[k]); if (x !== b && x !== y) kept = true; if (y === b || y === x) continue; if (x !== b) return null; attrs[k] = file.attrs[k]; }
+  // Recordings are taken one by one: each side may have made or deleted some.
+  const [vb, vx, vy] = [base, mine, file].map((d) => new Set(notesOf(d).map((n) => n.id))), add = notesOf(file).filter((n) => !vb.has(n.id) && !vx.has(n.id)), stay = notesOf(mine).filter((n) => vy.has(n.id) || !vb.has(n.id));
+  if (add.length || stay.length < vx.size) attrs.voice = [...stay, ...add]; if ([...vx].some((i) => !vb.has(i) && !vy.has(i)) || [...vb].some((i) => vy.has(i) && !vx.has(i))) kept = true;
   return { file, put, attrs, kept };
 }

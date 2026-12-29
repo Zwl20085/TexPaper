@@ -13,6 +13,7 @@ document.getElementById('app')!.append(h('div', { class: 'ph pvh' }, name, statu
 
 // The editor's own window comes to the front with the words selected, ready to type.
 const pdf = new PdfView(host, (text) => { say({ t: 'find', text }); editor?.focus(); });
+let rec = false; pdf.watch(() => rec, (text, click) => say({ t: 'at', text, click }));
 function set(fit: 'page' | 'width', zoom: number) {
   // The same place of the paper stays at the top.
   const at = pdf.place(); pdf.fit = fit; pdf.zoom = Math.min(4, Math.max(0.3, Math.round(zoom * 10) / 10)); pdf.layout(); pdf.goTo(at);
@@ -30,7 +31,7 @@ addEventListener('message', (e: MessageEvent<ToPreview>) => {
   if (e.origin !== location.origin || (e.source && e.source !== editor)) return; const m = e.data;
   if (m.t === 'bye') { linked = false; return; } linked = true;
   if (m.t === 'pdf') return show(m.pdf); if (m.t !== 'state') return;
-  const s = m.state; if (paper && s.paper !== paper) turn = true; paper = s.paper; name.textContent = s.name; document.title = `${s.name} - Preview - TexPaper`; status.textContent = s.status; status.title = s.status; status.classList.toggle('bad', s.bad); status.disabled = !s.bad;
+  const s = m.state; rec = s.rec; if (paper && s.paper !== paper) turn = true; paper = s.paper; name.textContent = s.name; document.title = `${s.name} - Preview - TexPaper`; status.textContent = s.status; status.title = s.status; status.classList.toggle('bad', s.bad); status.disabled = !s.bad;
 });
 // Asked again until the editor answers: it may still be starting, or have been reloaded.
 const hello = () => { if (!editor || editor.closed) { window.close(); status.textContent = 'The editor was closed. Open the preview again from the editor.'; } else if (!linked) say({ t: 'hello' }); };

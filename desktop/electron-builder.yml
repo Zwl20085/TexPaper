@@ -50,3 +50,4 @@ mac:
   identity: "-"
   hardenedRuntime: false
   category: public.app-category.productivity
+  extendInfo: { NSMicrophoneUsageDescription: TexPaper records spoken comments when you ask it to. They stay in your paper. }

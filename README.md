@@ -27,7 +27,7 @@ It is young software and still has bugs. Turn on the backup file, keep your own 
 
 ## Install it
 
-You can use TexPaper [online](https://zwl20085.github.io/ieee-paper-editor/) or as an app on your computer. The app saves papers as `.texpaper` files that open with a double-click, writes straight back to the file you opened, and works without the internet. A `.texpaper` file is a zip of `main.tex` and your figures, so nothing is locked in.
+You can use TexPaper [online](https://zwl20085.github.io/ieee-paper-editor/) or as an app on your computer. The app saves papers as `.texpaper` files that open with a double-click, writes straight back to the file you opened, and works without the internet. A `.texpaper` file is a zip of `main.tex`, your figures and any spoken comments (in `review/`), so nothing is locked in.
 
 **Windows 10 or 11.** Download `TexPaper-Setup.exe` (127 MB) from the [newest release](https://github.com/Zwl20085/ieee-paper-editor/releases/latest) and run it. It installs for you only and needs no administrator. When a new version is out, the app downloads the changed part by itself and says so in the bottom bar. The version is put in place when you click there or close the app.
 
@@ -69,6 +69,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 - **Layout.** Double-click a header or footer to edit it. Font size, line spacing and space before and after a paragraph work as in Word.
 - **Two screens.** Second screen, above the LaTeX page or in the View tab, puts the finished pages in a window of their own. Write on one screen and see the paper on the other, up to date as you type. The installed app opens that window on the other screen by itself; from the browser you drag it there once.
 - **Track Changes.** One click starts it, with no questions asked. Insertions and deletions are recorded by author, in text, lists and table rows. They stay as real revisions in the Word file. Formatting changes are not recorded.
+- **Spoken comments.** A supervisor with little time can press Review > Record comments and talk while reading. The sound goes into the `.texpaper` file, together with where the mouse was and what was clicked or selected. Whoever opens the file presses play, and the page follows the speaker. No camera is used and nothing is uploaded. Word, PDF and LaTeX exports do not contain the recording.
 - **Backup file.** Choose a folder once (Chrome or Edge), and every change is added to a `.paperbackup` file there, with or without Track Changes. Open that file on any computer to go back to an earlier state.
 - **References.** Paste BibTeX and get IEEE-formatted entries.
 - **Word export.** Equations become native Word equations, citations and cross-references become Word fields, and style names and page sizes are modelled on the IEEE Transactions template.

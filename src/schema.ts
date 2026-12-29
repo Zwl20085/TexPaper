@@ -49,6 +49,8 @@ const nodes: Record<string, NodeSpec> = {
       running: { default: '' },
       preamble: { default: '' },
       layout: { default: {} },
+      /** Spoken comments, see voice.ts. */
+      voice: { default: [] },
     },
   },
   title: front('title', 'Paper title', 'h1'),

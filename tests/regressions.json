@@ -90,7 +90,7 @@
 {"id": "S2", "what": "A heading cell with two lines is empty after opening", "by": "test", "test": "tests/table.test.ts", "step": "keeps every cell when it is saved and opened again"},
 {"id": "S3", "what": "Empty rows of a one-column table vanish", "by": "test", "test": "tests/table.test.ts", "step": "keeps every cell when it is saved and opened again"},
 {"id": "U1", "what": "A reference moved to another place joins the one there", "by": "test", "test": "tests/regress-clipboard.mjs"},
-{"id": "U3", "what": "A passage pasted into another paper loses its references", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "U3", "what": "A passage pasted into another paper loses its references", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "U6", "what": "Blocks pasted into a caption or cell cut the figure or table in two", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "U8", "what": "A moved word brings no space and leaves two", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "V1", "what": "A heading, list item or paragraph moved with three clicks joins the next one", "by": "test", "test": "tests/regress-clipboard.mjs"},
@@ -103,7 +103,7 @@
 {"id": "Z2", "what": "A long text in the footnote of the first page stops the PDF", "by": "windows", "test": "tests/regress-clipboard.mjs"},
 {"id": "U2", "what": "A figure moved with Track Changes on loses its references", "by": "test", "test": "tests/regress-writing.mjs"},
 {"id": "U4", "what": "Delete on one of several pictures takes the whole figure", "by": "test", "test": "tests/regress-writing.mjs"},
-{"id": "U5", "what": "A table cannot be dragged", "by": "test", "test": "tests/regress-writing.mjs", "open": true},
+{"id": "U5", "what": "A table cannot be dragged", "by": "test", "test": "tests/regress-writing.mjs"},
 {"id": "V2", "what": "Enter before a reference gives its key to the empty entry", "by": "test", "test": "tests/regress-writing.mjs"},
 {"id": "V3", "what": "A section moved with Track Changes on loses its references", "by": "test", "test": "tests/regress-writing.mjs"},
 {"id": "W1", "what": "A tracked line break uses a command that is not defined", "by": "test", "test": "tests/regress-writing.mjs"},
@@ -144,5 +144,8 @@
 {"id": "AA1", "what": "In Word, a figure with pictures in several rows breaks between two pages", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[AA1]"},
 {"id": "AA2", "what": "In Word, a fraction in the list of symbols is centred, the other symbols are at the left", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[AA2]"},
 {"id": "BB1", "what": "With Track Changes on, a line break (Shift+Enter) as the only change in the paper leaves no PDF", "by": "test", "test": "tests/regress-content.test.ts"},
-{"id": "BB2", "what": "A recorded line break in a table cell is an ordinary one after saving and opening", "by": "test", "test": "tests/regress-content.test.ts", "open": true}
+{"id": "BB2", "what": "A recorded line break in a table cell is an ordinary one after saving and opening", "by": "test", "test": "tests/regress-content.test.ts", "open": true},
+{"id": "CC1", "what": "With Track Changes on, all references cut and pasted become body text, and Reject all loses the whole list", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "CC2", "what": "With Track Changes on, a part of several references cut and pasted stays twice after Reject all", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "CC3", "what": "With Track Changes on, a cut from the caption into the table and back leaves two tables after Accept all", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true}
 ]

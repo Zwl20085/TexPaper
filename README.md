@@ -91,6 +91,8 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 | `Ctrl+Shift+8` | Show or hide spaces and paragraph marks |
 | `Ctrl+S` | Save (`.texpaper`) |
 
+**File names with versions.** File > Academic Save names each version as many research groups do by hand: `261229-PMSM loss model-v3-ZWT`, which is the date, a short title, the version and the initials of the person who saved it. The title and the version go with the paper, so a co-author who opens it only gives their own initials, once. Every Academic Save makes a new file and raises the version by one; another short title starts again at `v0`. The initials are kept on your computer, and nothing about the computer is written into the paper.
+
 ## Same source, same output
 
 The app ships one pdfTeX build and one fixed set of TeX files, and dates are left out of the output. The same paper gives a byte-identical PDF and Word file. The tests check this.

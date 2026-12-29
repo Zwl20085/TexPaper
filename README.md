@@ -120,6 +120,8 @@ The app ships one pdfTeX build and one fixed set of TeX files, and dates are lef
 
 `npm test` runs the unit tests, `node tests/onpage.mjs` and `node tests/onpage-book.mjs whole` try editing on the finished page, and `npm run build && npm run test:e2e` drives the built app in Chrome. `node scripts/build-tex-bundle.mjs` rebuilds the TeX files and needs a local TeX Live.
 
+[docs/code.md](docs/code.md) says where things are in the code, and `npm run format` sets its layout.
+
 The command for agents is in `src/agent/`. `npm run cli` builds it into `dist-cli/texpaper.mjs`, and `npm run build` does so too.
 
 The installed app is in `desktop/`: `npm start` there runs it, `npm test` drives it, and `whats-new.md` holds the text of the next release. When `version` in `desktop/package.json` goes up on main, GitHub Actions builds the installer and leaves a draft release. Installed copies update after someone presses “Publish release” there.

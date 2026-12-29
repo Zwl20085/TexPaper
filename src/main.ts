@@ -45,7 +45,8 @@ import { sampleDoc } from './sample';
 import { blankBook, isBook, sections } from './book';
 import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
 import { bookTab, bookCites } from './ui/booktab';
-import { desk, exportTo, isPaperFile, PAPER, startDesk, sumOf, take } from './desktop';
+import { agreed, desk, exportTo, isPaperFile, PAPER, reopened, startDesk, sumOf, take, type Swapped } from './desktop';
+import { merge, type Merge } from './merge';
 
 const SAVED = desk ? 'Saved on this computer' : 'Saved in this browser';
 const N = schema.nodes, M = schema.marks;
@@ -162,7 +163,7 @@ const fileName = (ext: string) => `${paperName.replace(/[\\/:*?"<>|]+/g, ' ').tr
 /** In the installed app: straight back into the file the paper came from. */
 async function saveDesk(as: boolean): Promise<boolean> {
   const id = paperId, blob = await toZip(view.state.doc, assets);
-  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return saveDesk(as); if (!f.error) agreed(id, blob); if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
 }
 async function save(as = false) {
   if (desk) return void await saveDesk(as); const blob = await toZip(view.state.doc, assets); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
@@ -204,7 +205,7 @@ async function exportPdf() { toast('Making the PDF…', 120000); clearTimeout(bu
 
 async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
   if (paperId !== id) bookPages = [];
-  if (paperId && paperId !== id) await recorder.settle(); paperId = id; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); void desk?.current(id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = SAVED; }
+  if (paperId && paperId !== id) await recorder.settle(); paperId = id; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); void reopened(id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = SAVED; }
 }
 /** Another paper comes in: a build that is still running belongs to the old one, whose pictures are gone. */
 let paperNo = 0; function wipe() { assets.clear(); paperNo++; clearTimeout(buildT); }
@@ -214,15 +215,13 @@ async function openPaper(file?: File): Promise<void> {
   const tmp = new Assets(); try { const r = await openFile(f, tmp); wipe(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(texpaper|zip|tex)$/i, '')); if (isBook(r.doc) && !view$.nav) { view$.nav = true; applyView(); } if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
 }
 /** The file of the open paper was written by an AI agent or somebody else: its text comes in as one step, which Undo takes back. */
-async function swap(f: File, still: () => boolean): Promise<boolean> {
-  const tmp = new Assets(), before = view.state.doc; let r; try { r = await openFile(f, tmp); } catch { return false; } if (!still() || view.state.doc !== before) return false;
-  for (const a of tmp.map.values()) if (!assets.get(a.name) || assets.get(a.name)!.data.length !== a.data.length) assets.put(a); const top = canvas.scrollTop, n = T.changes(r.doc).length, had = T.changes(before).length;
-  let tr = view.state.tr, a = 0, x = before.childCount, y = r.doc.childCount, from = 0, to = before.content.size, end = r.doc.content.size; // Headings and equations without a number have no label in the file, so their inner names differ.
-  const bare = (n: PMNode) => (n.type === N.heading && n.attrs.style === 'star' || n.type === N.equation && !n.attrs.numbered ? n.type.create({ ...n.attrs, id: '' }, n.content) : n), same = (p: PMNode, q: PMNode) => p.eq(q) || bare(p).eq(bare(q));
+async function swap(f: File, still: () => boolean, base?: File): Promise<Swapped> {
+  const tmp = new Assets(), before = view.state.doc; let r, old; try { r = await openFile(f, tmp); old = base && await openFile(base, new Assets()); } catch { return 'bad'; } if (!still() || view.state.doc !== before || view.composing) return 'busy';
+  const m: Merge | null = merge(old?.doc ?? before, before, r.doc); if (!m) return 'both';
+  for (const a of tmp.map.values()) if (!assets.get(a.name) || assets.get(a.name)!.data.length !== a.data.length) assets.put(a); const top = canvas.scrollTop, had = T.changes(before).length;
   // Only the blocks that differ are touched, so the cursor and the rest of the page stay.
-  while (a < x && a < y && same(before.child(a), r.doc.child(a))) from += before.child(a++).nodeSize; while (x > a && y > a && same(before.child(x - 1), r.doc.child(y - 1))) { to -= before.child(--x).nodeSize; end -= r.doc.child(--y).nodeSize; }
-  if (to > from || end > from) tr = tr.replaceWith(from, to, r.doc.slice(from, end).content); for (const [k, v] of Object.entries(r.doc.attrs)) if (JSON.stringify(v) !== JSON.stringify(before.attrs[k])) tr = tr.setDocAttribute(k, v);
-  if (tr.docChanged) { view.dispatch(closeHistory(tr.setMeta('untracked', true))); view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); canvas.scrollTop = top; toast(`${f.name} was changed by another program. You see the new version${n > had ? `, with ${n - had} new tracked change${n - had > 1 ? 's' : ''}` : ''}.`, 9000, ['Undo', () => run(undo)]); } return true;
+  const at = (d: PMNode, i: number) => { let p = 0; for (let k = 0; k < i; k++) p += d.child(k).nodeSize; return p; }; let tr = view.state.tr; for (const h of m.put.reverse()) tr = tr.replaceWith(at(before, h.from), at(before, h.to), r.doc.slice(at(r.doc, h.c), at(r.doc, h.d)).content); for (const [k, v] of Object.entries(m.attrs)) tr = tr.setDocAttribute(k, v);
+  if (tr.docChanged) { view.dispatch(closeHistory(tr.setMeta('untracked', true))); view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); canvas.scrollTop = top; const n = T.changes(view.state.doc).length - had; toast(`${f.name} was changed by another program. You see the new version${n > 0 ? `, with ${n} new tracked change${n > 1 ? 's' : ''}` : ''}${m.kept ? '. Your own unsaved changes are still here' : ''}.`, 9000, ['Undo', () => run(undo)]); } return m.kept ? 'kept' : 'done';
 }
 async function newPaper(j?: Journal) { await flush(); wipe(); await setPaper(j ? journalPaper(j) : blankDoc(), crypto.randomUUID(), j ? `${j.short} paper` : 'Untitled paper'); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }
 async function newBook() { await flush(); wipe(); await setPaper(blankBook(), crypto.randomUUID(), 'Untitled book'); if (!view$.nav) { view$.nav = true; applyView(); } view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }

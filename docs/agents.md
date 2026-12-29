@@ -6,7 +6,7 @@ TexPaper comes with one command, `texpaper`, that reads, changes, checks and exp
 
 In the installed app, choose **File > Connect an AI agent…**. It shows the exact line for Claude Code, the settings for Claude Desktop, Cursor and other MCP clients, and the path of the command, each with a Copy button.
 
-From the code, run `npm install && npm run cli`, and use `node dist-cli/texpaper.mjs` for the command. For Claude Code:
+From the code, run `npm install && npm run build`, and use `node dist-cli/texpaper.mjs` for the command. For Claude Code:
 
 ```bash
 claude mcp add --scope user --transport stdio texpaper -- node /path/to/ieee-paper-editor/dist-cli/texpaper.mjs mcp
@@ -15,9 +15,10 @@ claude mcp add --scope user --transport stdio texpaper -- node /path/to/ieee-pap
 ## How it behaves
 
 - **Edits are tracked changes.** They carry the name of the agent, and you accept or reject them in Review. Every edit is checked before it is saved: accepting it must give the text that was asked for, and rejecting it the old text. `--no-track` turns recording off. Changes of format, such as a figure's width, and added references are not recorded.
-- **It works on the saved file.** Save in the app before you ask for something. When the file changes, the open app shows the new version, and one `Ctrl+Z` takes it back. If you have unsaved work at that moment, the app asks which version to keep.
+- **It works on the saved file.** An agent does not see what you have not saved, so save before you ask for something. When the file changes, the open app shows the new version, and one `Ctrl+Z` takes it back. Unsaved words of yours stay, and the changes of the file come in beside them. Only when both changed the same block does the app ask which version to keep.
 - **Text goes in and out as LaTeX.** `read` shows each block with a handle such as `[3fa9c1]`, and the other commands take that handle. It is made from the content, so it stays valid while other places change. Once the block itself has changed, the old handle is refused, and an agent cannot overwrite words it has not seen.
-- **Mistakes are refused with a reason**, such as a lone `%`, a brace that is not closed, a label that is used twice, or the deletion of a reference that is still cited.
+- **Several agents can work on one paper.** Changes to a file are made one after the other, so none is lost.
+- **Mistakes are refused with a reason**, such as a lone `%` or `$`, a brace that is not closed, a label that is used twice, or the deletion of a reference that is still cited.
 - **Your papers stay on your computer.** An agent, however, sends what it reads to the company that runs it.
 
 ## Commands

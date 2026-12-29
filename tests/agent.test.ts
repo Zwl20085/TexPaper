@@ -3,13 +3,15 @@ import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { lockOf } from '../desktop/lock.js';
 import '../src/agent/env';
 import { blocksOf } from '../src/agent/blocks';
 import { openPaper } from '../src/agent/file';
 import { checkArgs } from '../src/agent/mcp';
 import { OPS } from '../src/agent/ops';
 
+vi.setConfig({ testTimeout: 30000 }); // LaTeX takes its time on a busy computer.
 const dir = mkdtempSync(path.join(os.tmpdir(), 'texpaper-agent-')), P = (n: string) => path.join(dir, n); let no = 0;
 const op = async (name: string, a: Record<string, unknown>, who = 'Bot') => { const o = OPS.find((x) => x.name === name)!; checkArgs(o, a); return o.run(a, who); };
 const words = async (f: string) => blocksOf((await openPaper(f)).doc).map((b) => b.latex).join('\n');
@@ -83,5 +85,21 @@ describe('commands for AI agents', () => {
     const ask = [{ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } } }, { method: 'notifications/initialized' }, { id: 2, method: 'tools/list' }, { id: 3, method: 'server/discover', params: { _meta: meta } }, { id: 4, method: 'tools/call', params: { name: 'read', arguments: { file: 'none.texpaper' }, _meta: meta } }, { id: 5, method: 'nope' }, { id: 6, method: 'tools/list', params: { _meta: { ...meta, [`${M}protocolVersion`]: '1999-01-01' } } }];
     const r = spawnSync('node', ['dist-cli/texpaper.mjs', 'mcp'], { input: ask.map((m) => JSON.stringify({ jsonrpc: '2.0', ...m })).join('\n'), encoding: 'utf8' }).stdout.trim().split('\n').map((l) => JSON.parse(l)); expect(r.map((m) => m.id)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(r[0].result.protocolVersion).toBe('2025-06-18'); expect(r[1].result.tools).toHaveLength(OPS.length); expect(r[1].result.resultType).toBeUndefined(); expect(r[2].result).toMatchObject({ supportedVersions: ['2026-07-28'], resultType: 'complete' }); expect(r[3].result.isError).toBe(true); expect(r[4].error.code).toBe(-32601); expect(r[5].error.code).toBe(-32022);
+  });
+  it('changes that come at the same moment are all kept, also after a command was stopped', async () => {
+    const f = await paper(), k = [1, 2, 3, 4, 5, 6]; await op('insert', { file: f, latex: k.map((i) => `Number a${i}.`).join(' '), track: false }); const { existsSync } = await import('node:fs'), dead = spawnSync(process.execPath, ['-e', '']).pid;
+    const lock = await lockOf(f); writeFileSync(lock, `${dead} x`);
+    await Promise.all(k.map((i) => op('replace', { file: f, find: `Number a${i}`, with: `Number b${i}` }))); expect(await words(f)).toContain('Number b1. Number b2. Number b3. Number b4. Number b5. Number b6.'); expect(existsSync(lock)).toBe(false);
+  });
+  it('rejecting the changes of one author keeps those of another below them', async () => {
+    const f = await paper(); await op('insert', { file: f, latex: 'The ripple is small.', track: false }); await op('replace', { file: f, find: 'is small', with: 'is very small', author: 'A' }); await op('replace', { file: f, find: 'very small', with: 'tiny', author: 'B' }); expect(await words(f)).toContain('ripple is tiny.');
+    await op('resolve_changes', { file: f, action: 'reject', author: 'B' }); expect(await words(f)).toContain('ripple is very small.'); expect(await op('changes', { file: f })).toMatch(/^1 tracked change\n1\. A inserted “very”/);
+  });
+  it('finds the first words of the paper, and refuses half math, half entries and wrong numbers', async () => {
+    const f = await paper(), no = (n: string, a: object, re: RegExp) => expect(op(n, { file: f, ...a })).rejects.toThrow(re); await op('replace', { file: f, find: 'Losses fall', with: 'Gains rise' }); expect(await words(f)).toContain('Gains rise by');
+    await no('replace', { find: '$x$', with: '$x' }, /no partner/); await no('edit', { block: 'title', latex: 'A $5 part' }, /no partner/); await no('insert', { latex: 'With \\(x here.' }, /do not match/); await op('insert', { file: f, latex: 'It costs \\$5.\n\nAnd $a \\$ b$.' });
+    await no('add_references', { bibtex: '@article{ok1, title={Whole}}\n@article{cut, author={Li, W.}, title={Broke' }, /entry cut is cut off/); expect(await op('add_references', { file: f, bibtex: '@misc{t1, title="A (b) {C}", year=2020}' })).toMatch(/t1 has no author\./);
+    await no('read', { max: Number('abc') }, /number above 0/); await no('export', { to: P('none/x.tex') }, /there is no folder/); const bad = P('bad.texpaper'); writeFileSync(bad, 'not a zip'); await expect(op('read', { file: bad })).rejects.toThrow(/damaged, or it is not a paper\.$/);
+    const { chmodSync } = await import('node:fs'); chmodSync(f, 0o444); await no('edit', { block: 'title', latex: 'New' }, /read-only/); chmodSync(f, 0o644);
   });
 });

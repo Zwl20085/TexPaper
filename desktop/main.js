@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFi
 import path from 'node:path';
 import { authorName, Files, hash, paperIn, writeWhole } from './files.js';
 import { jobFolder, runJob } from './job.js';
+import { locked as oneAtATime } from './lock.js';
 import { startUpdates } from './updates.js';
 
 const here = import.meta.dirname, ORIGIN = 'app://editor';
@@ -129,17 +130,18 @@ handle('open', async (w) => { const r = await dialog.showOpenDialog(w, { filters
 handle('adopt', async (w, id, p, sum) => { if (paperIn(p) && files.seen(p)) await files.set(id, { path: p, sum, disk: files.seen(p) }); });
 handle('current', (w, id) => { const s = wins.get(w); if (s) s.id = id; const f = files.get(id); w.setTitle(f ? `${path.basename(f.path)} - ${app.name}` : app.name); return f ? { name: path.basename(f.path), folder: path.dirname(f.path), sum: f.sum } : null; });
 handle('save', async (w, id, data, sum, name, as) => {
-  const buf = Buffer.from(data); let f = files.get(id), p = as ? '' : f?.path ?? '';
+  const buf = Buffer.from(data); let f = files.get(id), p = as ? '' : f?.path ?? '', there = null; const now = () => readFile(p).then(hash, (e) => (e.code === 'ENOENT' ? '' : 'unreadable'));
   if (p) {
-    const there = await readFile(p).then(hash, (e) => (e.code === 'ENOENT' ? '' : 'unreadable'));
-    if (there && there !== f.disk && there !== hash(buf)) { const { response } = await dialog.showMessageBox(w, { type: 'warning', message: `${path.basename(p)} was changed by someone else or another program.`, detail: 'Saving here replaces those changes.', buttons: ['Save as a new file…', 'Replace the file', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true }); if (response === 2) return null; if (response === 0) p = ''; }
+    there = await now();
+    if (there && there !== f.disk && there !== hash(buf)) { const { response } = await dialog.showMessageBox(w, { type: 'warning', message: `${path.basename(p)} was changed by someone else or another program.`, detail: 'Saving here replaces those changes.', buttons: ['Save as a new file…', 'Replace the file', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true }); if (response === 2) return null; if (response === 0) { p = ''; there = null; } }
   }
   if (!p) {
     const dir = f && (await stat(path.dirname(f.path)).catch(() => null)) ? path.dirname(f.path) : app.getPath('documents');
     const r = await dialog.showSaveDialog(w, { defaultPath: path.join(dir, name), filters: [{ name: 'Paper', extensions: ['texpaper'] }] }); if (r.canceled || !r.filePath) return null; p = paperIn(r.filePath) ? r.filePath : `${r.filePath}.texpaper`;
   }
   const fresh = p !== f?.path; saving.add(id);
-  try { await writeWhole(p, buf); await files.set(id, { path: p, sum, disk: hash(buf) }); } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; } finally { saving.delete(id); }
+  // An agent may have written since the look above. Then the question comes first.
+  try { if (await oneAtATime(p, async () => { if (there !== null && await now() !== there) return true; await writeWhole(p, buf); await files.set(id, { path: p, sum, disk: hash(buf) }); return false; }, 15000)) return { changed: true }; } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; } finally { saving.delete(id); }
   app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh };
 });
 // An AI agent, a colleague or a sync program may write the file while the paper is open.
@@ -150,7 +152,7 @@ async function look() {
     const h = await readFile(f.path).then(hash, () => ''); if (!h || saving.has(s.id) || files.get(s.id)?.path !== f.path) continue; looked.set(s.id, mark); if (h !== files.get(s.id).disk && real(w)) w.webContents.send('changed');
   }
 }
-handle('reread', async (_w, id) => { const f = files.get(id); if (!f) return null; try { return { ...await give(f.path), id: '' }; } catch { return null; } });
+handle('reread', async (_w, id) => { const f = files.get(id); if (!f) return null; try { const g = await give(f.path); return { ...g, id: '', own: g.id === id }; } catch { return null; } });
 /** How a terminal or an AI agent starts the command that comes with this app. */
 handle('agent', () => { const inside = existsSync(path.join(here, 'cli')), cli = inside ? path.join(here, 'cli', 'texpaper.mjs') : path.join(here, '..', 'dist-cli', 'texpaper.mjs'), bin = process.platform === 'win32' ? path.join(path.dirname(process.execPath), 'bin', 'texpaper.cmd') : path.join(process.resourcesPath, 'bin', 'texpaper'); return { command: process.execPath, args: [cli, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' }, terminal: inside && existsSync(bin) ? bin : '' }; });
 handle('dropped', async (w, p) => { if (!paperIn(p)) return null; return give(p); });

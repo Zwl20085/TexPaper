@@ -5,6 +5,7 @@ directories: { output: out, buildResources: build }
 files:
   - main.js
   - files.js
+  - lock.js
   - updates.js
   - preload.cjs
   - job.js

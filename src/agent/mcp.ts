@@ -9,7 +9,7 @@ export const schemaOf = (o: Op) => ({ type: 'object', properties: Object.fromEnt
 /** Checks what was given, so that a wrong name gives a plain answer. */
 export function checkArgs(o: Op, a: Record<string, unknown>) {
   for (const k of Object.keys(a)) if (!Object.hasOwn(o.params, k)) fail(`${o.name} has no “${k}”. It takes: ${Object.keys(o.params).join(', ')}`);
-  for (const [k, p] of Object.entries(o.params)) { const v = a[k]; if (v === undefined || v === null) { if (p.need) fail(`${o.name} needs “${k}”: ${p.about}`); delete a[k]; continue; } const ok = p.type === 'strings' ? Array.isArray(v) && v.every((x) => typeof x === 'string') && (v.length > 0 || !p.need) : typeof v === p.type; if (!ok) fail(`“${k}” has to be ${p.type === 'strings' ? 'a list of texts' : `a ${p.type}`}.`); if (p.one && !p.one.includes(v as string)) fail(`“${k}” has to be one of: ${p.one.join(', ')}`); }
+  for (const [k, p] of Object.entries(o.params)) { const v = a[k]; if (v === undefined || v === null) { if (p.need) fail(`${o.name} needs “${k}”: ${p.about}`); delete a[k]; continue; } const ok = p.type === 'strings' ? Array.isArray(v) && v.every((x) => typeof x === 'string') && (v.length > 0 || !p.need) : p.type === 'number' ? typeof v === 'number' && v > 0 && v < Infinity : typeof v === p.type; if (!ok) fail(`“${k}” has to be ${p.type === 'strings' ? 'a list of texts' : p.type === 'number' ? 'a number above 0' : `a ${p.type}`}.`); if (p.one && !p.one.includes(v as string)) fail(`“${k}” has to be one of: ${p.one.join(', ')}`); }
 }
 export async function serve(version: string, author: string) {
   const info = { name: 'texpaper', title: 'TexPaper', version }; let who = '';

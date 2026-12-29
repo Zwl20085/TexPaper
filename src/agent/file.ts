@@ -28,12 +28,19 @@ class Kept extends Assets {
 }
 
 export interface Paper { path: string; name: string; doc: PMNode; assets: Assets; /** Of the file as it was read. */ disk: string; missing: string[]; own: boolean }
+/** Writes a file, with plain words when that is not possible. */
+export async function writeOut(to: string, data: Uint8Array | string): Promise<void> {
+  const dir = path.dirname(to); if (!(await stat(dir).then((s) => s.isDirectory(), () => false))) fail(`Not written: there is no folder ${dir}`);
+  // A new file takes the place of the old one, which a write protection would not stop on every system.
+  const old = await stat(to).catch(() => null); if (old?.isDirectory()) fail(`Not written: ${to} is a folder`); if (old && !(old.mode & 0o222)) fail(`Not written: ${to} is read-only.`);
+  try { await writeWhole(to, data); } catch (e) { const c = (e as NodeJS.ErrnoException).code; fail(`Not written: ${c === 'ENOSPC' ? 'the disk is full' : c === 'EACCES' || c === 'EPERM' || c === 'EROFS' ? `${to} may not be written` : (e as Error).message}.`); }
+}
 const words = (e: unknown, p: string) => { const c = (e as NodeJS.ErrnoException).code; return c === 'ENOENT' ? `There is no file ${p}` : c === 'EISDIR' ? `${p} is a folder` : (e as Error).message; };
 export async function openPaper(file: string): Promise<Paper> {
   const p = path.resolve(file); if (!/\.(texpaper|zip|tex)$/i.test(p)) fail(`${path.basename(p)}: only .texpaper, .zip and .tex files can be read. A .docx cannot be opened.`);
   let data: Buffer; try { data = await readFile(p); } catch (e) { return fail(words(e, p)); }
   const own = /\.texpaper$/i.test(p), name = path.basename(p).replace(/\.\w+$/, ''), read = async (d: Uint8Array, n: string, strict: boolean) => { const assets = new Kept(strict); return { assets, ...await openFile(new File([d as BlobPart], n), assets) }; };
-  let r; try { r = await read(data, path.basename(p), own); } catch (e) { return fail(`${path.basename(p)} could not be opened: ${(e as Error).message}`); }
+  let r; try { r = await read(data, path.basename(p), own); } catch (e) { return fail(`${path.basename(p)} could not be opened: ${/zip|corrupt|end of data/i.test((e as Error).message) ? 'the file is damaged, or it is not a paper.' : (e as Error).message}`); }
   return { path: p, name, doc: r.doc, assets: r.assets, disk: hash(data), missing: r.missing, own };
 }
 const exists = (p: string) => stat(p).then(() => true, () => false);
@@ -41,8 +48,9 @@ const exists = (p: string) => stat(p).then(() => true, () => false);
 export async function savePaperFile(p: Paper, doc: PMNode, to = p.path): Promise<void> {
   if (!/\.texpaper$/i.test(to)) fail('Changes can only be written to a .texpaper file. Use "import" to make one from a .tex file or a .zip.');
   const lost = [...usedAssets(doc)].filter((n) => !p.assets.get(n)); if (lost.length && p.own) fail(`Not written: these pictures could not be read, and writing would lose them: ${lost.join(', ')}`);
+  const data = new Uint8Array(await (await toZip(doc, p.assets)).arrayBuffer());
   if (to === p.path) { const now = await readFile(to).then(hash, () => ''); if (now !== p.disk) fail('Not written: the file was changed by someone else a moment ago. Read it again, then repeat the change.'); } else if (await exists(to)) fail(`${to} exists already. Choose another name.`);
-  const data = new Uint8Array(await (await toZip(doc, p.assets)).arrayBuffer()); await writeWhole(to, data); p.disk = hash(data);
+  await writeOut(to, data); p.disk = hash(data);
 }
 export async function addPicture(a: Assets, file: string): Promise<string> {
   let d: Uint8Array; try { d = new Uint8Array(await readFile(file)); } catch (e) { return fail(words(e, file)); }

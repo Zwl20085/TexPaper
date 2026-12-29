@@ -5,7 +5,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { writeWhole } from '../../desktop/files.js';
 import { abbreviations, lengths, links, writing } from '../assist';
 import { Assets } from '../assets';
-import { formatEntry, parseBibtex, parseRis } from '../bibtex';
+import { formatEntry, parseBibtex, parseRis, type BibEntry } from '../bibtex';
 import { blankBook } from '../book';
 import { texError, texLost, texOverfull, texTall } from '../engine';
 import { checkPaper, headerName, journalLayout, journalOf, journalPaper, JOURNALS } from '../journals';
@@ -19,8 +19,9 @@ import { blocksOf, findHeading, inSection, pick, toText, type Block } from './bl
 import { addReferences, change, insertBlocks, parseBlocks, parseInline, removeBlocks, replaceBlock, setAttrs, setText } from './edit';
 import { setAuthor } from './env';
 import { fail } from './fail';
-import { addPicture, openPaper, savePaperFile, type Paper } from './file';
+import { addPicture, openPaper, savePaperFile, writeOut, type Paper } from './file';
 import { projectFile, wordFile } from './host';
+import { locked } from '../../desktop/lock.js';
 import { pagesOf, typeset } from './tex';
 
 type Kind = 'string' | 'boolean' | 'number' | 'strings';
@@ -36,15 +37,17 @@ const EDIT: Record<string, Param> = {
 };
 const N = schema.nodes, JIDS = JOURNALS.map((j) => j.id);
 const tracking = (a: Args) => a.track !== false, plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const line = (b: Block) => `[${b.handle}] ${b.kind}${b.num ? ` ${b.num}` : ''}${b.changed ? ' (has tracked changes)' : ''}`;
+const line = (b: Block) => `[${b.handle}] ${b.kind}${b.num ? ` ${b.num}` : ''}${b.changed ? ' (has tracked changes)' : ''}${b.node.isTextblock && b.node.attrs.tc?.kind === 'del' && b.latex ? ' (its end is struck: accepted, it joins the next paragraph)' : ''}`;
 const show = (b: Block, format: string, doc: PMNode) => `${line(b)}\n${format === 'text' ? toText(b.node, computeNumbering(doc), b.pos) : b.latex || '(empty)'}`;
 /** The blocks that are not in the old paper, or read differently now. */
 function fresh(old: PMNode, doc: PMNode): string {
   const was = new Map(blocksOf(old).map((b) => [b.handle, b.latex + b.changed])); const l = blocksOf(doc).filter((b) => was.get(b.handle) !== b.latex + b.changed); return l.length ? `\n\nNow reads:\n${l.slice(0, 12).map((b) => show(b, 'latex', doc)).join('\n\n')}${l.length > 12 ? `\n\n… and ${l.length - 12} more` : ''}` : '';
 }
 async function edit(a: Args, who: string, f: (p: Paper) => Promise<{ doc: PMNode; said: string; notes?: string[] }> | { doc: PMNode; said: string; notes?: string[] }): Promise<string> {
+  return locked(a.file, async () => {
   setAuthor(a.author || who); const p = await openPaper(a.file); if (!p.own) fail('Changes need a .texpaper file. Make one with "import" first.');
   const r = await f(p); if (r.doc.eq(p.doc)) return 'Nothing changed: the paper reads like this already.'; const old = p.doc; await savePaperFile(p, r.doc); return `${r.said}${r.notes?.length ? `\nNote: ${r.notes.join('\nNote: ')}` : ''}${fresh(old, r.doc)}`;
+  }).catch((e) => ((e as { code?: string }).code === 'LOCKED' ? fail(`Not written: ${(e as Error).message}.`) : Promise.reject(e)));
 }
 const sourceText = async (v: string | undefined, file: string | undefined, what: string): Promise<string> => { if (v) return v; if (!file) return fail(`Give ${what}.`); return readFile(file, 'utf8').catch(() => fail(`There is no file ${file}`)); };
 /** Where a block goes: next to another one, or at the end of a section. */
@@ -100,8 +103,8 @@ export const OPS: Op[] = [
     const refs = l.filter((b) => b.kind === 'reference'), rest = l.filter((b) => b.kind !== 'reference'); let r = refs.length ? removeBlocks(p.doc, refs, { track: false }) : { doc: p.doc, notes: [] as string[] }; if (rest.length) r = removeBlocks(r.doc, rest, { track: tracking(a) }); return { ...r, said: `Removed ${plural(l.length, 'block')}${rest.length && tracking(a) ? ', as a tracked change' : ''}.` };
   }) },
   { name: 'add_references', writes: true, about: 'Add references from BibTeX or RIS. They are set in IEEE style. Returns the keys to use in \\cite{key}. A key that exists already is left as it is.', params: { file: FILE, bibtex: { type: 'string', about: 'BibTeX or RIS entries. On the command line, - reads them from standard input' }, from: { type: 'string', about: 'Path of a .bib or .ris file, instead of bibtex' } }, run: (a, who) => edit(a, who, async (p) => {
-    const src = await sourceText(a.bibtex, a.from, 'bibtex or from'), found = parseBibtex(src), items = (found.length ? found : parseRis(src)).map(formatEntry); if (!items.length) fail('No BibTeX or RIS entry was found.'); const have = new Set(blocksOf(p.doc).filter((b) => b.kind === 'reference').map((b) => b.node.attrs.id)), add = items.filter((n) => !have.has(n.attrs.id) && have.add(n.attrs.id)); const old = items.length - add.length;
-    if (!add.length) fail(`All of these are in the paper already: ${items.map((n) => n.attrs.id).join(', ')}`); return { doc: addReferences(p.doc, add), said: `Added ${plural(add.length, 'reference')}: ${add.map((n) => `\\cite{${n.attrs.id}}`).join(', ')}.`, notes: old ? [`${old} left out, because the key is in the paper already.`] : [] };
+    const src = await sourceText(a.bibtex, a.from, 'bibtex or from'), cut = cutOff(src); if (cut) fail(`The entry ${cut} is cut off or its braces do not match. Nothing was added.`); const found = parseBibtex(src), items = (found.length ? found : parseRis(src)).map(formatEntry); if (!items.length) fail('No BibTeX or RIS entry was found.'); const have = new Set(blocksOf(p.doc).filter((b) => b.kind === 'reference').map((b) => b.node.attrs.id)), add = items.filter((n) => !have.has(n.attrs.id) && have.add(n.attrs.id)); const old = items.length - add.length;
+    if (!add.length) fail(`All of these are in the paper already: ${items.map((n) => n.attrs.id).join(', ')}`); return { doc: addReferences(p.doc, add), said: `Added ${plural(add.length, 'reference')}: ${add.map((n) => `\\cite{${n.attrs.id}}`).join(', ')}.`, notes: [...thin(found, new Set(add.map((n) => n.attrs.id))), ...(old ? [`${old} left out, because the key is in the paper already.`] : [])] };
   }) },
   { name: 'add_figure', writes: true, about: 'Add a figure from picture files: PNG, JPG, PDF, SVG, EMF, WMF or TIFF. Several files make subfigures.', params: { file: FILE, picture: { type: 'strings', about: 'Paths of the pictures', need: true, bare: true }, caption: { type: 'string', about: 'Caption, as LaTeX', need: true }, label: { type: 'string', about: 'Label for \\ref, such as fig:setup' }, wide: { type: 'boolean', about: 'Span both columns' }, after: { type: 'string', about: 'Handle of the block it goes after' }, before: { type: 'string', about: 'Handle of the block it goes before' }, section: { type: 'string', about: 'Goes at the end of this section' }, ...EDIT }, run: (a, who) => edit(a, who, async (p) => {
     if (a.label && !/^[\w:.-]+$/.test(a.label)) fail('A label holds only letters, digits and : . _ -'); const at = place(p.doc, a), images = []; for (const f of a.picture as string[]) images.push({ asset: await addPicture(p.assets, f), width: a.picture.length > 1 ? 0.48 : 1, sub: '' });
@@ -117,7 +120,7 @@ export const OPS: Op[] = [
   } },
   { name: 'resolve_changes', writes: true, about: 'Accept or reject tracked changes: all of them, those of one author, or single ones by their number in "changes". Accepting is normally up to the author of the paper, so do it only when asked to.', params: { file: FILE, action: { type: 'string', one: ['accept', 'reject'], about: 'accept or reject', need: true, bare: true }, author: { type: 'string', about: 'Only the changes of this person' }, number: { type: 'strings', about: 'Only the changes with these numbers' } }, run: (a, who) => edit({ ...a, author: '' }, who, (p) => {
     const nos = a.number?.length ? new Set((a.number as string[]).map(Number)) : null, all = changes(p.doc), l = all.filter((c, i) => (!a.author || c.author === a.author) && (!nos || nos.has(i + 1))); if (!l.length) fail('No tracked change fits.'); const yes = a.action === 'accept'; let s = EditorState.create({ doc: p.doc });
-    if (l.length === all.length) s = s.apply(settle(s, 0, s.doc.content.size, yes, true)); else for (const c of l.reverse()) s = s.apply(settle(s, c.from, c.to, yes)); return { doc: s.doc, said: `${yes ? 'Accepted' : 'Rejected'} ${plural(l.length, 'change')}.` };
+    if (!nos && !a.author) s = s.apply(settle(s, 0, s.doc.content.size, yes, true)); else for (const c of l.reverse()) s = s.apply(settle(s, c.from, c.to, yes)); return { doc: s.doc, said: `${yes ? 'Accepted' : 'Rejected'} ${plural(l.length, 'change')}.` };
   }) },
   { name: 'check', about: 'Look for problems: whether LaTeX builds it and how many pages it has, the rules of the journal, references that are never cited, figures that are never mentioned, abbreviations that are not explained, and points of style. Run it after editing.', params: { file: FILE }, async run(a) {
     const p = await openPaper(a.file), d = p.doc, b = await build(p), list = blocksOf(d), out = ['LaTeX:', ...(b.problems.length ? b.problems.map((x) => `- ${x}`) : [`- builds without problems, ${plural(b.pages, 'page')}`])]; if (b.problems.length && b.pages) out.push(`- ${plural(b.pages, 'page')}`);
@@ -129,7 +132,7 @@ export const OPS: Op[] = [
     const p = await openPaper(a.file), zip = async () => new Uint8Array(await (await toZip(p.doc, p.assets)).arrayBuffer()); let data: Uint8Array | string, notes: string[] = [];
     if (ext === '.pdf') { const b = await build(p); if (b.bad) return fail(`No PDF was written. ${b.problems.join('; ')}`); data = b.pdf!; notes = [plural(b.pages, 'page'), ...b.problems]; } else if (ext === '.docx') { if (p.missing.length) notes.push(`Missing pictures: ${p.missing.join(', ')}`); const r = await wordFile(await zip()); data = r.data; notes.push(...r.warnings); }
     else if (ext === '.zip') { if (p.missing.length) fail(`These pictures could not be read: ${p.missing.join(', ')}`); data = await zip(); } else if (ext === '.tex') data = toLatex(p.doc).tex; else { const num = computeNumbering(p.doc); data = blocksOf(p.doc, num).map((b) => `${b.num ? `${b.num} ` : ''}${toText(b.node, num, b.pos)}`.trim()).filter(Boolean).join('\n\n') + '\n'; }
-    await writeWhole(to, data); return `Wrote ${to}${notes.length ? `\n- ${notes.join('\n- ')}` : ''}`;
+    await writeOut(to, data); return `Wrote ${to}${notes.length ? `\n- ${notes.join('\n- ')}` : ''}`;
   } },
   { name: 'new', writes: true, about: 'Make a new, empty paper for a journal, or a book.', params: { file: { ...FILE, about: 'Path of the .texpaper file to make' }, journal: { type: 'string', one: [...JIDS, 'book', 'none'], about: 'Journal, or book for a Wiley-IEEE Press book' }, title: { type: 'string', about: 'Title' } }, async run(a) {
     const j = JOURNALS.find((x) => x.id === a.journal); let doc = a.journal === 'book' ? blankBook() : j ? journalPaper(j) : blankDoc(); if (a.title) doc = setText(doc, 0, parseInline(a.title, doc, 'title'), { track: false }); const p: Paper = { path: '', name: '', doc, assets: new Assets(), disk: '', missing: [], own: true };
@@ -149,6 +152,14 @@ function put(doc: PMNode, b: Block, latex: string, track: boolean): { doc: PMNod
   const { nodes, bib, notes, labels } = parseBlocks(latex, doc); if (bib.length) fail('Add references with "add_references".'); const pics = new Set([...usedAssets(doc)]), extra = new Set<string>(); for (const n of nodes) if (n.type === N.figure) for (const i of n.attrs.images) if (!pics.has(i.asset)) extra.add(i.asset); if (extra.size) fail(`The paper has no picture ${[...extra].join(', ')}. Add it with "add_figure".`);
   const r = replaceBlock(doc, b.pos, nodes, labels, { track }); return { doc: r.doc, notes: [...notes, ...r.notes, ...unknown(r.doc, nodes)] };
 }
+/** The first BibTeX entry that does not end, by its key. */
+function cutOff(src: string): string {
+  const starts = [...src.matchAll(/^[ \t]*@(\w+)\s*([{(])\s*([^\s,={}()]*)/gm)].filter((m) => !/^(comment|preamble)$/i.test(m[1])); return starts.find((m, k) => {
+    const end = starts[k + 1]?.index ?? src.length; let d = 0, i = m.index + m[0].indexOf(m[2]) + 1; for (; i < end; i++) { const c = src[i]; if (c === '\\') i++; else if (c === '{') d++; else if (c === '}' && d) d--; else if (!d && c === (m[2] === '{' ? '}' : ')')) return false; } return true;
+  })?.[3] ?? '';
+}
+/** Entries without the parts that every reference has. */
+const thin = (l: BibEntry[], added: Set<string>) => l.filter((e) => added.has(e.key)).flatMap((e) => { const no = [!e.f.author && !e.f.editor && !e.f.organization && !e.f.institution && 'author', !e.f.title && 'title', !e.f.year && !e.f.date && 'year'].filter(Boolean); return no.length ? [`${e.key} has no ${no.join(', no ')}.`] : []; });
 /** Citations and references in new text that lead nowhere. */
 function unknown(doc: PMNode, nodes: PMNode[]): string[] {
   const t = new Set(computeNumbering(doc).targets.keys()); doc.descendants((n) => { if (n.type === N.bibitem) t.add(n.attrs.id); return !n.isTextblock; }); for (const n of nodes) if (n.attrs.id) t.add(n.attrs.id); const c = new Set<string>(), r = new Set<string>();

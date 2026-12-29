@@ -21,7 +21,7 @@ export function acceptedDoc(doc: PMNode): { doc: PMNode; from: Map<number, numbe
   const kids: PMNode[] = [], from = new Map<number, number>(); let at = 0; const put = (n: PMNode, p: number) => { kids.push(n); from.set(at, p); at += n.nodeSize; };
   doc.forEach((n, p, i) => { if (n.type.name === 'bibliography' && kids.length === 5) put(schema.nodes.paragraph.create(), -1); const k = accepted(n); if (k) put(k, p); else if (i < 5 || n.type.name === 'bibliography') put(n.type.createAndFill(n.attrs)!, p); }); return { doc: doc.type.create(doc.attrs, kids), from };
 }
-const clean = (s: string) => s.replace(/ch\d+@/g, '').replace(/\\label\{ix:\d+\}/g, '').replace(/^\\emptyline$/, '').replace(/^\\(mainmatter|appendix|appendices)\n/gm, '').trim();
+const clean = (s: string) => s.replace(/ch\d+@/g, '').replace(/\\label\{ix:\d+\}/g, '').replace(/\\IEEEPARstart\{([^{}]*)\}\{([^{}]*)\}(?!\\fsize)/g, '$1$2').replace(/\\shortstart\{\}/g, '').replace(/^\\emptyline$/, '').replace(/^\\(mainmatter|appendix|appendices)\n/gm, '').trim();
 /** The LaTeX of a line of text that has no place of its own in the output, such as a reference. */
 const lineTex = (n: PMNode, num: Numbering) => { const b = blankDoc(), N = schema.nodes, one = N.doc.create({ ...b.attrs, layout: { dropCap: false }, preamble: '' }, [0, 1, 2, 3, 4].map((i) => b.child(i)).concat(N.paragraph.create(null, accepted(n)?.content), b.lastChild!)); return clean(toLatex(one, { numbering: num }).parts.find(([p]) => p >= [0, 1, 2, 3, 4].reduce((a, i) => a + one.child(i).nodeSize, 0))?.[1] ?? ''); };
 const isChanged = (n: PMNode) => { let hit = !!n.attrs.tc; n.descendants((c) => { if (c.attrs.tc || c.marks.some((m) => m.type.name === 'ins' || m.type.name === 'del')) hit = true; return !hit; }); return hit; };

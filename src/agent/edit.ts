@@ -9,12 +9,17 @@ import { acceptedDoc } from './blocks';
 import { fail } from './fail';
 
 const N = schema.nodes;
+const CODE = /\\begin\{(algorithm|algorithmic|tikzpicture|lstlisting|verbatim)/;
 /** LaTeX from an agent, as blocks of the paper. */
 export function parseBlocks(latex: string, doc: PMNode): { nodes: PMNode[]; bib: PMNode[]; notes: string[]; /** Labels that the LaTeX itself gives. */ labels: Set<string> } {
   const src = latex.replace(/\r\n?/g, '\n').replace(/^\s*\n|\s+$/g, ''); if (!src.trim()) fail('The LaTeX is empty. Use "delete" to remove a block.');
   if (/\\documentclass|\\begin\{document\}/.test(src)) fail('Give only the LaTeX of the blocks, without \\documentclass or \\begin{document}.');
-  const bare = /(^|[^\\])%/m.exec(src); if (bare && !/\\begin\{(algorithm|algorithmic|tikzpicture|lstlisting|verbatim)/.test(src)) fail('A bare % starts a comment in LaTeX and hides the rest of the line. Write \\% for a percent sign, and leave comments out.');
+  const bare = /(^|[^\\])%/m.exec(src); if (bare && !CODE.test(src)) fail('A bare % starts a comment in LaTeX and hides the rest of the line. Write \\% for a percent sign, and leave comments out.');
   let d = 0; for (let i = 0; i < src.length; i++) { if (src[i] === '\\') i++; else if (src[i] === '{') d++; else if (src[i] === '}') d--; if (d < 0) break; } if (d) fail('The braces { } in this LaTeX do not match.');
+  if (!CODE.test(src)) for (const part of src.split(/\n\s*\n/)) {
+    let dollars = 0; const n: Record<string, number> = {}; for (let i = 0; i < part.length; i++) if (part[i] === '\\') { i++; n[part[i]] = (n[part[i]] ?? 0) + 1; } else if (part[i] === '$') dollars++;
+    if (dollars % 2) fail('A $ in this LaTeX has no partner, so the text after it would become math. Write \\$ for a dollar sign.'); if ((n['('] ?? 0) !== (n[')'] ?? 0) || (n['['] ?? 0) !== (n[']'] ?? 0)) fail('\\( and \\), or \\[ and \\], do not match in this LaTeX.');
+  }
   for (const m of src.matchAll(/\\begin\{(\w+\*?)\}/g)) if (src.split(`\\begin{${m[1]}}`).length !== src.split(`\\end{${m[1]}}`).length) fail(`\\begin{${m[1]}} and \\end{${m[1]}} do not match.`);
   const head = isBook(doc) ? toLatex(doc).tex.split('\\begin{document}')[0] : ''; const p = parseLatex(`${head}\\begin{document}\n\\maketitle\n${src}\n\\end{document}`); const nodes: PMNode[] = [], bib: PMNode[] = [];
   p.forEach((n, _o, i) => { if (i < 5) return; if (n.type === N.bibliography) n.forEach((b) => bib.push(b)); else nodes.push(n); }); if (!nodes.length || nodes.length === 1 && nodes[0].type === N.paragraph && !nodes[0].content.size) { nodes.length = 0; if (!bib.length) fail('Nothing in this LaTeX could be placed in the paper.'); }

@@ -1,4 +1,5 @@
 import glyphs from '../data/glyphs.json';
+import hanzi from '../data/hanzi.json';
 export const GLYPHS = glyphs as unknown as Record<string, [number, string]>;
 /** Symbols the TeX fonts lack are drawn from an outline. */
 export const glyphOf = (c: string): string => { const k = c.codePointAt(0)!.toString(16).toUpperCase(); return Object.hasOwn(GLYPHS, k) ? k : ''; };
@@ -39,6 +40,14 @@ for (const [c, m] of Object.entries(math)) text[c] = `\\ensuremath{${m === '-' ?
 const NO_T1 = /[ĦĸĿŀŉŦŧſ]/;
 const known = (c: string) => Object.hasOwn(text, c) || (/[\x20-\x7e\u00a1-\u017f]/.test(c) && !NO_T1.test(c));
 
+const HAN = /\p{Script=Han}/u, WIDE = /[\u3001-\u3011\u3014-\u301b\uff01-\uff5e]/;
+/** The Chinese font has this character. */
+const printed = (c: string) => { const k = c.codePointAt(0)!, b = k < 65536 ? (hanzi as Record<string, string>)[(k >> 8).toString(16).padStart(2, '0')] : undefined; return !!b && !!(atob(b).charCodeAt((k & 255) >> 3) & (1 << (k & 7))); };
+/** The longest piece from here on that the Chinese font can set. Full-width marks belong to it beside Chinese characters only. */
+function chinese(cs: string[], i: number): string {
+  let j = i, han = i > 0 && HAN.test(cs[i - 1]); for (; j < cs.length && (HAN.test(cs[j]) || WIDE.test(cs[j])) && printed(cs[j]); j++) if (HAN.test(cs[j])) han = true; return han ? cs.slice(i, j).join('') : '';
+}
+
 /** What is drawn in place of a character the font lacks, or null when nothing suits. */
 function substitute(c: string): string | null {
   if (Object.hasOwn(ALIAS, c)) return ALIAS[c];
@@ -65,11 +74,12 @@ export function escapeText(s: string, unsupported?: Set<string>): string {
     if (Object.hasOwn(text, c)) { out = add(out, text[c]); continue; }
     if (known(c)) { out = add(out, c); continue; }
     if (/\s/.test(c)) { out += ' '; continue; }
+    const zh = chinese(cs, i); if (zh) { out = add(out, zh); i += [...zh].length - 1; continue; }
     const gl = glyphOf(c); if (gl) { out += `\\usym{${gl}}`; if (cs[i + 1] === '\ufe0e' || cs[i + 1] === '\ufe0f') i++; continue; }
     const sc = script(c); if (sc) { out += `\\typed[\\text${sc[0]}{${sc[1] === '-' ? '\\ensuremath{-}' : sc[1]}}]{${c}}`; continue; }
     const sub = substitute(c); if (sub !== null) { out += `\\typed[{${escapeText(sub)}}]{${c}}`; continue; }
     // The file keeps characters the PDF font lacks, so saving never loses them.
-    let run = c; unsupported?.add(c); while (cs[i + 1] && cs[i + 1] > '\u017f' && !known(cs[i + 1]) && !(cs[i + 1] in GREEK) && !/\s/.test(cs[i + 1]) && !script(cs[i + 1]) && substitute(cs[i + 1]) === null) { run += cs[++i]; unsupported?.add(cs[i]); }
+    let run = c; unsupported?.add(c); while (cs[i + 1] && cs[i + 1] > '\u017f' && !known(cs[i + 1]) && !(cs[i + 1] in GREEK) && !/\s/.test(cs[i + 1]) && !script(cs[i + 1]) && substitute(cs[i + 1]) === null && !(HAN.test(cs[i + 1]) && printed(cs[i + 1]))) { run += cs[++i]; unsupported?.add(cs[i]); }
     out += `\\typed{${run}}`;
   }
   // Several typed spaces stay several: the first is an ordinary space, the others are control spaces.

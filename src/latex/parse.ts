@@ -437,7 +437,7 @@ function readSetup(pre: string): Partial<Layout> {
   if (own) try { const j = JSON.parse(own) as Record<string, unknown>; for (const [k, v] of Object.entries(DEFAULT_LAYOUT)) if (typeof j[k] === typeof v) (out as Record<string, unknown>)[k] = j[k]; } catch { /* a damaged line only loses page setup */ }
   return out;
 }
-const HAVE = new Set(['ulem', 'cancel', 'colortbl', 'generic', 'lipsum', 'flushend', 'fontenc', 'inputenc', 'amsmath', 'amssymb', 'amsfonts', 'bm', 'cite', 'graphicx', 'xcolor', 'color', 'booktabs', 'multirow', 'array', 'subfig', 'textcomp', 'url', 'hyperref', 'subfigure', 'subcaption', 'caption', 'epsfig', 'epstopdf', 'times', 'mathptmx', 'balance']);
+const HAVE = new Set(['CJKutf8', 'CJK', 'CJKulem', 'ulem', 'cancel', 'colortbl', 'generic', 'lipsum', 'flushend', 'fontenc', 'inputenc', 'amsmath', 'amssymb', 'amsfonts', 'bm', 'cite', 'graphicx', 'xcolor', 'color', 'booktabs', 'multirow', 'array', 'subfig', 'textcomp', 'url', 'hyperref', 'subfigure', 'subcaption', 'caption', 'epsfig', 'epstopdf', 'times', 'mathptmx', 'balance']);
 function foreignPreamble(pre: string): string {
   const out: string[] = []; let i = 0;
   while ((i = pre.indexOf('\\', i)) >= 0) {

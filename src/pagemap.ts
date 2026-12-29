@@ -30,7 +30,7 @@ export function readInk(ops: Ops, OPS: Record<string, number>, page: number, wid
       for (const g of a[0] as (number | { unicode: string; width: number; isSpace: boolean })[]) {
         if (typeof g === 'number') { tm = mul(tm, [1, 0, 0, 1, (-g * size * wide) / 1000, 0]); continue; }
         const w = ((g.width * size) / 1000 + space + (g.isSpace ? word : 0)) * wide, m = mul(ctm, tm), w0 = (g.width * size * wide) / 1000;
-        if (Math.abs(m[1]) < 1e-3 && m[0] > 0 && g.unicode) glyphs.push({ c: g.unicode, page, x0: m[4], x1: m[4] + w0 * m[0], y: height - (m[5] + rise * m[3]), size: size * Math.abs(m[3]) });
+        const twin = glyphs.at(-1); if (twin && twin.c === g.unicode && w0 && g.unicode > '\u2e7f' && Math.abs(twin.x0 - m[4]) < w0 * m[0] * 0.2) { /* bold Chinese is the same character printed a few times over */ } else if (Math.abs(m[1]) < 1e-3 && m[0] > 0 && g.unicode) glyphs.push({ c: g.unicode, page, x0: m[4], x1: m[4] + w0 * m[0], y: height - (m[5] + rise * m[3]), size: size * Math.abs(m[3]) });
         tm = mul(tm, [1, 0, 0, 1, w, 0]);
       }
     }
@@ -70,10 +70,12 @@ export interface Cell { page: number; x0: number; x1: number; y: number; size: n
 export interface Spot { page: number; x: number; y: number; size: number }
 export interface Box { page: number; x0: number; x1: number; y0: number; y1: number }
 
-const K = 10;
+const K = 10, HAN = /[\u2e80-\u9fff\uff00-\uffef]/;
 export class PageMap {
   /** In the order of the paper. */ cells: Cell[] = []; pictures: Picture[] = []; private pages = new Map<number, Cell[]>(); private ink = new Map<number, Glyph[]>(); /** Share of the printed letters whose place is known. */ known = 0;
+  private size: [number, number] = [612, 792];
   constructor(readonly doc: PMNode, inks: PageInk[], scope: Scope) {
+    if (inks[0]) this.size = [inks[0].width, inks[0].height];
     const { text: D, at, units } = spell(doc, scope), G: string[] = [], src: number[] = [], part: number[] = [], all: Glyph[] = [];
     for (const k of inks) { for (const p of k.pictures) this.pictures.push({ ...p, at: p.at + all.length }); if (k.glyphs.length) this.ink.set(k.glyphs[0].page, k.glyphs); all.push(...k.glyphs); }
     all.forEach((g, i) => { const f = [...fold(g.c)]; f.forEach((c, j) => { G.push(c[0]); src.push(i); part.push(j / f.length); }); });
@@ -165,6 +167,18 @@ export class PageMap {
   /** Where the line of a place starts and ends, among all printed letters. */
   line(s: Spot): { x0: number; x1: number } {
     const l = (this.ink.get(s.page) ?? []).filter((g) => Math.abs(g.y - s.y) < 4).sort((a, b) => a.x0 - b.x0); let x0 = s.x, x1 = s.x; for (const g of l) if (g.x0 >= s.x - 1 && g.x0 - x1 < 11) x1 = Math.max(x1, g.x1); for (const g of l.reverse()) if (g.x1 <= s.x + 1 && x0 - g.x1 < 11) x0 = Math.min(x0, g.x0); return { x0, x1 };
+  }
+  /** The words of a line from a place on, each with the gap before it. */
+  words(s: Spot, from: number): { gap: number; x0: number; x1: number }[] {
+    const { x1 } = this.line({ ...s, x: from }), out: { gap: number; x0: number; x1: number }[] = []; let end = from;
+    for (const g of (this.ink.get(s.page) ?? []).filter((g) => Math.abs(g.y - s.y) < 4 && g.x0 >= from - 0.5 && g.x1 <= x1 + 0.5).sort((a, b) => a.x0 - b.x0)) { const l = out.at(-1); if (l && g.x0 - end < 1.2 && !HAN.test(g.c)) l.x1 = Math.max(l.x1, g.x1); else out.push({ gap: Math.max(0, g.x0 - end), x0: g.x0, x1: g.x1 }); end = Math.max(end, g.x1); } return out;
+  }
+  /** The column that a line stands in, from the other lines of the same size, and where its text ends above the footnotes. */
+  column(s: Spot): { x0: number; x1: number; bottom: number } {
+    const own = this.line(s), rows = new Map<number, Glyph[]>(); for (const g of this.ink.get(s.page) ?? []) if (Math.abs(g.size - s.size) < 0.6) { const k = Math.round(g.y); const r = rows.get(k); if (r) r.push(g); else rows.set(k, [g]); }
+    let { x0, x1 } = own, wide = 0; for (const r of rows.values()) { r.sort((a, b) => a.x0 - b.x0); let a = r[0].x0, b = r[0].x1; const take = () => { if (a < own.x1 + 1 && b > own.x0 - s.size * 1.3 && Math.abs(r[0].y - s.y) > 4) { wide++; x0 = Math.min(x0, a); x1 = Math.max(x1, b); } }; for (const g of r) { if (g.x0 - b > 11) { take(); a = g.x0; b = g.x1; } else b = Math.max(b, g.x1); } take(); }
+    const [w, h] = this.size; if (wide < 3) x1 = Math.max(x1, own.x0 < w / 2 - 20 && own.x1 < w / 2 ? w / 2 - 6 : w - 49);
+    const low = (this.ink.get(s.page) ?? []).filter((g) => g.x1 > x0 && g.x0 < x1 && g.y > s.y + 4).sort((a, b) => b.y - a.y); let bottom = h - 42; for (const g of low) { if (g.size > s.size - 1) break; bottom = Math.min(bottom, g.y - g.size * 1.4); } return { x0, x1, bottom: Math.max(bottom, s.y + s.size * 0.4) };
   }
   ends(s: Spot): { first: number; last: number } | null { const { x0, x1 } = this.line(s), l = (this.pages.get(s.page) ?? []).filter((c) => Math.abs(c.y - s.y) < 4 && c.x0 >= x0 - 1 && c.x1 <= x1 + 1); return l.length ? { first: Math.min(...l.map((c) => c.pos)), last: Math.max(...l.map((c) => c.end)) } : null; }
   /** The same place across the line above or below, or null at the end of a column. */

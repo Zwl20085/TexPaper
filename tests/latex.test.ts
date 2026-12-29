@@ -40,7 +40,8 @@ describe('LaTeX', () => {
     const { tex, unsupported } = toLatex(d2); expect(unsupported).toEqual([]); const back = parseLatex(tex); expect(back.child(6).textContent.replace(/µ/g, 'μ')).toContain('a\\b {c} $5 & #1 50% x_y ^ ~ <tag> | “q” ‘s’ – — …');
     expect(toLatex(back).tex).toBe(tex);
   });
-  it('reports characters LaTeX cannot set', () => { const d = blankDoc(); expect(toLatex(d.copy(d.content.replaceChild(6, schema.nodes.paragraph.create(null, schema.text('中文'))))).unsupported).toEqual(['中', '文']); });
+  it('reports characters LaTeX cannot set', () => { const d = blankDoc(), r = (x: string) => toLatex(d.copy(d.content.replaceChild(6, schema.nodes.paragraph.create(null, schema.text(x))))); expect(r('한글 中').unsupported).toEqual(['한', '글']); expect(r('한').tex).not.toContain('CJKutf8'); });
+  it('prints Chinese, with full-width marks beside it only', () => { const d = blankDoc(), r = (x: string) => toLatex(d.copy(d.content.replaceChild(6, schema.nodes.paragraph.create(null, schema.text(x))))); const z = r('变换器（yes），好。 A，B'); expect(z.unsupported).toEqual([]); expect(z.tex).toContain('\\usepackage{CJKutf8}'); expect(z.tex).toContain('变换器（yes'); expect(z.tex).toContain('，好。'); expect(z.tex).toContain('A\\typed[{,}]{，}B'); });
 });
 describe('numbering', () => {
   const n = computeNumbering(doc); const t = (id: string) => refText(n.targets.get(id), false);

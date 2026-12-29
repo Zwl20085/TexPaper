@@ -29,10 +29,15 @@ export function gapOf(was: PMNode, now: PMNode): Gap | null {
   const like = (x: Item, y: Item) => x.c === y.c && (x.c === '\n' ? x.n.type === y.n.type : x.n.isText || x.n.type === y.n.type && JSON.stringify(x.n.attrs) === JSON.stringify(y.n.attrs));
   let p = 0; while (p < old.length && p < cur.length && like(old[p], cur[p]) && old[p].pos === cur[p].pos) p++; let s = 0; while (s < old.length - p && s < cur.length - p && like(old[old.length - 1 - s], cur[cur.length - 1 - s]) && a - old[old.length - 1 - s].pos === b - cur[cur.length - 1 - s].pos) s++;
   const struck: number[] = []; const look = (i: number, j: number) => { if (cur[j].del && !old[i].del) struck.push(old[i].pos); }; for (let i = 0; i < p; i++) look(i, i); for (let i = 0; i < s; i++) look(old.length - 1 - i, cur.length - 1 - i);
-  struck.sort((x, y) => x - y); return { from: p < old.length - s ? old[p].pos : p < cur.length - s ? cur[p].pos : s && old.length ? old[old.length - s].pos : a, to: s ? old[old.length - s].pos : a, newTo: s ? cur[cur.length - s].pos : b, fresh: cur.slice(p, cur.length - s), struck };
+  struck.sort((x, y) => x - y); const gap: Gap = { from: p < old.length - s ? old[p].pos : p < cur.length - s ? cur[p].pos : s && old.length ? old[old.length - s].pos : a, to: s ? old[old.length - s].pos : a, newTo: s ? cur[cur.length - s].pos : b, fresh: cur.slice(p, cur.length - s), struck }; gap.from = Math.min(gap.from, gap.to); return gap;
 }
 
-const FACE = '"Times New Roman", "Liberation Serif", Times, serif';
+const FACE = '"Times New Roman", "Liberation Serif", Times, SimSun, "Songti SC", "Noto Serif CJK SC", serif', HAN = /[\u2e80-\u9fff\uff00-\uffef]/;
+/** The newest letters and what follows them, broken into lines the way the finished page will roughly have them. */
+interface Flow {
+  at: Spot; /** Where the old rest of the line began. */ end: number; col: { x0: number; x1: number; bottom: number }; /** Lines more than before, and their distance. */ more: number; lead: number;
+  fresh: { list: Item[]; x: number; y: number; w: number }[]; rest: { x0: number; x1: number; x: number; y: number }[]; /** The place after the last new letter. */ last: { x: number; y: number };
+}
 export class PageEditor {
   private parts: Part[] = []; private layers: HTMLElement[] = []; private turn = 0; private frame = 0; private follow = false; private log: { doc: PMNode; map: Mapping }[] = [];
   /** The last click was on the page, so keys and the cursor belong there. */ active = false;
@@ -97,9 +102,9 @@ export class PageEditor {
   posAt(x: number, y: number) { const target = document.elementFromPoint(x, y); return target ? this.at({ target, clientX: x, clientY: y })?.pos ?? null : null; }
   /** The cursor on the page, with the letters typed since the last build. */
   private spot(pos: number): Spot | null {
-    const p = this.partAt(pos), g = p?.gap; if (!p?.map) return null; const own = p.map.caret(this.toOld(p, pos)), up = (s: Spot | null) => s && { ...s, page: s.page + p.page }; if (!own || !g) return up(own); const e = this.echo(p, g), x = pos - p.from; if (!e) return up(own);
-    if (x > g.from && x < g.newTo) return up({ ...e.at, x: e.at.x + this.width(g.fresh.filter((q) => q.pos < x), e.at.size) }); if (x === g.newTo && x !== g.from) return up({ ...e.at, x: e.at.x + e.wide });
-    return up(x > g.newTo && own.page === e.at.page && Math.abs(own.y - e.at.y) < 4 && own.x >= e.end - 0.5 ? { ...own, x: own.x + e.at.x + e.wide - e.end } : own);
+    const p = this.partAt(pos), g = p?.gap; if (!p?.map) return null; const own = p.map.caret(this.toOld(p, pos)), up = (s: Spot | null) => s && { ...s, page: s.page + p.page }; if (!own || !g) return up(own); const e = this.flow(p, g), x = pos - p.from; if (!e) return up(own);
+    if (x > g.from && x < g.newTo || x === g.newTo && x !== g.from) { for (const w of e.fresh) { const k = w.list.findIndex((q) => q.pos >= x); if (k >= 0) return up({ ...e.at, x: w.x + this.width(w.list.slice(0, k), e.at.size), y: w.y }); } return up({ ...e.at, ...e.last }); }
+    if (x > g.newTo) { const [dx, dy] = this.shift(e, own); return up({ ...own, x: own.x + dx, y: own.y + dy }); } return up(own);
   }
 
   // ---------- mouse and keys ----------
@@ -130,10 +135,21 @@ export class PageEditor {
   private pen = document.createElement('canvas').getContext('2d')!;
   private font(n: PMNode, size: number) { return `${has(n, 'em') ? 'italic ' : ''}${has(n, 'strong') ? 'bold ' : ''}${size}px ${FACE}`; }
   private width(l: Item[], size: number) { let w = 0; for (let i = 0; i < l.length;) { let j = i; while (j < l.length && l[j].n === l[i].n) j++; if (l[i].n.isText) { this.pen.font = this.font(l[i].n, 100); w += (this.pen.measureText(l.slice(i, j).map((x) => x.c).join('')).width * size) / 100; } else if (l[i].c === '\ufffc') w += size * (j - i); i = j; } return w; }
-  /** Where new letters go, how wide they are, and what of the line has to make room. */
-  private echo(p: Part, g: Gap): { at: Spot; end: number; wide: number; list: Item[] } | null {
-    const map = p.map!, at = map.caret(g.from); if (!at) return null; const z = g.to > g.from ? map.caret(g.to) : at, cut = g.fresh.findIndex((x) => x.c === '\n'), list = (cut >= 0 ? g.fresh.slice(0, cut) : g.fresh).slice(0, 300);
-    const end = z && z.page === at.page && Math.abs(z.y - at.y) < 4 && z.x >= at.x ? z.x : map.line(at).x1; return { at, end, wide: this.width(list, at.size), list };
+  private flows = new WeakMap<Gap, { map: PageMap; flow: Flow | null }>();
+  private flow(p: Part, g: Gap): Flow | null { const was = this.flows.get(g); if (was?.map === p.map) return was!.flow; const flow = this.lay(p, g); this.flows.set(g, { map: p.map!, flow }); return flow; }
+  private lay(p: Part, g: Gap): Flow | null {
+    const map = p.map!, at = map.caret(g.from); if (!at) return null; const z = g.to > g.from ? map.caret(g.to) : at, own = map.line(at), here = !!z && z.page === at.page && Math.abs(z.y - at.y) < 4 && z.x >= at.x, end = here ? z.x : map.line(at).x1;
+    const col = map.column(at), size = at.size, lead = size * 1.2, left = own.x0 - col.x0 < size * 1.3 ? col.x0 : own.x0, right = Math.max(col.x1, own.x1) + 1.5; let x = at.x, y = at.y, more = 0;
+    const next = (indent = 0) => { more++; x = left + indent; y += lead; }, words: Item[][] = []; for (const q of g.fresh.slice(0, 4000)) { if (p.scope.final && q.del) continue; const w = words.at(-1), l = w?.at(-1); if (!w || !l || q.c === '\n' || l.c === '\n' || q.c === '\ufffc' || HAN.test(q.c) || HAN.test(l.c) || /\s/.test(l.c) && !/\s/.test(q.c)) words.push([q]); else w.push(q); }
+    const starts = p.doc.resolve(Math.min(g.from, p.doc.content.size)).parentOffset === 0, fresh: Flow['fresh'] = [], rest: Flow['rest'] = [];
+    for (const list of words) { if (y > col.bottom + 200) break; if (list[0].c === '\n') { fresh.push({ list, x, y, w: 0 }); if (fresh.length === 1 && !starts && at.x <= own.x0 + 1) x = left + size; /* what follows already stood on a line of its own */ else next(size); continue; } const w = this.width(list, size), solid = this.width(list.filter((q) => !/\s/.test(q.c)), size); if (x + solid > right && x > left + 1) next(); fresh.push({ list, x, y, w }); x += w; }
+    const last = { x, y }; if (here || g.to === g.from) for (const [i, w] of map.words(at, end).entries()) { const wide = w.x1 - w.x0; if (more || fresh.length) { if (x + w.gap + wide > right && x > left + 1 && (w.gap || i)) next(); else x += w.gap; } else x += w.gap; rest.push({ x0: w.x0, x1: w.x1, x, y }); x += wide; }
+    return { at, end, col: { ...col, x0: Math.min(col.x0, own.x0), x1: Math.max(right, own.x1) }, more, lead, fresh, rest, last };
+  }
+  /** Where something that was on the page before stands now. */
+  private shift(e: Flow, s: { page: number; x: number; y: number }): [number, number] {
+    if (s.page !== e.at.page) return [0, 0]; if (Math.abs(s.y - e.at.y) < 4 && s.x >= e.end - 0.5 && s.x <= e.col.x1 + 2) { const w = e.rest.findLast((r) => r.x0 <= s.x + 0.5) ?? e.rest[0]; return w ? [w.x - w.x0, w.y - e.at.y] : [e.last.x - e.end, e.last.y - e.at.y]; }
+    return s.y > e.at.y + 4 && s.y < e.col.bottom && s.x >= e.col.x0 - 2 && s.x <= e.col.x1 + 2 ? [0, e.more * e.lead] : [0, 0];
   }
   draw() {
     cancelAnimationFrame(this.frame); for (const l of this.layers) l.remove(); this.layers = []; const v = this.host.view(), sel = v.state.selection; if (!this.parts.length) return; let last = -1, lay: HTMLElement | null = null;
@@ -154,22 +170,25 @@ export class PageEditor {
   /** Shows the newest change at once: struck letters get their line, new ones push the rest of their line aside. */
   private paint(p: Part, g: Gap, put: (cls: string, page: number, x: number, y: number, w: number, h: number) => HTMLElement) {
     const map = p.map!, final = p.scope.final; let run: [number, number] | null = null; const out: [number, number][] = []; for (const q of g.struck) if (run && q === run[1] && q !== g.from) run[1]++; else out.push(run = [q, q + 1]);
-    const e = this.echo(p, g), move = e ? e.at.x + e.wide - e.end : 0, off = (page: number, y: number, x: number) => (e && page === e.at.page && Math.abs(y - e.at.y) < 4 && x >= e.end - 0.5 ? move : 0);
-    if (g.to > g.from) for (const b of map.boxes(g.from, g.to)) if (!e || b.page !== e.at.page || e.at.y < b.y0 || e.at.y > b.y1) put('pgcover', b.page, b.x0 - 0.5, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0);
-    if (e && (e.list.length || g.to > g.from)) {
-      const src = this.pdf.canvas(e.at.page + p.page), z = this.pdf.size(e.at.page + p.page); if (src && z) {
-        const k = src.width / z.width, line = map.line({ ...e.at, x: e.end }), right = Math.max(line.x1, e.end), y0 = Math.round((e.at.y - e.at.size * 0.84) * k), high = Math.round(e.at.size * 1.16 * k), x0 = Math.round(e.at.x * k), old = Math.round((right + 0.5) * k) - Math.round(e.end * k), wide = Math.max(Math.ceil((e.wide + 0.5) * k) + old, Math.round((right + 0.5) * k) - x0);
-        const c = document.createElement('canvas'); c.width = Math.max(1, Math.min(wide, src.width - x0)); c.height = high; const t = c.getContext('2d')!; t.fillStyle = '#fff'; t.fillRect(0, 0, c.width, c.height); let x = 0; const base = e.at.y * k - y0;
-        for (let i = 0; i < e.list.length;) {
-          const a = e.list[i]; let j = i; while (j < e.list.length && e.list[j].n === a.n) j++; const part = e.list.slice(i, j); const w = this.width(part, e.at.size) * k; i = j; if (a.del && final) continue;
-          const colour = final ? '#000' : a.del ? '#f00' : a.ins ? '#00f' : '#000'; t.fillStyle = colour; if (a.n.isText) { t.font = this.font(a.n, e.at.size * k); t.fillText(part.map((q) => q.c).join(''), x, base); } else { t.globalAlpha = 0.25; t.fillRect(x + 1, base - e.at.size * 0.6 * k, w - 2, e.at.size * 0.6 * k); t.globalAlpha = 1; }
-          if (!final && (a.ins || a.del)) t.fillRect(x, base + (a.del ? -0.25 : 0.12) * e.at.size * k, w, Math.max(1, 0.4 * k)); x += w;
-        }
-        if (old > 0) t.drawImage(src, Math.round(e.end * k), y0, old, high, Math.round(e.wide * k), 0, old, high);
-        const d = put('pgecho', e.at.page, x0 / k, y0 / k, c.width / k, high / k); d.append(c);
+    const e = this.flow(p, g);
+    if (g.to > g.from) for (const b of map.boxes(g.from, g.to)) if (!e || b.page !== e.at.page || e.at.y < b.y0 || e.at.y > b.y1) { const [dx, dy] = e ? this.shift(e, { page: b.page, x: b.x0, y: b.y1 - 3 }) : [0, 0]; put('pgcover', b.page, b.x0 - 0.5 + dx, b.y0 + dy, b.x1 - b.x0 + 1, b.y1 - b.y0); }
+    if (e && (e.fresh.length || g.to > g.from)) {
+      const src = this.pdf.canvas(e.at.page + p.page), z = this.pdf.size(e.at.page + p.page), size = e.at.size; if (src && z) {
+        // The column from this line on is drawn anew: the start of the line, the new letters, the rest, and what stands below, moved down when there are more lines.
+        const k = src.width / z.width, X = (x: number) => Math.round(x * k), top = X(e.at.y - size * 0.84), high = X(size * 1.16), x0 = Math.max(0, X(e.col.x0 - 2)), x1 = Math.min(src.width, X(e.col.x1 + 2)), under = top + high, low = Math.max(under, Math.min(src.height, X(e.col.bottom))), down = X(e.more * e.lead);
+        const c = document.createElement('canvas'); c.width = Math.max(1, x1 - x0); c.height = e.more ? low - top : high; const t = c.getContext('2d')!; t.fillStyle = '#fff'; t.fillRect(0, 0, c.width, c.height);
+        const copy = (a: number, b: number, y: number, h: number, to: number, ty: number) => { if (b > a && h > 0) t.drawImage(src, a, y, b - a, h, to - x0, ty - top, b - a, h); };
+        copy(x0, X(e.at.x), top, high, x0, top); if (e.more) copy(x0, x1, under, low - under, x0, under + down);
+        for (const w of e.rest) copy(X(w.x0) - 1, X(w.x1) + 1, top, high, X(w.x) - 1, top + X(w.y) - X(e.at.y));
+        for (const f of e.fresh) { let x = f.x * k - x0; const base = f.y * k - top; if (f.list[0].c === '\n') continue; for (let i = 0; i < f.list.length;) {
+          const a = f.list[i]; let j = i; while (j < f.list.length && f.list[j].n === a.n) j++; const part = f.list.slice(i, j), w = this.width(part, size) * k; i = j;
+          t.fillStyle = final ? '#000' : a.del ? '#f00' : a.ins ? '#00f' : '#000'; if (a.n.isText) { t.font = this.font(a.n, size * k); t.fillText(part.map((q) => q.c).join(''), x, base); } else { t.globalAlpha = 0.25; t.fillRect(x + 1, base - size * 0.6 * k, w - 2, size * 0.6 * k); t.globalAlpha = 1; }
+          if (!final && (a.ins || a.del)) t.fillRect(x, base + (a.del ? -0.25 : 0.12) * size * k, w, Math.max(1, 0.4 * k)); x += w;
+        } }
+        put('pgecho', e.at.page, x0 / k, top / k, c.width / k, c.height / k).append(c);
       }
     }
-    for (const [a, b] of out) for (const q of map.boxes(a, b)) { const m = off(q.page, q.y1 - 0.27 * 10, q.x0); if (final) put('pgcover', q.page, q.x0 + m, q.y0, q.x1 - q.x0, q.y1 - q.y0); else put('pgstrike', q.page, q.x0 + m, q.y0, q.x1 - q.x0, q.y1 - q.y0); }
+    for (const [a, b] of out) for (const q of map.boxes(a, b)) { const [dx, dy] = e ? this.shift(e, { page: q.page, x: q.x0, y: q.y1 - 0.27 * 10 }) : [0, 0]; put(final ? 'pgcover' : 'pgstrike', q.page, q.x0 + dx, q.y0 + dy, q.x1 - q.x0, q.y1 - q.y0); }
   }
   /** For tests. */
   probe(pos = this.state.selection.head) { const p = this.partAt(pos) ?? this.parts[0]; return { known: p?.map?.known ?? 0, map: p?.map ?? null, gap: p?.gap ?? null, from: p?.from ?? 0, page: p?.page ?? 0, parts: this.parts, spot: (x: number) => this.spot(x), full: () => (p ? this.read(p) : Promise.resolve()), fold }; }

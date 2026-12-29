@@ -18,11 +18,12 @@ const BASE = R`\usepackage[T1]{fontenc}
 \usepackage{textcomp}
 \usepackage{url}
 `;
+const UL = /\\(ul|strike)x?\{|\\tc(ins|del|par|block|row)/;
 /** Added only when the paper uses them, so plain papers stay plain. Order is fixed. */
 const FEATURES: [RegExp, string][] = [
   [/\\rowcolor/, R`\usepackage{colortbl}`],
   [/\\[bx]?cancel(?![a-z])|\\cancelto/, R`\usepackage{cancel}`],
-  [/\\(ul|strike)x?\{|\\tc(ins|del|par|block|row)/, R`\usepackage[normalem]{ulem}`],
+  [UL, R`\usepackage[normalem]{ulem}`],
   [/\\ulx?\{/, R`\DeclareRobustCommand{\ul}[1]{\uline{#1}}
 \DeclareRobustCommand{\ulx}[1]{\uline{\mbox{#1}}}`],
   [/\\strikex?\{/, R`\DeclareRobustCommand{\strike}[1]{\sout{#1}}
@@ -124,13 +125,21 @@ function headers(doc: PMNode, l: Layout, esc: (s: string) => string): string {
 ${keep}`;
 }
 
+/** Characters that the Chinese font has stand in the text as they are; those in \typed are not printed. Underlined and struck text breaks across lines only with CJKulem. */
+const chinese = (all: string) => (/\p{Script=Han}/u.test(all.replace(/\\typed\{[^{}]*\}/g, '')) ? R`% Chinese characters, in the font AR PL SungtiL GB.
+\usepackage{CJKutf8}
+${UL.test(all) ? '\\makeatletter\\let\\ul@start\\UL@start\\usepackage{CJKulem}\\let\\UL@start\\ul@start\\makeatother % its own version loses a space at the start\n' : ''}\makeatletter\DeclareFontEncoding{C70}{}{}\DeclareFontSubstitution{C70}{gbsn}{m}{n}\input{c70gbsn.fd}\DeclareFontShape{C70}{gbsn}{b}{n}{<-> CJKb * gbsnu}{\CJKbold}\expandafter\let\csname C70+gbsn+x\endcsname\@empty\makeatother
+\AtBeginDocument{\begin{CJK}{UTF8}{gbsn}}
+\AtEndDocument{\clearpage\end{CJK}}
+` : '');
+
 export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) => string): string {
   const extra: Record<string, unknown> = slim(l), pre = (doc.attrs.preamble as string).trim(), book = l.look === 'book', heads = book ? '' : headers(doc, l, esc); const all = body + pre + heads;
   // A book prints no journal line; what the paper had is kept here, for turning it back into one.
   const line = [doc.attrs.journal, doc.attrs.issue, doc.attrs.running] as string[]; if (book && line.some(Boolean)) extra.paperHead = line;
   const alg = [/\\begin\{algorithm\*?\}/.test(body) && !/\{[^}]*\balgorithm(2e)?\b[^}]*\}/.test(pre) && 'algorithm', /\\begin\{algorithmic\}/.test(body) && !/algorithmic|algpseudocode|algcompatible|algorithm2e/.test(pre) && (/\\(State|If|For|While|Function|Procedure|Require|Ensure)\b/.test(body) ? 'algpseudocode' : 'algorithmic')].filter(Boolean).map((p) => `\\usepackage{${p}}\n`).join('');
   const compat = Object.entries(COMPAT).filter(([k, v]) => v && new RegExp(`\\\\${k}(?![a-zA-Z])`).test(body)).map(([k, v]) => `\\providecommand{\\${k}}{${v}}\n`).join('');
-  return BASE + FEATURES.filter(([re]) => re.test(all)).map(([, t]) => t + '\n').join('') + symbols(all)
+  return BASE + FEATURES.filter(([re]) => re.test(all)).map(([, t]) => t + '\n').join('') + chinese(all) + symbols(all)
     + alg + (/\\label\{/.test(body) && many(doc) ? R`% Lettered headings past Z: AA, BB, ...
 \makeatletter\let\p@Alph\@Alph\def\@Alph#1{\ifnum#1>26 \p@Alph{\numexpr#1-26\relax}\p@Alph{\numexpr#1-26\relax}\else\p@Alph{#1}\fi}\makeatother
 ` : '') + (book ? BOOK_PRELUDE + (alg.includes('{algorithm}') ? '\\numberwithin{algorithm}{chapter}\n' : '') : l.look === 'ieee' ? '' : `% ${l.look === 'tie' ? 'The look of IEEE Transactions on Industrial Electronics (IEEEtranTIE).' : 'The look of IEEE Transactions on Industrial Informatics.'}\n${SANS(l.look === 'tii')}\n`)

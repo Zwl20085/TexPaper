@@ -2,3 +2,4 @@
 - When you open a paper and the app holds newer words than its file, or the other way round, a message says so and lets you see the other version.
 - Typing without a pause is stored every two seconds, so a crash takes no more than that. File lists all papers, not only the last eight.
 - **Edit on the finished page**: Review > Edit final page (Ctrl+Alt+P) shows only the finished LaTeX pages, and you click and type right on them, with Track Changes too. In a book only the chapter you are in is set again while you type.
+- **Chinese in the PDF**: Chinese characters are printed as they are, also bold, underlined and struck, and no longer as question marks. Letters you type on the finished page wrap inside their column at once.

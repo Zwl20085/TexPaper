@@ -9,7 +9,7 @@ const EXT = { 3: ['.tfm'], 10: ['.fmt'], 11: ['.map'], 26: ['', '.tex'], 32: ['.
 function lookup(fmt, name) {
   for (const n of [name, ...(EXT[fmt] || []).map((e) => name + e)]) {
     if (extra.has(n)) return [n, extra.get(n)];
-    if (Object.hasOwn(index, n)) { const [o, l] = index[n]; return [n, bundle.subarray(o, o + l)]; }
+    if (Object.hasOwn(index, n)) { const [o, l, from] = index[n]; return [n, (from || bundle).subarray(o, o + l)]; }
   }
   return null;
 }
@@ -34,15 +34,25 @@ importScripts('swiftlatexpdftex.js');
 self.texlive_endpoint = 'bundle:/';
 const written = new Map();
 
-async function init(noFormat) {
-  const res = await fetch('texmf.bin');
+/** An archive: the length of its index, the index, the files. */
+async function unpack(name) {
+  const res = await fetch(name); if (!res.ok) throw new Error(`${name} is missing`);
   let buf = await res.arrayBuffer();
   const head = new Uint8Array(buf, 0, 2);
   // Some servers already undo the gzip layer.
   if (head[0] === 0x1f && head[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const n = new DataView(buf).getUint32(0, true);
-  index = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
-  bundle = new Uint8Array(buf, 4 + n);
+  return [JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), new Uint8Array(buf, 4 + n)];
+}
+/** Chinese characters come in an archive of their own, fetched when a paper has some. */
+let chinese = false;
+async function addChinese() {
+  if (chinese) return; const [more, data] = await unpack('cjk.bin'); for (const [n, [o, l]] of Object.entries(more)) if (!Object.hasOwn(index, n)) index[n] = [o, l, data]; chinese = true;
+}
+async function init(noFormat) {
+  [index, bundle] = await unpack('texmf.bin');
+  // The engine reads the font map once, so it names the Chinese font from the start.
+  let map = new TextDecoder('latin1').decode(lookup(11, 'pdftex.map')[1]); for (let i = 0; i < 256; i++) { const f = 'gbsnu' + i.toString(16).padStart(2, '0'); map += `${f} ${f} <${f}.pfb\n`; } extra.set('pdftex.map', new TextEncoder().encode(map));
   await engineReady;
   if (!noFormat) extra.set('swiftlatexpdftex.fmt', lookup(10, 'latex.fmt')[1]);
 }
@@ -92,7 +102,7 @@ self.onmessage = async ({ data }) => {
   try {
     if (data.cmd === 'init') { await init(data.noFormat); realPost({ ok: true }); }
     else if (data.cmd === 'format') { extra.set('pdflatex.ini', new TextEncoder().encode(data.ini + '\n\\dump\n')); const r = run(compileFormatRoutine); realPost({ fmt: r.pdf, log: r.log, status: r.status, missing: [...missing] }); }
-    else if (data.cmd === 'compile') { const r = compile(data); realPost(r, r.pdf ? [r.pdf] : []); }
+    else if (data.cmd === 'compile') { if (data.tex.includes('{CJKutf8}')) await addChinese().catch(() => {}); const r = compile(data); realPost(r, r.pdf ? [r.pdf] : []); }
   } catch (e) { realPost({ error: String(e && e.message || e), log: self.memlog || '' }); }
 };
 })();

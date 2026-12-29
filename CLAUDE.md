@@ -1,0 +1,1 @@
+Read [docs/code.md](docs/code.md) before you change the code, and [tests/README.md](tests/README.md) before you add a test. Run `npm run format`, `npm test` and, after `npm run build`, `npm run regress` before a push.

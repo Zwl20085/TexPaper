@@ -150,10 +150,17 @@ const inl = (s: string) => { const f = trimmed(inlineFromLatex(s)); let out = Fr
 
 const unalign = (s: string) => /^\\begin\{(aligned|split)\}(?:\[\w\])?([\s\S]*)\\end\{\1\}$/.exec(s.trim())?.[2].trim() ?? s.trim();
 function equationNode(body: string, env: string, labels: Map<string, string>): PMNode {
-  const ids: string[] = []; let latex = body.replace(/\\label\s*\{([^}]*)\}/g, (_, l) => { ids.push(l); return ''; }).replace(/\\(nonumber|notag)\b/g, '').trim();
+  const ids: string[] = []; let latex = body.replace(/\\label\s*\{([^}]*)\}/g, (_, l) => { ids.push(l); return ''; }).replace(/\\(nonumber|notag|IEEEnonumber)\b/g, '').trim();
   latex = latex === '\\,' ? '' : unalign(latex); if (/^(IEEE)?eqnarray/i.test(env)) latex = latex.replace(/^\{[rclRCLs?*']+\}/, '').replace(/&\s*(\\?[=<>]|\\[a-z]+)\s*&/g, '&$1 ');
   latex = mathSrc(latex); const id = ids[0] ?? newId('eq'); for (const l of ids) labels.set(l, id);
   return N.equation.create({ latex: latex.trim(), id, numbered: !env.endsWith('*') && env !== '[' });
+}
+
+/** Every line of an align has its own number, unless it says otherwise. Lines without one stay with the next line that has it. */
+function numberedLines(body: string): string[] {
+  const cols = /^\s*\{[rclRCLs?*'\s]+\}/.exec(body)?.[0] ?? '', out: string[] = []; let cur: string[] = [];
+  for (const raw of splitTop(body.slice(cols.length), '\\\\')) { const l = raw.replace(/^\s*\[[^\]]*\](?=\s)/, ''); if (!l.trim()) continue; cur.push(l); if (!/\\(nonumber|notag|IEEEnonumber|IEEEyesnumber)\b/.test(l)) { out.push(cols + cur.join('\\\\')); cur = []; } }
+  if (cur.length) { if (out.length) out.push(`${out.pop()}\\\\${cur.join('\\\\')}`); else out.push(cols + cur.join('\\\\')); } return out.length ? out : [body];
 }
 
 function splitTop(s: string, sep: '&' | '\\\\'): string[] {
@@ -328,7 +335,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
       if (/^(equation|align|alignat|gather|multline|eqnarray|displaymath|math|flalign|IEEEeqnarray)$/.test(base)) {
         let b = inner; if (base === 'alignat') b = b.replace(/^\s*\{\d+\}/, '');
         if (base === 'multline') b = `\\begin{gathered}${b}\\end{gathered}`;
-        node = equationNode(b, base === 'displaymath' ? '[' : env, labels);
+        node = /^(align|alignat|flalign|gather|eqnarray|IEEEeqnarray)$/.test(env) ? numberedLines(b).map((x) => equationNode(x, env, labels)) : equationNode(b, base === 'displaymath' ? '[' : env, labels);
       } else if (base === 'subequations') node = blocks(inner);
       else if (base === 'figure') node = figureNode(opt(inner, 0)[0] !== null ? inner.slice(opt(inner, 0)[1]) : inner, env.endsWith('*'), labels, asset);
       else if (base === 'table') {

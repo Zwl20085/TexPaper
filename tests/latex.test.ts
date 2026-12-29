@@ -27,6 +27,10 @@ describe('LaTeX', () => {
   it('labels in LaTeX code belong to the caption before them', () => {
     const f = rawFloats('\\begin{figure}\\begin{minipage}{1in}\\caption{A}\\label{fa}\\end{minipage}\\begin{minipage}{1in}\\caption{B}\\label{fb}\\end{minipage}\\end{figure}'); expect(f.map((x) => [x.text, x.labels.join()])).toEqual([['A', 'fa'], ['B', 'fb']]);
   });
+  it('every numbered line of an align keeps its number and label', () => {
+    const d = parseLatex('\\documentclass{IEEEtran}\n\\begin{document}\n\\title{T}\n\\maketitle\n\\section{A}\n\\begin{align}\na &= b \\label{e1}\\\\\nc &= \\begin{bmatrix}1\\\\2\\end{bmatrix} \\nonumber\\\\\n&\\quad + d \\label{e2}\n\\end{align}\nSee \\eqref{e2}.\n\\end{document}');
+    const eq: string[] = []; d.descendants((n) => { if (n.type.name === 'equation') eq.push(n.attrs.id); }); expect(eq).toEqual(['e1', 'e2']); expect(computeNumbering(d).targets.get('e2')!.num).toBe('2'); const x = toLatex(d).tex; expect(toLatex(parseLatex(x)).tex).toBe(x);
+  });
   it('page breaks and space of the author stay', () => {
     const x = '\\documentclass[journal]{IEEEtran}\n\\begin{document}\n\\title{T}\n\\maketitle\n\\section{A}\nOne.\n\n\\clearpage\n\nTwo.\n\n\\vspace{1mm}\n\nThree.\n\\end{document}'; const y = toLatex(parseLatex(x)).tex;
     expect(y).toContain('\\clearpage'); expect(y).toContain('\\vspace{1mm}'); expect(toLatex(parseLatex(y)).tex).toBe(y);

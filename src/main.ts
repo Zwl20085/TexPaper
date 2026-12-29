@@ -22,7 +22,7 @@ import { checkPaper, headerName, journalLayout, journalOf, journalPaper, JOURNAL
 import { decimals, find, findKey, gapText, goTo, jump, numbering, numberingKey, placeholders } from './plugins';
 import { nodeViews } from './nodeviews';
 import * as C from './commands';
-import { Engine, texError, texTall, texOverfull, type BuildResult } from './engine';
+import { Engine, texError, texLost, texTall, texOverfull, type BuildResult } from './engine';
 import { PdfView } from './pdfview';
 import { toLatex } from './latex/export';
 import { katexMacros } from './latex/parse';
@@ -71,7 +71,7 @@ async function editMath(pos: number) {
 }
 /** Equations typed as code become equations, so that they are numbered with the others. Anything else stays code. */
 function codeNodes(t: string): PMNode[] {
-  if (/^\s*\\begin\{(equation|align|alignat|gather|multline|eqnarray|IEEEeqnarray)\*?\}/.test(t)) try { const d = parseLatex(`\\begin{document}\n\\maketitle\n${t}\n\\end{document}`), out: PMNode[] = []; d.forEach((n, _o, i) => { if (i >= 5 && n.type !== N.bibliography) out.push(n); }); if (out.length && out.every((n) => n.type === N.equation)) return out; } catch { /* stays code */ }
+  if (/^\s*\\(?:\[|begin\{(equation|align|alignat|gather|multline|eqnarray|IEEEeqnarray)\*?\})/.test(t)) try { const d = parseLatex(`\\begin{document}\n\\maketitle\n${t}\n\\end{document}`), out: PMNode[] = []; d.forEach((n, _o, i) => { if (i >= 5 && n.type !== N.bibliography) out.push(n); }); if (out.length && out.every((n) => n.type === N.equation)) return out; } catch { /* stays code */ }
   return [N.raw_block.create({ latex: t })];
 }
 const codeProblem = (v: string) => { const m = unclosed(v); return m && `${m}. LaTeX could not go on after this block.`; };
@@ -380,11 +380,11 @@ async function compile() {
       skipped.set(n, err.message); t = toLatex(doc, opts()); const again = await engine.compile(t.tex, assets, usedAssets(doc)); if (!again || mine !== paperNo) return; r = again; err = texError(r.log);
     }
     if (err) { skipped.clear(); broken(); r = first; err = texError(r.log); }
-    build = r; lines = t.lines; lastFigs = figs; const wide = err ? null : texOverfull(r.log), tall = err ? null : texTall(r.log), bad = [...skipped][0], lost = dangling(doc, num().targets).length;
-    buildInfo.classList.toggle('bad', !!err || !r.pdf || !!t.unsupported.length || !!wide || !!tall || !!bad || !!lost);
+    build = r; lines = t.lines; lastFigs = figs; const gone = err ? [] : texLost(r.log), wide = err ? null : texOverfull(r.log), tall = err ? null : texTall(r.log), bad = [...skipped][0], lost = dangling(doc, num().targets).length;
+    buildInfo.classList.toggle('bad', !!err || !r.pdf || !!t.unsupported.length || !!wide || !!tall || !!gone.length || !!bad || !!lost);
     if (r.pdf) { pdf ??= new PdfView(pdfHost, locate); if (view$.pdf) await pdf.show(r.pdf); }
     const pages = `${pdf?.count || '?'} page${pdf?.count === 1 ? '' : 's'}`; pageCount = pdf?.count ?? 0;
-    buildInfo.textContent = err ? `LaTeX problem: ${err.message}` : bad ? `LaTeX problem: ${bad[1]}. Left out of the PDF: ${skipped.size} item${skipped.size > 1 ? 's' : ''}. Click to go there` : !r.pdf ? 'LaTeX could not build this version' : lost ? `${lost} reference${lost > 1 ? 's point' : ' points'} at something that was deleted (??). Click to go there` : t.unsupported.length ? `Not available in the PDF font: ${t.unsupported.slice(0, 8).join(' ')}` : tall ? `A figure, table or algorithm is ${Math.round(tall.pt)} pt too tall for the page and is cut off: click to see it` : wide ? `Too wide for its column by ${Math.round(wide.pt)} pt: click to see it` : `${pages} · built in ${(r.ms / 1000).toFixed(1)} s`;
+    buildInfo.textContent = err ? `LaTeX problem: ${err.message}` : bad ? `LaTeX problem: ${bad[1]}. Left out of the PDF: ${skipped.size} item${skipped.size > 1 ? 's' : ''}. Click to go there` : !r.pdf ? 'LaTeX could not build this version' : lost ? `${lost} reference${lost > 1 ? 's point' : ' points'} at something that was deleted (??). Click to go there` : t.unsupported.length ? `Not available in the PDF font: ${t.unsupported.slice(0, 8).join(' ')}` : gone.length ? `LaTeX code points at something that is not in the paper (??): ${gone.slice(0, 3).join(', ')}` : tall ? `A figure, table or algorithm is ${Math.round(tall.pt)} pt too tall for the page and is cut off: click to see it` : wide ? `Too wide for its column by ${Math.round(wide.pt)} pt: click to see it` : `${pages} · built in ${(r.ms / 1000).toFixed(1)} s`;
     buildInfo.title = buildInfo.classList.contains('bad') ? 'Click to go to the problem' : 'Click for the LaTeX log'; onBuilt();
   } catch (e) { buildInfo.textContent = `LaTeX engine: ${(e as Error).message}`; buildInfo.classList.add('bad'); }
 }

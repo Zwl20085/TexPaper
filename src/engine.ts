@@ -31,6 +31,8 @@ export function texOverfull(log: string): { pt: number; line: number } | null {
   return worst;
 }
 
+/** Labels and keys that LaTeX could not find. */
+export function texLost(log: string): string[] { return [...new Set([...log.replace(/\n(?=\S)/g, '').matchAll(/LaTeX Warning: (?:Reference|Citation) [`']([^']+)' (?:on page \d+ )?undefined/g)].map((m) => m[1]))]; }
 /** A float that is taller than a page is cut off by LaTeX without an error. */
 export function texTall(log: string): { pt: number; line: number } | null { const m = /Float too large for page by ([\d.]+)pt on input line (\d+)/.exec(log.replace(/\n(?=\S)/g, '')); return m && Number(m[1]) > 1 ? { pt: Number(m[1]), line: Number(m[2]) } : null; }
 

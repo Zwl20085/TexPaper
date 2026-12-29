@@ -161,10 +161,13 @@ async function info() { const a = view.state.doc.attrs; const r = await infoDial
 function download(b: Blob, name: string) { if (desk) return void exportTo(b, name); const a = h('a', { href: URL.createObjectURL(b), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
 const fileName = (ext: string) => `${paperName.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'paper'}.${ext}`;
 /** In the installed app: straight back into the file the paper came from. */
-async function saveDesk(as: boolean, joined = false): Promise<boolean> {
+function saveDesk(as: boolean): Promise<boolean> { const r = saves.then(() => writeDesk(as)); saves = r.catch(() => {}); return r; }
+/** One save after the other: a save during "Save as" belongs in the new file. */
+let saves: Promise<unknown> = Promise.resolve();
+async function writeDesk(as: boolean, joined = false): Promise<boolean> {
   // What an agent has just written comes in first, so that saving does not have to choose.
   if (!as) joined = await catchUp() || joined; const id = paperId, blob = await toZip(view.state.doc, assets);
-  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return saveDesk(as, joined); if (!f.error) agreed(id, blob); if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return writeDesk(as, joined); if (!f.error) agreed(id, blob); if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
 }
 async function save(as = false) {
   if (desk) return void await saveDesk(as); const blob = await toZip(view.state.doc, assets); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;

@@ -34,6 +34,19 @@ export function parseBibtex(src: string): BibEntry[] {
   return out;
 }
 
+/** RIS, the "Refman/EndNote" download of IEEE Xplore, ScienceDirect and others. */
+export function parseRis(src: string): BibEntry[] {
+  const out: BibEntry[] = []; let cur: Record<string, string[]> | null = null; const TYPE: Record<string, string> = { JOUR: 'article', JFULL: 'article', CONF: 'inproceedings', CPAPER: 'inproceedings', CHAP: 'incollection', BOOK: 'book', THES: 'phdthesis', RPRT: 'techreport', STD: 'misc', ELEC: 'misc' }; let last = '';
+  for (const line of src.replace(/\r\n?/g, '\n').split('\n')) {
+    const m = /^\s*([A-Z][A-Z0-9])  ?- ?(.*)$/.exec(line); if (!m) { if (cur && last && line.trim()) cur[last][cur[last].length - 1] += ' ' + line.trim(); continue; }
+    const [, tag, val] = m; if (tag === 'TY') { cur = { TY: [val.trim()] }; last = ''; continue; } if (!cur) continue; if (tag !== 'ER') { (cur[last = tag] ??= []).push(val.trim()); continue; }
+    const g = (...k: string[]) => { for (const x of k) if (cur![x]?.[0]) return cur![x][0].replace(/[{}%&#$_\\]/g, (c) => (c === '\\' ? '' : `\\${c}`)); return ''; }; const type = TYPE[cur.TY[0]] ?? 'misc'; const date = g('PY', 'Y1', 'DA'), year = /\d{4}/.exec(date)?.[0] ?? '', mon = /^\d{4}\/(\d{1,2})/.exec(g('DA', 'Y1'))?.[1] ?? ''; const sp = g('SP'), ep = g('EP'); const where = type === 'article' ? g('JO', 'T2', 'JF', 'JA') : g('T2', 'BT', 'JO');
+    const f: Record<string, string> = { author: (cur.AU ?? cur.A1 ?? []).join(' and '), title: g('TI', 'T1'), volume: g('VL'), number: g('IS'), pages: sp && ep && sp !== ep ? `${sp}--${ep}` : sp, year, month: mon, doi: g('DO'), url: g('UR'), publisher: g('PB'), address: g('CY'), [type === 'article' || type === 'misc' ? 'journal' : 'booktitle']: where };
+    for (const k of Object.keys(f)) if (!f[k]) delete f[k]; const key = `${(cur.AU ?? cur.A1 ?? ['ref'])[0].split(',')[0].replace(/[^\w]/g, '').toLowerCase()}${year}${(f.title ?? '').replace(/[^\w]/g, '').slice(0, 8).toLowerCase()}`; out.push({ type, key: key || `ref${out.length + 1}`, f }); cur = null;
+  }
+  return out;
+}
+
 function splitAnd(s: string): string[] {
   const out: string[] = []; let d = 0, cur = '';
   for (let i = 0; i < s.length; i++) {
@@ -66,6 +79,13 @@ const month = (m = '') => {
   return MONTHS[n - 1] ?? s;
 };
 
+const SHORT = Object.fromEntries('transactions Trans.|journal J.|letters Lett.|magazine Mag.|electronics Electron.|electronic Electron.|industrial Ind.|industry Ind.|informatics Informat.|applications Appl.|applied Appl.|transportation Transp.|electrification Electrific.|mechatronics Mechatronics|conversion Convers.|emerging Emerg.|selected Sel.|systems Syst.|system Syst.|technology Technol.|vehicular Veh.|vehicles Veh.|automatic Autom.|automation Autom.|sustainable Sustain.|delivery Del.|magnetics Magn.|dielectrics Dielectr.|electrical Elect.|insulation Insul.|science Sci.|sciences Sci.|communications Commun.|processing Process.|instrumentation Instrum.|measurement Meas.|proceedings Proc.|engineering Eng.|international Int.|propagation Propag.|microwave Microw.|techniques Techn.|networks Netw.|network Netw.|learning Learn.|cybernetics Cybern.|robotics Robot.|components Compon.|packaging Packag.|manufacturing Manuf.|reliability Rel.|materials Mater.|intelligent Intell.|nuclear Nucl.|information Inf.|aerospace Aerosp.|review Rev.|computers Comput.|computer Comput.|computing Comput.|society Soc.|consumer Consum.|electromagnetic Electromagn.|compatibility Compat.|superconductivity Supercond.|geoscience Geosci.|sensing Sens.|photonics Photon.|biomedical Biomed.|integrated Integr.|management Manage.|analysis Anal.|machine Mach.|knowledge Knowl.|mathematics Math.|mathematical Math.'.split('|').map((x) => x.split(' ') as [string, string]));
+/** "IEEE Transactions on Power Electronics" → "IEEE Trans. Power Electron.", for IEEE, IET and Proceedings titles. */
+export function abbreviate(j: string): string {
+  if (!/^(IEEE|IET|Proceedings of the IEEE|CSEE|CPSS)\b/i.test(j.trim()) || /\./.test(j) || /[\\{$]/.test(j)) return j;
+  return j.trim().replace(/\s*:\s*/g, ', ').split(/\s+/).filter((w, i) => !i || !/^(on|of|the|in|for|and|&)$/i.test(w)).map((w) => { const m = /^([A-Za-z]+)(\W*)$/.exec(w); return m && SHORT[m[1].toLowerCase()] ? SHORT[m[1].toLowerCase()] + m[2] : w; }).join(' ').replace(/\bProc\. IEEE\b/, 'Proc. IEEE');
+}
+
 /** Formats an entry in IEEE reference style. */
 export function formatEntry(e: BibEntry): PMNode {
   const f = e.f; const nodes: PMNode[] = []; const em = schema.marks.em.create();
@@ -80,6 +100,7 @@ export function formatEntry(e: BibEntry): PMNode {
   let glued = false;
   if (f.title && quoted) parts.push(() => { t('“'); tex(f.title.replace(/[.,]$/, '')); t(/[?!]$/.test(f.title) ? '” ' : ',” '); glued = true; });
   if (f.title && !quoted) parts.push(() => { tex(f.title, true); if (f.edition) t(`, ${plainFromLatex(f.edition)} ed.`); });
+  if (!f.url) { const u = /https?:\/\/[^\s}]+/.exec(f.howpublished ?? '')?.[0]; if (u) f.url = u; }
   const doi = f.doi?.replace(/^https?:\/\/(dx\.)?doi\.org\//, '');
   switch (e.type) {
     case 'inproceedings': case 'conference': case 'incollection': case 'inbook':
@@ -91,14 +112,14 @@ export function formatEntry(e: BibEntry): PMNode {
       parts.push(() => t(e.type === 'mastersthesis' ? 'M.S. thesis' : 'Ph.D. dissertation'));
       add(f.school ?? f.institution, () => tex(f.school ?? f.institution)); add(f.address, () => tex(f.address)); add(date, () => t(date)); break;
     default:
-      add(f.journal ?? f.journaltitle, () => tex(f.journal ?? f.journaltitle, true));
+      add(f.journal ?? f.journaltitle, () => tex(abbreviate(f.journal ?? f.journaltitle), true));
       add(f.volume, () => t(`vol. ${plainFromLatex(f.volume)}`)); add(f.number ?? f.issue, () => t(`no. ${plainFromLatex(f.number ?? f.issue)}`));
-      add(pages, pp); add(f.howpublished, () => tex(f.howpublished)); add(f.institution, () => tex(f.institution)); add(date, () => t(date));
+      add(pages, pp); add(f.organization, () => tex(f.organization)); add(f.howpublished && !/\\url|https?:/.test(f.howpublished), () => tex(f.howpublished)); add(f.institution, () => tex(f.institution)); add(date, () => t(date));
       add(!f.journal && f.eprint, () => t(`arXiv:${f.eprint}`));
   }
   add(doi, () => t(`doi: ${doi}`));
-  add(!doi && f.url, () => t(`[Online]. Available: ${plainFromLatex(f.url)}`));
-  parts.forEach((p, i) => { if (i && !glued) t(', '); glued = false; p(); });
+  const online = () => t(`[Online]. Available: ${plainFromLatex(f.url)}`); add(!doi && f.url, online);
+  parts.forEach((p, i) => { if (i && !glued) { const last = nodes.at(-1)?.text ?? ''; t(p === online && !last.endsWith('.') ? '. ' : /\bed\.$/.test(last) || p === online ? ' ' : ', '); } glued = false; p(); });
   if (!/\/\S*$/.test(nodes.at(-1)?.text ?? '') || doi) t('.');
   // Merge neighbouring text so the document stays minimal.
   return schema.nodes.bibitem.create({ id: e.key }, nodes.length ? schema.nodes.paragraph.create(null, nodes).content : null);

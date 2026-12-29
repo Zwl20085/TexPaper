@@ -2,7 +2,8 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { pageText, slim, type Layout } from '../layout';
 
 const R = String.raw;
-export const documentClass = (l: Layout) => `\\documentclass[journal${l.paper === 'a4' ? ',a4paper' : ''}]{IEEEtran}\n`;
+/** With an author line, odd and even pages differ; IEEEtran prints it only in two-sided papers. */
+export const documentClass = (l: Layout, running = '') => `\\documentclass[journal${running ? ',twoside' : ''}${l.paper === 'a4' ? ',a4paper' : ''}]{IEEEtran}\n`;
 
 const BASE = R`\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -28,6 +29,11 @@ const FEATURES: [RegExp, string][] = [
 \DeclareRobustCommand{\textgk}[1]{{\fontencoding{LGR}\fontfamily{Tempora-TLF}\selectfont #1}}`],
   [/\\typed[[{]/, R`% \typed[shown]{character}: keeps a character the fonts lack, and prints a stand-in.
 \DeclareRobustCommand{\typed}[2][?]{#1}`],
+  [/\\textascii(grave|acute|dieresis|macron)/, R`% Loose accents from the text font itself.
+\def\textasciigrave{{\fontencoding{T1}\selectfont\char0}}\def\textasciiacute{{\fontencoding{T1}\selectfont\char1}}
+\def\textasciidieresis{{\fontencoding{T1}\selectfont\char4}}\def\textasciimacron{{\fontencoding{T1}\selectfont\char9}}`],
+  [/\\shortstart/, R`% Room for the large first letter while its paragraph is a single line.
+\providecommand{\shortstart}{\par\ifnum\prevgraf<2 \vskip\baselineskip\fi}`],
   [/\\lost(ref|cite)/, R`\DeclareRobustCommand{\lostref}[1]{\textbf{??}}
 \DeclareRobustCommand{\lostcite}[1]{\textbf{[?]}}`],
   [/\\fsize\{/, R`\makeatletter
@@ -81,18 +87,21 @@ ${color ? R`\definecolor{paperblue}{rgb}{0,0.263,0.576}` : ''}
 \makeatother`.replace(/\n\n/g, '\n'); };
 
 function headers(doc: PMNode, l: Layout, esc: (s: string) => string): string {
-  if (l.pageNum === 'header' && !l.first && !l.footer && !l.firstFooter) return '';
-  const p = pageText(doc), num = l.pageNum === 'header' ? R`\thepage` : ''; const foot = (t: string) => [t && esc(t), l.pageNum === 'footer' && R`\thepage`].filter(Boolean).join(R`\quad `);
+  const p = pageText(doc), low = /\p{Ll}/u.test(p.odd + p.even); const keep = low ? R`% Headers as typed, not in capitals.
+\def\markboth#1#2{\def\leftmark{#1}\def\rightmark{#2}}
+` : '';
+  if (l.pageNum === 'header' && !l.first && !l.footer && !l.firstFooter) return keep;
+  const odd = doc.attrs.running ? R`\rightmark` : R`\leftmark`, num = l.pageNum === 'header' ? R`\thepage` : ''; const foot = (t: string) => [t && esc(t), l.pageNum === 'footer' && R`\thepage`].filter(Boolean).join(R`\quad `);
   const f = (t: string) => { const x = foot(t); return x ? R`\@IEEEfooterstyle\hfil ` + x + R`\hfil` : ''; };
   return R`% Page headers and footers.
 \makeatletter
-\def\ps@headings{\def\@oddhead{\hbox{}\@IEEEheaderstyle\rightmark\hfil ${num}}\def\@evenhead{\@IEEEheaderstyle ${num}\hfil\leftmark\hbox{}}%
+\def\ps@headings{\def\@oddhead{\hbox{}\@IEEEheaderstyle${odd}\hfil ${num}}\def\@evenhead{\@IEEEheaderstyle ${num}\hfil\leftmark\hbox{}}%
 \def\@oddfoot{${f(p.footer)}}\let\@evenfoot\@oddfoot}
 \def\ps@IEEEtitlepagestyle{\def\@oddhead{\hbox{}\@IEEEheaderstyle ${esc(p.first)}\hfil ${num}}\let\@evenhead\@oddhead
 \def\@oddfoot{${f(p.firstFooter)}}\let\@evenfoot\@oddfoot}
 \makeatother
 \pagestyle{headings}
-`;
+${keep}`;
 }
 
 export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) => string): string {

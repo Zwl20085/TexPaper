@@ -32,7 +32,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     return out;
   }
   const markChange = (xml: string, c: Change | null) => { if (!c) return xml; const i = xml.lastIndexOf('</w:pPr>'); return i < 0 ? xml : `${xml.slice(0, i)}<w:rPr><w:${c.kind} w:id="${tcId++}" w:author="${X(c.author || 'Author')}"${/^\d{4}-/.test(c.date) ? ` w:date="${c.date.slice(0, 19)}Z"` : ''}/></w:rPr>${xml.slice(i)}`; };
-  const rels: string[] = []; const media = new Map<string, { rid: string; file: string; a: Asset }>(); const footnotes: string[] = [];
+  const rels: string[] = []; const media = new Map<string, { rid: string; file: string; a: Asset; data: Uint8Array; svg?: Uint8Array }>(); const footnotes: string[] = [];
   let drawing = 1, bm = 100; const bmName = new Map<string, string>();
   const mark = (id: string) => { let n = bmName.get(id); if (!n) { n = `_Ref${400000000 + bmName.size + 1}`; bmName.set(id, n); } return n; };
   const bookmark = (name: string, inner: string) => { const i = bm++; return `<w:bookmarkStart w:id="${i}" w:name="${name}"/>${inner}<w:bookmarkEnd w:id="${i}"/>`; };
@@ -89,7 +89,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
           } else out += field(`REF ${mark(c.attrs.target)}${c.attrs.bare ? 'n' : ''} \\h  \\* MERGEFORMAT`, s, p) + run(sub, p);
           break;
         }
-        case 'footnote': out += note(PARA('FootnoteText', run(c.attrs.text))); break;
+        case 'footnote': out += note(PARA('FootnoteText', c.attrs.text.split(/(\$[^$]+\$)/).map((x: string) => (/^\$.+\$$/.test(x) ? math(x.slice(1, -1), false) : run(x))).join(''))); break;
         case 'raw_inline': out += run(c.attrs.latex, '<w:highlight w:val="yellow"/>'); warnings.push(`LaTeX kept as highlighted text: ${c.attrs.latex.slice(0, 60)}`); break;
       }
       const tc = c.marks.find((m) => m.type.name === 'ins' || m.type.name === 'del'); if (tc) out = out.slice(0, start) + track(out.slice(start), { kind: tc.type.name as 'ins' | 'del', author: tc.attrs.author, date: tc.attrs.date });
@@ -100,10 +100,10 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   function image(name: string, maxW: number, maxH = 12000): { xml: string; w: number; h: number } | null {
     const a = asset(name); if (!a) { warnings.push(`Missing figure file: ${name}`); return null; }
     let m = media.get(name);
-    if (!m) { const file = `image${media.size + 1}.${a.preview ? 'png' : a.mime === 'image/jpeg' ? 'jpg' : 'png'}`; m = { rid: `rIdImg${media.size + 1}`, file, a }; media.set(name, m); rels.push(`<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file}"/>`); }
+    if (!m) { const native = a.orig && /x-emf|x-wmf/.test(a.orig.mime), svg = a.orig?.mime === 'image/svg+xml'; const file = `image${media.size + 1}.${native ? (a.orig!.mime === 'image/x-emf' ? 'emf' : 'wmf') : a.preview ? 'png' : a.mime === 'image/jpeg' ? 'jpg' : 'png'}`; m = { rid: `rIdImg${media.size + 1}`, file, a, data: native ? a.orig!.data : a.preview ?? a.data, svg: svg ? a.orig!.data : undefined }; media.set(name, m); if (svg) rels.push(`<Relationship Id="${m.rid}s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file.replace('.png', '.svg')}"/>`); rels.push(`<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file}"/>`); }
     let w = maxW, h = (maxW * a.h) / a.w; if (h > maxH) { w *= maxH / h; h = maxH; }
     const cx = Math.round(w * EMU), cy = Math.round(h * EMU), id = drawing++;
-    const pic = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${X(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${m.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    const pic = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${X(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${m.rid}">${m.svg ? `<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${m.rid}s"/></a:ext></a:extLst>` : ''}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
     return { w, h, xml: `<wp:extent cx="${cx}" cy="${cy}"/>|<wp:docPr id="${id}" name="Picture ${id}" descr="${X(name)}"/><wp:cNvGraphicFramePr/>${pic}` };
   }
   const inlineImage = (name: string, w: number) => { const i = image(name, w); return i ? `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${i.xml.replace('|', '')}</wp:inline></w:drawing></w:r>` : run(`[missing figure ${name}]`, '<w:highlight w:val="yellow"/>'); };
@@ -197,6 +197,9 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         const inner = bookmark(mark(n.attrs.id || `h${pos}`), inline(n)); const lv = n.attrs.level, st = n.attrs.style; if (st === 'appendix') inApp = true; else if (st === 'num' && lv === 1) inApp = false;
         const np = (l: number, id: number) => `<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${id}"/></w:numPr>`;
         const ppr = st === 'star' ? np(0, 0) + (lv > 1 ? '<w:ind w:left="0" w:firstLine="0"/>' : '') : inApp ? np(lv - 1, 3) : '';
+        const next = i + 1 < doc.childCount ? doc.child(i + 1) : null;
+        // IEEE runs small headings into their paragraph; Word does it with a hidden "style separator" mark.
+        if (lv > 2 && st === 'num' && !n.attrs.tc && next?.type.name === 'paragraph' && next.content.size && !next.attrs.tc && !hasFormat(next)) { body.push(PARA(`Heading${lv}`, inner + run(/[.:?!]$/.test(n.textContent) ? ' ' : ': '), ppr + '<w:rPr><w:vanish/><w:specVanish/></w:rPr>')); break; }
         body.push(markChange(PARA(`Heading${lv}`, (st === 'appendix' ? '<w:r><w:br/></w:r>' : '') + inner, ppr), n.attrs.tc)); break;
       }
       case 'paragraph': {
@@ -234,7 +237,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   const HF = ['first', 'default', 'even']; const pt = pageText(doc); const z = new JSZip(); const date = new Date(Date.UTC(1980, 0, 1)); // fixed, so equal papers give equal files
   const put = (p: string, d: string | Uint8Array) => z.file(p, d, { date, createFolders: false });
   const OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
-  put('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="${CT}.document.main+xml"/>${[['styles', 'styles'], ['numbering', 'numbering'], ['settings', 'settings'], ['footnotes', 'footnotes'], ...HF.flatMap((k) => [[`header_${k}`, 'header'], [`footer_${k}`, 'footer']])].map(([f, t]) => `<Override PartName="/word/${f}.xml" ContentType="${CT}.${t}+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
+  put('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="emf" ContentType="image/x-emf"/><Default Extension="wmf" ContentType="image/x-wmf"/><Override PartName="/word/document.xml" ContentType="${CT}.document.main+xml"/>${[['styles', 'styles'], ['numbering', 'numbering'], ['settings', 'settings'], ['footnotes', 'footnotes'], ...HF.flatMap((k) => [[`header_${k}`, 'header'], [`footer_${k}`, 'footer']])].map(([f, t]) => `<Override PartName="/word/${f}.xml" ContentType="${CT}.${t}+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
   put('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OD}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
   put('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${X(child(0).textContent)}</dc:title></cp:coreProperties>`);
   put('word/document.xml', root('document', `<w:body>${body.join('')}${sect(2, '<w:type w:val="continuous"/>')}</w:body>`));
@@ -249,6 +252,6 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     put(`word/footer_${k}.xml`, root('ftr', PARA('Footer', run(footText[k]) + (pt.pageNum === 'footer' ? (footText[k] ? run('\u2003') : '') + PG : ''))));
   }
   put('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${['styles', 'numbering', 'settings', 'footnotes'].map((f, i) => `<Relationship Id="rId${i + 1}" Type="${OD}/${f}" Target="${f}.xml"/>`).join('')}${HF.map((k) => `<Relationship Id="rIdHdr_${k}" Type="${OD}/header" Target="header_${k}.xml"/><Relationship Id="rIdFtr_${k}" Type="${OD}/footer" Target="footer_${k}.xml"/>`).join('')}${rels.join('')}</Relationships>`);
-  for (const m of media.values()) put(`word/media/${m.file}`, m.a.preview ?? m.a.data);
+  for (const m of media.values()) { put(`word/media/${m.file}`, m.data); if (m.svg) put(`word/media/${m.file.replace('.png', '.svg')}`, m.svg); }
   return { blob: await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), warnings };
 }

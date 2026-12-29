@@ -49,8 +49,8 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
         return `${pre}\\ref{${n.attrs.target}}${n.attrs.sub ? `(${n.attrs.sub})` : ''}`;
       }
       case 'footnote': {
-        if (front) return `\\thanks{${esc(n.attrs.text)}}`; fn++;
-        if (!late) return `\\footnote{${esc(n.attrs.text)}}`; late.push([fn, esc(n.attrs.text)]); return `\\protect\\footnotemark[${fn}]`;
+        if (front) return `\\thanks{${mixed(n.attrs.text)}}`; fn++;
+        if (!late) return `\\footnote{${mixed(n.attrs.text)}}`; late.push([fn, mixed(n.attrs.text)]); return `\\protect\\footnotemark[${fn}]`;
       }
       case 'raw_inline': return n.attrs.latex;
     }
@@ -76,7 +76,8 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
         const m = list[i].m[depth];
         if (!m) { const s = leaf(list[i++].n, !started); if (s.trim()) started = true; out += s; continue; }
         let j = i; while (j < list.length && list[j].m[depth]?.eq(m)) j++;
-        out += wrap(go(list.slice(i, j), depth + 1), m, authors); i = j;
+        // \color swallows a leading space, so the space goes before the command.
+        const in1 = go(list.slice(i, j), depth + 1), sp = m.type.name === 'revised' ? /^ */.exec(in1)![0] : ''; out += sp + (in1.length > sp.length ? wrap(in1.slice(sp.length), m, authors) : ''); i = j;
       }
       return out;
     };
@@ -198,6 +199,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       if (s.startsWith(word)) s = cap.upper && cap.rest ? `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${esc(cap.rest)}}${s.slice(word.length)}` : `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{}${s.slice(esc(n.firstChild!.text![0]).length)}`;
     }
     if (a.tc && s) s += `\\tcpar${change(n)}`;
+    if (cap && n.textContent.length + n.childCount * 3 < 90) s += '\\shortstart{}';
     // A paragraph set wholly in one size gets matching line spacing.
     const sizes = new Set<number>(); n.forEach((c) => sizes.add(c.marks.find((m) => m.type.name === 'size')?.attrs.pt ?? 10)); const pt = sizes.size === 1 ? [...sizes][0] : 10;
     const f = [a.align && `align=${a.align}`, a.line ? (/pt$/.test(a.line) ? `lead=${parseFloat(a.line)}` : `line=${a.line}`) : pt !== 10 && s && `auto=${+(pt * 1.2).toFixed(1)}`, a.before != null && `before=${a.before}`, a.after != null && `after=${a.after}`, a.indent != null && `indent=${a.indent}`].filter(Boolean).join(',');
@@ -250,6 +252,6 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     }
   });
   push('\\end{document}\n');
-  const body = out.join('\n'); const head = `${documentClass(setup)}${prelude(doc, setup, body, esc)}\n\\begin{document}\n\n`; const shift = head.split('\n').length - 1;
+  const body = out.join('\n'); const head = `${documentClass(setup, doc.attrs.running)}${prelude(doc, setup, body, esc)}\n\\begin{document}\n\n`; const shift = head.split('\n').length - 1;
   return { tex: head + body, unsupported: [...bad], lines: map.map(([l, p]) => [l + shift, p]) };
 }

@@ -33,7 +33,7 @@ export function texOverfull(log: string): { pt: number; line: number } | null {
 
 /** First real error in a TeX log, with its line number. */
 export function texError(log: string): { message: string; line: number } | null {
-  const m = /^! (?:LaTeX Error: |Package (\w+) Error: )?(.+)$/m.exec(log); if (!m) return null;
+  const m = /^!(?: |(?=pdfTeX error))(?:LaTeX Error: |Package (\w+) Error: |pdfTeX error:? *)?(.+)$/m.exec(log); if (!m) return null;
   const rest = log.slice(m.index); const l = /^l\.(\d+) ?(.*)$/m.exec(rest);
   let message = m[2]; if (/Undefined control sequence/.test(message) && l) { const c = /(\\[a-zA-Z]+)\s*$/.exec(l[2]); if (c) message = `Unknown command ${c[1]}`; }
   return { message, line: l ? Number(l[1]) : 0 };

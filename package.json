@@ -11,6 +11,8 @@
   },
   "license": "AGPL-3.0-or-later",
   "dependencies": {
+    "emf-converter": "^5.1.3",
+    "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
     "katex": "^0.19.4",
     "lucide": "^1.96.0",
@@ -26,7 +28,9 @@
     "prosemirror-schema-list": "^1.6.1",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-view": "^1.46.0"
+    "prosemirror-view": "^1.46.0",
+    "svg2pdf.js": "^2.10.0",
+    "utif2": "^4.1.0"
   },
   "devDependencies": {
     "@types/katex": "^0.16.8",

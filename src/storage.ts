@@ -56,16 +56,19 @@ export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNod
     const dir = main.includes('/') ? main.slice(0, main.lastIndexOf('/') + 1) : ''; const expand = (s: string, d = 0): string => d > 6 ? s : s.replace(/^([^%\n]*)\\(?:input|include)\s*\{([^}]+)\}/gm, (m, pre, p) => { const t = src.get(dir + p) ?? src.get(`${dir}${p}.tex`); return t === undefined ? m : pre + expand(t, d + 1); });
     tex = expand(src.get(main)!);
   } else throw new Error('Open a .zip or .tex file.');
-  assets.clear(); const names = new Map<string, string>(); const missing: string[] = []; const jobs: Promise<void>[] = [];
+  assets.clear(); const names = new Map<string, string>(); const missing: string[] = []; const jobs: Promise<void>[] = []; const renamed = new Map<string, string>();
   const pathFor = (p: string) => { const c = p.replace(/^\.\//, ''); const all = [...files.keys()].filter((f) => !/(^|\/)originals\//.test(f)); const re = /\.(pdf|png|jpe?g|svg)$/i; return all.find((f) => f === c || f.endsWith('/' + c)) ?? all.find((f) => re.test(f) && (f.replace(re, '') === c || f.replace(re, '').endsWith('/' + c))) ?? all.find((f) => re.test(f) && f.split('/').pop()!.replace(re, '') === c.split('/').pop()!.replace(/\.\w+$/, '')); };
   const taken = new Set<string>();
   const asset = (p: string) => {
     const known = names.get(p); if (known) return known; const hit = pathFor(p); let n = (hit ?? p).split('/').pop()!; if (!/\.\w+$/.test(n)) n += '.png';
     const stem = n.replace(/\.\w+$/, ''), ext = n.slice(stem.length); for (let i = 2; taken.has(n); i++) n = `${stem}-${i}${ext}`; taken.add(n);
     names.set(p, n);
-    if (hit) jobs.push(files.get(hit)!.async('uint8array').then(async (d) => { const stem = hit.split('/').pop()!.replace(/\.\w+$/, ''); const o = [...files.keys()].find((f) => /(^|\/)originals\//.test(f) && f.split('/').pop()!.replace(/\.\w+$/, '') === stem); await assets.add(new Blob([d as BlobPart], { type: guessMime(hit) }), n, true); const a = assets.get(n); if (o && a) a.orig = { name: o.split('/').pop()!, mime: guessMime(o), data: await files.get(o)!.async('uint8array') }; }).catch(() => { missing.push(p); })); else missing.push(p); return n;
+    if (hit) jobs.push(files.get(hit)!.async('uint8array').then(async (d) => { const stem = hit.split('/').pop()!.replace(/\.\w+$/, ''); const o = [...files.keys()].find((f) => /(^|\/)originals\//.test(f) && f.split('/').pop()!.replace(/\.\w+$/, '') === stem); const real = await assets.add(new Blob([d as BlobPart], { type: guessMime(hit) }), n, true); if (real !== n) renamed.set(n, real); const a = assets.get(real); if (o && a) a.orig = { name: o.split('/').pop()!, mime: guessMime(o), data: await files.get(o)!.async('uint8array') }; }).catch(() => { missing.push(p); })); else missing.push(p); return n;
   };
   const bibs = await Promise.all([...files].filter(([p]) => /\.bib$/i.test(p)).map(([, f]) => f.async('string'))); const entries = new Map(bibs.flatMap((b) => parseBibtex(b)).map((e) => [e.key, e]));
-  const doc = parseLatex(tex, { asset, bib: (keys) => keys.map((k) => { const e = entries.get(k); return e ? formatEntry(e) : schema.nodes.bibitem.create({ id: k }, schema.text(`${k} (not found in the .bib file)`)); }) });
-  await Promise.all(jobs); doc.check(); return { doc, missing };
+  let doc = parseLatex(tex, { asset, bib: (keys) => keys.map((k) => { const e = entries.get(k); return e ? formatEntry(e) : schema.nodes.bibitem.create({ id: k }, schema.text(`${k} (not found in the .bib file)`)); }) });
+  await Promise.all(jobs);
+  // A converted picture (SVG, TIFF) got another extension.
+  if (renamed.size) { const j = JSON.stringify(doc.toJSON(), (k, v) => ((k === 'asset' || k === 'photo') && renamed.has(v) ? renamed.get(v) : v)); doc = schema.nodeFromJSON(JSON.parse(j)); }
+  doc.check(); return { doc, missing };
 }

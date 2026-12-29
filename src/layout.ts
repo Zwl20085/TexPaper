@@ -16,7 +16,7 @@ export interface PageText { first: string; odd: string; even: string; footer: st
 /** The header and footer of every kind of page, as plain text. */
 export function pageText(doc: PMNode): PageText {
   const l = layoutOf(doc), even = [doc.attrs.journal, doc.attrs.issue].filter(Boolean).join(', ');
-  return { first: l.first || even, odd: doc.attrs.running, even, footer: l.footer, firstFooter: l.firstFooter || l.footer, pageNum: l.pageNum };
+  return { first: l.first || even, odd: doc.attrs.running || even, even, footer: l.footer, firstFooter: l.firstFooter || l.footer, pageNum: l.pageNum };
 }
 export function splitJournal(s: string): { journal: string; issue: string } { const k = s.search(/,\s*vol/i); return k < 0 ? { journal: s.trim(), issue: '' } : { journal: s.slice(0, k).trim(), issue: s.slice(k + 1).trim() }; }
 

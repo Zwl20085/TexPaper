@@ -45,7 +45,10 @@ export function layoutTable(table: PMNode, available: number, size = 8, fit = 'c
   const cols = Math.max(1, ...taken.map((t) => t.length)), rows = table.childCount;
   let headerRows = 0;
   while (headerRows < rows && cells.filter((c) => c.row === headerRows).every((c) => c.header) && cells.some((c) => c.row === headerRows)) headerRows++;
+  // A merged header cell can reach further down than the first row.
+  for (let more = headerRows > 0; more;) { const end = Math.max(...cells.filter((c) => c.row < headerRows && c.header).map((c) => c.row + c.rs)); more = end > headerRows && end < rows; if (more) headerRows = end; }
   const natural = Array(cols).fill(10);
+  const pads = decimalPads(cells); for (const c of cells) { const p = pads.get(c.node); if (p) natural[c.col] = Math.max(natural[c.col], (c.node.textContent.trim().length + p[0].length + p[1].length) * 0.53 * size + 2); }
   for (const c of cells) if (c.cs === 1) natural[c.col] = Math.max(natural[c.col], (textLen(c.node) * (c.header ? 4.6 : 4.1) * size) / 8 + 2);
   for (const c of cells) if (c.cs > 1) {
     const need = (textLen(c.node) * 4.3 * size) / 8 + 2, have = natural.slice(c.col, c.col + c.cs).reduce((a, b) => a + b, 0) + 12 * (c.cs - 1);
@@ -71,5 +74,5 @@ export function layoutTable(table: PMNode, available: number, size = 8, fit = 'c
     }
     widths = widths.map((w) => Math.round(w * 10) / 10);
   } else if (fit === 'column') widths = natural.map((w) => Math.floor((w * room * 10) / sum) / 10);
-  return { rows, cols, cells, headerRows, widths, natural, sep, pads: decimalPads(cells) };
+  return { rows, cols, cells, headerRows, widths, natural, sep, pads };
 }

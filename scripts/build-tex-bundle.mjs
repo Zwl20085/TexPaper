@@ -39,7 +39,7 @@ const wantFont = /\.(tfm|vf)$/;
 for (const d of ['tfm/public/cm', 'tfm/public/amsfonts/cmextra', 'tfm/public/amsfonts/symbols', 'tfm/public/amsfonts/euler', 'tfm/public/latex-fonts',
   'tfm/adobe/times', 'tfm/adobe/courier', 'tfm/adobe/helvetic', 'vf/adobe/times', 'vf/adobe/courier', 'vf/adobe/helvetic'])
   if (existsSync(path.join(dist, 'fonts', d))) addDir('fonts/' + d, wantFont);
-for (const d of ['public/amsfonts/cm', 'public/amsfonts/symbols', 'public/amsfonts/euler', 'public/amsfonts/cmextra', 'urw/times', 'urw/courier', 'urw/helvetic'])
+for (const d of ['public/amsfonts/cm', 'public/amsfonts/symbols', 'public/amsfonts/euler', 'public/amsfonts/cmextra', 'public/amsfonts/latxfont', 'urw/times', 'urw/courier', 'urw/helvetic'])
   if (existsSync(path.join(dist, 'fonts/type1', d))) addDir('fonts/type1/' + d, /\.pfb$/);
 
 // Tempora's Greek slots for theta and kappa hold the curly math shapes; running text wants the plain letters.

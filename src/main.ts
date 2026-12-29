@@ -29,6 +29,7 @@ import { clearRescue, deletePaper, findAsset, listPapers, loadPaper, openFile, p
 import { Ribbon, type Tab } from './ui/ribbon';
 import { h, icon, popup, toast } from './ui/dom';
 import { citeDialog, confirmDialog, equationDialog, infoDialog, listDialog, logDialog, textDialog, xrefDialog } from './ui/dialogs';
+import { fillCells, fillFromHtml, gridCells, isGrid, readHtml, reflow, rtfPictures, splitRefs, tableFromGrid } from './paste';
 import { sampleDoc } from './sample';
 
 const N = schema.nodes, M = schema.marks;
@@ -72,7 +73,7 @@ async function cite() {
 async function addRefs() { const r = await citeDialog(view.state.doc, num(), [], true); view.focus(); if (r?.add.length) { const b = C.bibPos(view.state.doc); view.dispatch(view.state.tr.insert(b + view.state.doc.nodeAt(b)!.nodeSize - 1, r.add)); toast(`${r.add.length} reference${r.add.length > 1 ? 's' : ''} added at the end of the paper.`); } }
 async function xref() { const r = await xrefDialog(num()); view.focus(); if (r) run(C.insertInline(N.crossref.create(r))); }
 const pick = (accept: string, multiple = false) => new Promise<File[]>((ok) => { const i = h('input', { type: 'file', accept, multiple }); i.onchange = () => ok([...(i.files ?? [])]); i.oncancel = () => ok([]); i.click(); });
-const PICS = '.png,.jpg,.jpeg,.svg,.pdf,.gif,.webp,.bmp';
+const PICS = '.png,.jpg,.jpeg,.svg,.svgz,.pdf,.emf,.wmf,.emz,.wmz,.tif,.tiff,.gif,.webp,.bmp';
 async function addPictures(files: File[]): Promise<FigImage[]> {
   const out: FigImage[] = []; for (const f of files) try { out.push({ asset: await assets.add(f, f.name), width: 1, sub: '' }); } catch (e) { toast((e as Error).message); }
   const w = out.length > 1 ? 0.48 : 1; return out.map((i) => ({ ...i, width: w }));
@@ -103,7 +104,7 @@ async function exportWord() {
   toast('Making the Word file…'); const { toDocx } = await import('./docx/export'); const r = await toDocx(view.state.doc, (n) => assets.get(n));
   download(new Blob([r.blob as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), fileName('docx')); if (r.warnings.length) await listDialog('Word file saved, with notes', 'These parts could not be turned into Word objects. Check them in Word:', r.warnings); else toast('Word file saved.');
 }
-async function exportPdf() { clearTimeout(buildT); await compile(); if (build?.pdf && !texError(build.log)) { if (skipped.size) toast('Some items LaTeX rejected are shown as boxes in this PDF.', 8000); download(new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), fileName('pdf')); toast('PDF saved.'); } else { toast('The PDF could not be built. See the LaTeX problem at the bottom.'); } }
+async function exportPdf() { clearTimeout(buildT); await compile(); if (build?.pdf && !texError(build.log)) { const boxes = [...skipped].map(([n, m]) => `${n.textContent.slice(0, 70) || n.type.name.replace('_', ' ')}: ${m}`); download(new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), fileName('pdf')); if (boxes.length) await listDialog('PDF saved, with parts left out', 'LaTeX could not set these parts. The PDF shows a box in their place:', boxes); else toast('PDF saved.'); } else { toast('The PDF could not be built. See the LaTeX problem at the bottom.'); } }
 
 async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
   paperId = id; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = 'Saved in this browser'; }
@@ -140,7 +141,7 @@ const tabs: Tab[] = [
     { name: 'Insert', items: [{ label: 'Equation', big: true, icon: I.Sigma, tip: 'Equation (Ctrl+Shift+E)', run: () => void equation(true) }, { label: 'Figure', big: true, icon: I.Image, run: () => void figure() }, { label: 'Citation', big: true, icon: I.Quote, tip: 'Citation (Ctrl+Shift+C)', run: () => void cite() }] },
     { name: 'Editing', items: [{ label: 'Find', text: 'Find and replace', icon: I.Search, tip: 'Find and replace (Ctrl+F)', run: () => openFind() }] }, exportGroup] },
   { id: 'insert', name: 'Insert', groups: [
-    { name: 'Tables', items: [{ label: 'Table', big: true, icon: I.Table, run: tablePicker }] }, { name: 'Figures', items: [{ label: 'Figure', big: true, icon: I.Image, tip: 'PNG, JPG, SVG or PDF', run: () => void figure() }] },
+    { name: 'Tables', items: [{ label: 'Table', big: true, icon: I.Table, run: tablePicker }] }, { name: 'Figures', items: [{ label: 'Figure', big: true, icon: I.Image, tip: 'PNG, JPG, TIFF, SVG, EMF, WMF or PDF', run: () => void figure() }] },
     { name: 'Math', items: [{ label: 'Equation', big: true, icon: I.Sigma, tip: 'Numbered equation (Ctrl+Shift+E)', run: () => void equation(true) }, { label: 'In-text math', big: true, icon: I.Radical, tip: 'Math in a sentence (Alt+=)', run: () => void equation(false) }, { label: 'Symbol', big: true, icon: I.Omega, run: symbols }] },
     { name: 'Links', items: [{ label: 'Citation', big: true, icon: I.Quote, run: () => void cite() }, { label: 'Cross-reference', big: true, icon: I.Link, tip: 'Cross-reference (Ctrl+Shift+R)', run: () => void xref() }] },
     { name: 'Other', items: [{ label: 'Footnote', text: 'Footnote', icon: I.Superscript, run: () => void textDialog('Footnote', '').then((t) => { if (t?.trim()) run(C.insertInline(N.footnote.create({ text: t.trim() }))); }) }, { label: 'Author biography', text: 'Author biography', icon: I.CircleUser, run: () => void biography() }, { label: 'LaTeX code', text: 'LaTeX code', icon: I.Code, run: () => void textDialog('LaTeX code', '', { code: true, ok: 'Insert', hint: 'This code goes into the PDF as is. Word export leaves it as highlighted text.' }).then((t) => { if (t?.trim()) run(C.insertBlock(N.raw_block.create({ latex: t }))); }) }] }] },
@@ -169,18 +170,50 @@ function newState(doc: PMNode) {
   const k = C.keys({ inlineMath: () => void equation(false), equation: () => void equation(true), save: () => void save(), open: () => void openPaper(), find: () => openFind(), cite: () => void cite(), xref: () => void xref() });
   return EditorState.create({ doc, plugins: [numbering, C.rules, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapCursor(), tableEditing(), placeholders, find, jump] });
 }
-function cleanPaste(html: string) {
-  const d = new DOMParser().parseFromString(html.replace(/<!--[\s\S]*?-->/g, ''), 'text/html'); if (d.querySelector('[data-pm-slice]')) return html; d.querySelectorAll('style,script,meta,link,xml').forEach((e) => e.remove());
-  // Tables from Word and Excel need a caption around them here.
-  for (const t of d.querySelectorAll('table')) { if (t.parentElement?.closest('table')) continue; const w = d.createElement('div'); w.dataset.node = 'table'; const c = d.createElement('figcaption'); t.replaceWith(w); w.append(c, t); t.querySelectorAll('caption,colgroup').forEach((e) => { if (e.tagName === 'CAPTION') c.textContent = e.textContent; e.remove(); }); const r = t.querySelector('tr'); if (r && !r.querySelector('th')) for (const td of [...r.children]) { const th = d.createElement('th'); th.append(...td.childNodes); for (const a of ['colspan', 'rowspan']) { const v = td.getAttribute(a); if (v) th.setAttribute(a, v); } td.replaceWith(th); } }
-  return d.body.innerHTML;
+const isField = (s: EditorState) => { const p = s.selection.$from.parent; return p.isTextblock && p.type !== N.paragraph; };
+let inner = false;
+/** Pastes from Word, Excel, PowerPoint, PDF viewers and drawing programs. Returns false for the editor's own content. */
+function paste(e: ClipboardEvent): boolean {
+  const cd = e.clipboardData; if (inner || !cd) return false; const html = cd.getData('text/html'), text = cd.getData('text/plain'); if (/data-pm-slice/.test(html)) return false; const s = view.state;
+  const pics = imageFiles(cd.files);
+  if (/^\s*(<\?xml[\s\S]{0,400}?\?>\s*)?(<!--[\s\S]*?-->\s*)?(<!DOCTYPE svg[\s\S]*?>\s*)?<svg[\s>][\s\S]*<\/svg>\s*$/i.test(text)) { void figure([new File([text], 'pasted.svg', { type: 'image/svg+xml' })]); return true; }
+  if (isInTable(s) && !pics.length || isInTable(s) && /<table/i.test(html)) { if (/<table/i.test(html) && fillFromHtml(html)(s, view.dispatch)) return true; if (isGrid(text) && fillCells(gridCells(text))(s, view.dispatch)) return true; }
+  const svg = !text.trim() && /<svg[\s>]/i.test(html);
+  if (pics.length && (!text.trim() || !html) && !svg) {
+    // One picture offered in several formats: take the sharpest. Several files are several pictures.
+    const rank = (f: File) => ['svg', 'emf', 'wmf', 'pdf', 'png', 'tif', 'jp'].findIndex((x) => (f.type + f.name).toLowerCase().includes(x)); const same = pics.length > 1 && new Set(pics.map((f) => f.type)).size === pics.length && new Set(pics.map((f) => f.name.replace(/\.\w+$/, ''))).size === 1;
+    void figure(same ? [...pics].sort((a, b) => rank(a) - rank(b)).slice(0, 1) : pics); if (pics.length === 1 && /<|PowerPoint|Visio/i.test(html) && /png/.test(pics[0].type)) toast('Pasted as a pixel picture. For sharp lines in print, use Save as Picture (EMF or SVG) there and drop the file here.', 9000); return true;
+  }
+  if (s.selection.$from.parent.type === N.bibitem && /\n/.test(text.trim())) { const refs = splitRefs(text); if (refs.length > 1) { const { $from } = s.selection; const items = refs.map((r) => N.bibitem.create({ id: newId('ref') }, schema.text(r))); view.dispatch($from.parent.content.size ? s.tr.insert($from.after(), items) : s.tr.replaceWith($from.before(), $from.after(), items)); return true; } }
+  if (!html) { if (isGrid(text) && !isField(s)) { run(C.insertBlock(tableFromGrid(text))); return true; } return false; }
+  const got = readHtml(html); if (!got.images.length) { insertHtml(got.html); return true; }
+  const rtf = cd.getData('text/rtf'); void withPictures(got.html, got.images, rtf ? rtfPictures(rtf) : [], pics); return true;
 }
-const imageFiles = (l: FileList | undefined | null) => [...(l ?? [])].filter((f) => /^image\/|pdf$/.test(f.type));
+function insertHtml(html: string) {
+  inner = true; try { view.pasteHTML(html); } finally { inner = false; }
+  // The cursor must be able to leave a figure or table pasted at the very end.
+  const b = C.bibPos(view.state.doc), last = view.state.doc.resolve(b).nodeBefore; if (last && ['table_block', 'figure', 'raw_block'].includes(last.type.name)) view.dispatch(view.state.tr.insert(b, N.paragraph.create()));
+}
+async function withPictures(html: string, images: { id: string; src: string }[], rtf: { data: Uint8Array; name: string }[], files: File[]) {
+  let lost = 0; const local = images.filter((i) => !/^(data|https?|blob):/i.test(i.src));
+  for (const im of images) {
+    let file: File | null = null;
+    try {
+      const k = local.indexOf(im);
+      if (/^data:/i.test(im.src)) { const b = await (await fetch(im.src)).blob(); file = new File([b], `pasted.${/svg/.test(b.type) ? 'svg' : 'png'}`, { type: b.type }); } else if (k >= 0 && rtf.length === local.length) file = new File([rtf[k].data as BlobPart], rtf[k].name); else if (k >= 0 && files[k]) file = files[k];
+      else if (/^https?:/i.test(im.src)) { const b = await (await fetch(im.src, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000) })).blob(); file = new File([b], im.src.split(/[?#]/)[0].split('/').pop() || 'pasted.png', { type: b.type }); }
+    } catch { /* counted below */ }
+    const name = file && await assets.add(file, file.name).catch(() => ''); const re = new RegExp(`<figure data-images="\\[\\]" data-pending="${im.id}">([\\s\\S]*?)</figure>`);
+    if (name) html = html.replace(re, (_a, c) => `<figure data-id="" data-images="${JSON.stringify([{ asset: name, width: 1, sub: '' }]).replace(/"/g, '&quot;')}">${c}</figure>`); else { lost++; html = html.replace(re, (_a, c) => c.replace(/<\/?figcaption>/g, '')); }
+  }
+  insertHtml(html); view.focus(); if (lost) toast(`${lost} picture${lost > 1 ? 's' : ''} could not be read from the clipboard. Save ${lost > 1 ? 'them' : 'it'} as a file and use Insert → Figure.`, 10000);
+}
+const imageFiles = (l: FileList | undefined | null) => [...(l ?? [])].filter((f) => /^image\/|pdf$/.test(f.type) || /\.(png|jpe?g|svgz?|pdf|emf|wmf|emz|wmz|tiff?|gif|webp|bmp)$/i.test(f.name));
 function mount() {
   view = new EditorView(page, {
-    state: newState(blankDoc()), nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)), attributes: { class: 'doc', spellcheck: 'true', lang: 'en', 'aria-label': 'Paper' }, transformPastedHTML: cleanPaste,
+    state: newState(blankDoc()), nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)), attributes: { class: 'doc', spellcheck: 'true', lang: 'en', 'aria-label': 'Paper' }, transformPastedHTML: (t) => (inner || /data-pm-slice/.test(t) ? t : readHtml(t).html.replace(/<figure[^>]*data-pending[^>]*>/g, '<figure>')), transformPastedText: (t) => reflow(t, isField(view.state)),
     dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); if (tr.docChanged) { if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } lazyUi(); },
-    handlePaste(_v, e) { const f = imageFiles(e.clipboardData?.files); if (!f.length || e.clipboardData?.types.includes('text/html') && e.clipboardData.getData('text/plain').trim()) return false; void figure(f); return true; },
+    handlePaste(_v, e) { return paste(e); },
     handleDrop(v, e) { const all = [...(e.dataTransfer?.files ?? [])]; if (!all.length) return false; const p = all.find((x) => /\.(zip|tex)$/i.test(x.name)); if (p) { void openPaper(p); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
   });
   // Clicking the empty part of the paper puts the cursor at the nearest text.
@@ -253,5 +286,5 @@ addEventListener('visibilitychange', () => { if (document.hidden) { rescue(); vo
 mount(); applyView();
 const start = async () => { const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return; await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
 void start().then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; });
-Object.assign(window, { __app: { get view() { return view; }, get build() { return build; }, assets, toLatex, toZip: () => toZip(view.state.doc, assets), setDoc: (d: PMNode) => setPaper(d, crypto.randomUUID(), 'Test'), schema, docx: async () => (await import('./docx/export')).toDocx(view.state.doc, (n) => assets.get(n)) } });
+Object.assign(window, { __app: { get view() { return view; }, get build() { return build; }, assets, toLatex, toZip: () => toZip(view.state.doc, assets), open: (f: File) => openPaper(f), setDoc: (d: PMNode) => setPaper(d, crypto.randomUUID(), 'Test'), schema, docx: async () => (await import('./docx/export')).toDocx(view.state.doc, (n) => assets.get(n)) } });
 void AllSelection; void DOMSerializer; void undoDepth; void redoDepth;

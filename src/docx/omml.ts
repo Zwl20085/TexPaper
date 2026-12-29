@@ -44,7 +44,7 @@ function seq(list: Element[]): string {
       let s = i + 1; while (s < list.length && core(list[s])?.localName === 'mo' && !text(list[s])) s++;
       while (s < list.length && list[s].localName === 'mspace') s++;
       if (s < list.length && !(core(list[s])?.localName === 'mo' && STOP.test(text(core(list[s]))))) {
-        let j = s + 1; if (e.localName === 'munder') while (j < list.length && !(core(list[j])?.localName === 'mo' && STOP.test(text(core(list[j]))))) j++;
+        let j = s + 1; if (e.localName === 'munder' || isNary(['msub', 'msup', 'msubsup', 'munder', 'mover', 'munderover'].includes(list[s].localName) ? kids(list[s])[0] : list[s])) while (j < list.length && !(core(list[j])?.localName === 'mo' && STOP.test(text(core(list[j]))))) j++;
         out += E('func', `<m:funcPr>${CTRL}</m:funcPr>` + E('fName', conv(e)) + E('e', seq(list.slice(s, j)))); i = j - 1; continue;
       }
     }
@@ -97,7 +97,7 @@ function conv(e: Element | undefined): string {
       const rows = k.map((r) => kids(r)); const n = Math.max(1, ...rows.map((r) => r.length)); const al = (e.getAttribute('columnalign') ?? '').split(/\s+/);
       const tight = parseFloat(e.getAttribute('columnspacing') ?? '1') < 0.5;
       const cols = Array.from({ length: n }, (_, i) => `<m:mc><m:mcPr><m:count m:val="1"/><m:mcJc m:val="${al[i] || al.at(-1) || 'center'}"/></m:mcPr></m:mc>`).join('');
-      return E('m', `<m:mPr>${tight ? '<m:cGpRule m:val="3"/><m:cGp m:val="0"/>' : ''}<m:mcs>${cols}</m:mcs>${CTRL}</m:mPr>`
+      return E('m', `<m:mPr><m:plcHide m:val="1"/>${tight ? '<m:cGpRule m:val="3"/><m:cGp m:val="0"/>' : ''}<m:mcs>${cols}</m:mcs>${CTRL}</m:mPr>`
         + rows.map((r) => E('mr', Array.from({ length: n }, (_, i) => E('e', r[i] ? seq(kids(r[i])) : '')).join(''))).join(''));
     }
     case 'mphantom': return '';

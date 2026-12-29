@@ -2,7 +2,9 @@ import type { Node as PMNode } from 'prosemirror-model';
 import type { Numbering } from '../numbering';
 import { refText } from '../numbering';
 import { renderMath } from '../math';
-import { formatEntry, parseBibtex } from '../bibtex';
+import { formatEntry, parseBibtex, parseRis } from '../bibtex';
+import { splitRefs } from '../paste';
+import { polishTyped, wireMathfield } from './mathfield';
 import { newId, schema } from '../schema';
 import { h, modal, plain, primary } from './dom';
 
@@ -12,7 +14,7 @@ const PALETTE: [string, string][][] = [
   ['alpha', 'beta', 'gamma', 'delta', 'varepsilon', 'eta', 'theta', 'lambda', 'mu', 'pi', 'rho', 'sigma', 'tau', 'varphi', 'psi', 'omega', 'Delta', 'Phi', 'Psi', 'Omega', 'Sigma'].map((s) => [`\\${s}`, `\\${s}`] as [string, string]),
   ['times', 'cdot', 'pm', 'leq', 'geq', 'neq', 'approx', 'propto', 'infty', 'partial', 'nabla', 'in', 'forall', 'rightarrow', 'Rightarrow', 'angle', 'parallel', 'perp'].map((s) => [`\\${s}`, `\\${s}`] as [string, string]),
 ];
-interface MathField extends HTMLElement { value: string; getValue(f?: string): string; setValue(v: string, o?: object): void; insert(s: string, o?: object): boolean; mathVirtualKeyboardPolicy: string; smartFence: boolean }
+export interface MathField extends HTMLElement { value: string; getValue(f?: string): string; setValue(v: string, o?: object): void; insert(s: string, o?: object): boolean; mathVirtualKeyboardPolicy: string; smartFence: boolean; executeCommand(c: string | string[]): boolean; position: number; inlineShortcuts: Record<string, unknown> }
 let mathlive: Promise<unknown> | null = null;
 export const loadMathlive = () => (mathlive ??= Promise.all([import('mathlive'), import('mathlive/fonts.css')]).then(([m]) => { m.MathfieldElement.soundsDirectory = null; m.MathfieldElement.fontsDirectory = null; return customElements.whenDefined('math-field'); }));
 
@@ -26,14 +28,14 @@ export async function equationDialog(init: MathResult): Promise<MathResult | nul
     let from: 'mf' | 'src' | null = null; const show = () => { prev.innerHTML = src.value.trim() ? renderMath(src.value, true) : ''; mf.classList.toggle('off', !visual(src.value)); };
     const num = h('input', { type: 'checkbox', checked: init.numbered }), disp = h('input', { type: 'checkbox', checked: init.display });
     // The visual field reports edits a moment late, so read it directly when closing.
-    let mf0 = ''; const pull = () => mf.getValue('latex').replace(/\\placeholder\{([^{}]*)\}/g, '$1');
-    const ok = () => { if (visual(src.value) && document.activeElement === mf && pull() !== mf0) src.value = pull(); out = { latex: src.value.trim(), numbered: num.checked, display: disp.checked }; close(); };
+    let mf0 = ''; const pull = () => polishTyped(mf.getValue('latex'), init.latex);
+    const ok = () => { if (visual(src.value) && document.activeElement === mf) mf.executeCommand(['complete', 'accept-all']); if (visual(src.value) && document.activeElement === mf && pull() !== mf0) src.value = pull(); out = { latex: src.value.trim(), numbered: num.checked, display: disp.checked }; close(); };
     src.addEventListener('input', () => { if (visual(src.value)) { from = 'src'; mf.setValue(src.value, { silenceNotifications: true }); from = null; } show(); });
-    mf.addEventListener('input', () => { if (from) return; src.value = mf.getValue('latex').replace(/\\placeholder\{([^{}]*)\}/g, '$1'); show(); });
+    mf.addEventListener('input', () => { if (from) return; src.value = pull(); show(); });
     const enter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (e.target === mf && !e.shiftKey))) { e.preventDefault(); e.stopPropagation(); ok(); } }; mf.addEventListener('keydown', enter, true); src.addEventListener('keydown', enter);
-    const pal = h('div', { class: 'palette' }, ...PALETTE.map((g) => h('div', { class: 'prow' }, ...g.map(([show1, ins]) => { const b = h('button', { type: 'button', title: show1, 'aria-label': show1, onclick: () => { if (visual(src.value) || !src.value) { mf.insert(ins, { focus: true, format: 'latex' }); src.value = mf.getValue('latex').replace(/\\placeholder\{([^{}]*)\}/g, '$1'); } else { src.setRangeText(ins.replace(/#[@?]/g, ''), src.selectionStart, src.selectionEnd, 'end'); src.focus(); } show(); } }); b.innerHTML = renderMath(show1, false); return b; }))));
+    const pal = h('div', { class: 'palette' }, ...PALETTE.map((g) => h('div', { class: 'prow' }, ...g.map(([show1, ins]) => { const b = h('button', { type: 'button', title: show1, 'aria-label': show1, onclick: () => { if (visual(src.value) || !src.value) { mf.insert(ins, { focus: true, format: 'latex' }); src.value = pull(); } else { src.setRangeText(ins.replace(/#[@?]/g, ''), src.selectionStart, src.selectionEnd, 'end'); src.focus(); } show(); } }); b.innerHTML = renderMath(show1, false); return b; }))));
     return { body: [pal, h('label', { class: 'lab' }, 'Type here'), mf, h('label', { class: 'lab' }, 'LaTeX (use && to align and \\\\ for a new line)'.replace('&&', '&')), src, h('label', { class: 'lab' }, 'Preview'), prev, h('div', { class: 'checks' }, h('label', {}, disp, ' On its own line'), h('label', {}, num, ' Numbered'))],
-      actions: [plain('Cancel', close), primary('OK', ok)], onOpen: () => { if (visual(init.latex)) mf.setValue(init.latex, { silenceNotifications: true }); mf0 = pull(); show(); setTimeout(() => (visual(init.latex) ? mf : src).focus(), 30); } };
+      actions: [plain('Cancel', close), primary('OK', ok)], onOpen: () => { if (visual(init.latex)) mf.setValue(init.latex, { silenceNotifications: true }); wireMathfield(mf); mf0 = pull(); show(); setTimeout(() => (visual(init.latex) ? mf : src).focus(), 30); } };
   }, 'eqdlg');
   return out;
 }
@@ -47,12 +49,17 @@ export async function citeDialog(doc: PMNode, num: Numbering, selected: string[]
     const list = h('div', { class: 'picklist' }), q = h('input', { type: 'search', placeholder: 'Search references', 'aria-label': 'Search references' });
     const draw = () => { const s = q.value.toLowerCase(); const vis = items.filter((i) => i.text.toLowerCase().includes(s)); list.replaceChildren(...(vis.length ? vis.map((i) => h('label', {}, h('input', { type: 'checkbox', checked: chosen.has(i.id), onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) chosen.add(i.id); else chosen.delete(i.id); } }), h('b', {}, i.n ? `[${i.n}]` : 'new'), h('span', {}, i.text))) : [h('p', { class: 'hint' }, items.length ? 'Nothing matches.' : 'No references yet. Paste one below.')])); };
     q.addEventListener('input', draw); draw();
-    const ta = h('textarea', { rows: 6, spellcheck: false, placeholder: '@article{…}  or one plain reference per line', 'aria-label': 'New references' }), msg = h('p', { class: 'hint' }, 'Paste BibTeX (IEEE Xplore, Google Scholar, Zotero) or plain text. BibTeX is formatted in IEEE style.');
+    const ta = h('textarea', { rows: 6, spellcheck: false, placeholder: '@article{…}, RIS, or plain references', 'aria-label': 'New references' }), msg = h('p', { class: 'hint' }, 'Paste BibTeX or RIS (IEEE Xplore, Google Scholar, Zotero) or plain text. BibTeX and RIS are formatted in IEEE style.');
     const add = (): boolean => {
       const s = ta.value.trim(); if (!s) return true; const have = new Set([...items.map((i) => i.id)]); let nodes: PMNode[];
       if (s.includes('@')&& /@\w+\s*[{(]/.test(s)) { nodes = parseBibtex(s).map(formatEntry); if (!nodes.length) { msg.textContent = 'That BibTeX could not be read. Check the braces.'; msg.classList.add('err'); return false; } }
-      else nodes = s.split(/\n+/).map((l) => l.replace(/^\s*\[\d+\]\s*/, '').trim()).filter(Boolean).map((l) => schema.nodes.bibitem.create({ id: newId('ref') }, schema.text(l)));
-      let dup = 0; for (const n of nodes) { if (have.has(n.attrs.id)) { dup++; chosen.add(n.attrs.id); continue; } have.add(n.attrs.id); added.push(n); items.push({ id: n.attrs.id, text: n.textContent, n: '' }); chosen.add(n.attrs.id); }
+      else if (/^\s*TY  ?-/m.test(s)) nodes = parseRis(s).map(formatEntry);
+      else nodes = splitRefs(s).map((l) => schema.nodes.bibitem.create({ id: newId('ref') }, schema.text(l)));
+      // The same paper under another BibTeX key is still the same paper.
+      const doi = (t: string) => /10\.\d{4,9}\/[^\s,;]+/.exec(t)?.[0].replace(/[.)]+$/, '').toLowerCase(), title = (t: string) => { const q1 = /“([^”]{12,})”/.exec(t)?.[1].toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return q1; };
+      let dup = 0; for (const n of nodes) {
+        const t = n.textContent; const same = items.find((i) => (doi(t) && doi(i.text) ? doi(t) === doi(i.text) : !!title(t) && title(t) === title(i.text))); if (same) { dup++; chosen.add(same.id); continue; }
+        if (have.has(n.attrs.id) && items.some((i) => i.id === n.attrs.id && i.text !== t)) { const id = newId('ref'); have.add(id); added.push(schema.nodes.bibitem.create({ id }, n.content)); items.push({ id, text: t, n: '' }); chosen.add(id); continue; } if (have.has(n.attrs.id)) { dup++; chosen.add(n.attrs.id); continue; } have.add(n.attrs.id); added.push(n); items.push({ id: n.attrs.id, text: n.textContent, n: '' }); chosen.add(n.attrs.id); }
       ta.value = ''; msg.classList.remove('err'); msg.textContent = `${nodes.length - dup} added${dup ? `, ${dup} already in the list` : ''}.`; draw(); return true;
     };
     const ok = () => { if (!add()) return; out = { ids: addOnly ? [] : [...chosen], add: added }; close(); };

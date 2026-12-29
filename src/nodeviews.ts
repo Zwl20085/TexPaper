@@ -20,7 +20,7 @@ export function nodeViews(assets: Assets, onEditMath: (pos: number) => void, onE
   }
   class FigureView implements NodeView {
     dom = el('figure', 'fig'); pics = el('div', 'pics'); contentDOM = el('div', 'capwrap');
-    constructor(public node: PMNode, public view: EditorView, public getPos: () => number | undefined) { this.pics.contentEditable = 'false'; this.dom.append(this.pics, this.contentDOM); this.draw(); }
+    constructor(public node: PMNode, public view: EditorView, public getPos: () => number | undefined) { this.pics.contentEditable = 'false'; this.dom.append(this.pics, this.contentDOM); this.draw(); this.pics.addEventListener('mousedown', (e) => { const p = this.getPos(); if (p === undefined || (e.target as HTMLElement).classList.contains('grip')) return; this.view.dispatch(this.view.state.tr.setSelection(NodeSelection.create(this.view.state.doc, p))); this.view.focus(); }); }
     draw() {
       const imgs = this.node.attrs.images as FigImage[]; this.dom.classList.toggle('wide', this.node.attrs.wide); this.pics.textContent = '';
       imgs.forEach((im, i) => {

@@ -2,7 +2,7 @@ import { chainCommands, baseKeymap, setBlockType, toggleMark, selectAll } from '
 import { redo, undo } from 'prosemirror-history';
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
 import { type Command, NodeSelection, TextSelection, type EditorState } from 'prosemirror-state';
-import { goToNextCell } from 'prosemirror-tables';
+import { addRowAfter, goToNextCell, isInTable } from 'prosemirror-tables';
 import type { Node as PMNode, NodeType } from 'prosemirror-model';
 import { InputRule, inputRules, wrappingInputRule } from 'prosemirror-inputrules';
 import { schema, newId } from './schema';
@@ -87,13 +87,15 @@ export function enclosing(state: EditorState, ...types: NodeType[]): { node: PMN
 export const setAttr = (name: string, value: unknown, ...types: NodeType[]): Command => (state, dispatch) => { const e = enclosing(state, ...types); if (!e) return false; dispatch?.(state.tr.setNodeAttribute(e.pos, name, value)); return true; };
 export const removeBlock = (...types: NodeType[]): Command => (state, dispatch) => { const e = enclosing(state, ...types); if (!e) return false; dispatch?.(state.tr.delete(e.pos, e.pos + e.node.nodeSize).scrollIntoView()); return true; };
 
+/** Tab in the last cell adds a row, as in Word. */
+const newRow: Command = (state, dispatch, view) => { if (!isInTable(state)) return false; addRowAfter(state, dispatch); if (view && dispatch) goToNextCell(1)(view.state, dispatch); return true; };
 export const keys = (ui: Record<string, () => void>): Record<string, Command> => {
   const call = (n: string): Command => () => { ui[n](); return true; };
   return {
     'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo, 'Mod-b': toggleMark(M.strong), 'Mod-i': toggleMark(M.em), 'Mod-u': toggleMark(M.underline), 'Mod-=': toggleMark(M.sub), 'Mod-Shift-=': toggleMark(M.sup), 'Mod-Shift-+': toggleMark(M.sup), 'Mod-Space': clearFormat,
     'Mod-Alt-1': setStyle('h1'), 'Mod-Alt-2': setStyle('h2'), 'Mod-Alt-3': setStyle('h3'), 'Mod-Alt-0': setStyle('body'), 'Mod-Shift-n': setStyle('body'), 'Mod-Shift-l': toggleList(N.bullet_list),
     'Alt-=': call('inlineMath'), 'Mod-Shift-e': call('equation'), 'Mod-s': call('save'), 'Mod-o': call('open'), 'Mod-f': call('find'), 'Mod-h': call('find'), 'Mod-Shift-c': call('cite'), 'Mod-Shift-r': call('xref'),
-    Tab: chainCommands(goToNextCell(1), sinkListItem(N.list_item), (s, d) => { if (s.selection.$from.parent.type.name.match(/title|authors|abstract|keywords|bio_name/)) return nextField(s, d); return true; }), 'Shift-Tab': chainCommands(goToNextCell(-1), liftListItem(N.list_item), () => true),
+    Tab: chainCommands(goToNextCell(1), newRow, (s, d) => { let k = 0; for (let i = s.selection.$from.depth; i > 0; i--) if (s.selection.$from.node(i).type === N.list_item) k++; return k >= 4 || sinkListItem(N.list_item)(s, d); }, (s, d) => { if (s.selection.$from.parent.type.name.match(/title|authors|abstract|keywords|bio_name/)) return nextField(s, d); return true; }), 'Shift-Tab': chainCommands(goToNextCell(-1), liftListItem(N.list_item), () => true),
     Enter: chainCommands(nextField, splitBib, splitListItem(N.list_item), liftListItem(N.list_item), baseKeymap.Enter), 'Shift-Enter': (s, d) => { if (!s.selection.$from.parent.inlineContent) return false; d?.(s.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView()); return true; }, 'Mod-a': selectAll,
   };
 };

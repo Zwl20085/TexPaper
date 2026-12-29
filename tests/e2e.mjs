@@ -1,6 +1,6 @@
 // Drives the built app in Chrome: node tests/e2e.mjs [out-dir]. Run `npm run build` first.
 import { createServer } from 'node:http'; import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs'; import path from 'node:path'; import { chromium } from 'playwright-core';
-export const out = process.argv[2] ?? 'test-output'; mkdirSync(out, { recursive: true }); const dist = path.resolve(import.meta.dirname, '../dist');
+const main = import.meta.url === `file://${process.argv[1]}`; export const out = (main && process.argv[2]) || 'test-output'; if (main) mkdirSync(out, { recursive: true }); const dist = path.resolve(import.meta.dirname, '../dist');
 export function serve() { const T = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm' }; const s = createServer((q, r) => { const p = path.join(dist, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')); if (!p.startsWith(dist) || !existsSync(p)) return r.writeHead(404).end(); r.setHeader('content-type', T[path.extname(p)] ?? 'application/octet-stream'); r.end(readFileSync(p)); }).listen(0); return { url: `http://localhost:${s.address().port}/`, close: () => s.close() }; }
 export async function launch(url) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox'] }); const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, acceptDownloads: true }); const errors = [];

@@ -85,12 +85,13 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
     if (cmd === 'lostcite') { const [g, e] = arg(s, i); push(N.citation.create({ ids: g.split(',') })); i = e; continue; }
     if (cmd === 'fsize') { const [pt, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, M.size.create({ pt: Number(pt) || 10 }).addToSet(cur)); i = e; continue; }
     if (/^tc(ins|del)x?$/.test(cmd)) { const [au, e1] = arg(s, i); const [date, e2] = arg(s, e1); const [g, e] = arg(s, e2); sub(g, M[cmd.slice(2, 5)].create({ author: plainFromLatex(au), date }).addToSet(cur)); i = e; continue; }
-    if (cmd === 'thanks') { const [g, e] = arg(s, i); push(N.footnote.create({ text: plainFromLatex(g) })); i = e; continue; }
+    if (cmd === 'thanks') { const [g, e] = arg(s, i); push(N.footnote.create({ text: subText(g) })); i = e; continue; }
     if (cmd in commandChars) { buf += commandChars[cmd]; if (s.startsWith('{}', i)) i += 2; continue; }
     if (cmd in STYLE) { const [g, e] = arg(s, i); sub(g, STYLE[cmd]().addToSet(cur)); i = e; continue; }
     if (cmd in SWITCH) { flush(); cur = SWITCH[cmd]().addToSet(cur); continue; }
     if (cmd === 'textcolor') { const [, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, M.revised.create().addToSet(cur)); i = e; continue; }
     if (cmd === 'color') { const [col, e] = arg(s, i); flush(); if (col !== 'black') cur = M.revised.create().addToSet(cur); i = e; continue; }
+    if (cmd === 'shortstart') { if (s.startsWith('{}', i)) i += 2; continue; }
     if (cmd === 'IEEEPARstart') { const [a, e1] = arg(s, i); const [b, e] = arg(s, e1); sub(a + b, cur); i = e; continue; }
     if (cmd === 'ensuremath') {
       const [g, e] = arg(s, i); const w = /^\\([a-zA-Z]+)$/.exec(g.trim())?.[1]; i = e;
@@ -108,7 +109,7 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
       }
       push(N.crossref.create({ target: g, bare, sub: sf?.[1] ?? '' })); i = e; continue;
     }
-    if (cmd === 'footnote') { const [g, e] = arg(s, i); push(N.footnote.create({ text: plainFromLatex(g) })); i = e; continue; }
+    if (cmd === 'footnote') { const [g, e] = arg(s, i); push(N.footnote.create({ text: subText(g) })); i = e; continue; }
     if (cmd === 'url' || cmd === 'nolinkurl' || cmd === 'path') { const [g, e] = arg(s, i); buf += g.replace(/\\([_%#&~])/g, '$1'); i = e; continue; }
     if (cmd === 'href') { const [, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, cur); i = e; continue; }
     if (TRANSPARENT.has(cmd)) { if (s[i] === '{') { const [g, e] = arg(s, i); sub(g, cur); i = e; } continue; }
@@ -230,7 +231,7 @@ function caption(body: string, labels: Map<string, string>, prefix: string) {
 }
 const subText = (t: string) => inlineFromLatex(t.replace(/\\label\s*\{[^}]*\}/g, '')).map((n) => (n.isText ? n.text : n.type.name === 'inline_math' ? `$${n.attrs.latex}$` : '')).join('').trim();
 function figureNode(body: string, wide: boolean, labels: Map<string, string>, asset: (p: string) => string): PMNode | null {
-  if (/\\begin\{(tikzpicture|algorithm|tabular)/.test(body)) return null;
+  if (/\\begin\{(tikzpicture|algorithm|tabular)/.test(body) || !/\\includegraphics/.test(body) && body.replace(/\\(caption|label|fbox)\b\s*(\[[^\]]*\])?\{([^{}]|\{([^{}]|\{[^{}]*\})*\})*\}|\\\w+|\[\w+\]/g, '').trim()) return null;
   const cap = caption(body, labels, 'fig'); const images: FigImage[] = []; const full = wide ? 516 : 252;
   const re = /\\includegraphics\*?\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/g; let m: RegExpExecArray | null;
   while ((m = re.exec(body))) {
@@ -270,7 +271,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   for (const re = /\\thanks\s*\{/; ;) { const m = re.exec(author); if (!m) break; const [g, e] = group(author, m.index + m[0].length - 1); thanks.push(g); author = author.slice(0, m.index) + author.slice(e); }
   author = author.replace(/\\IEEEauthorblockN\s*\{/g, '{').replace(/\\IEEEauthorblockA\s*\{/g, '{');
   const mb = /\\markboth\s*\{/.exec(full); let journal = '', issue = '', running = '';
-  if (mb) { const [a, e] = group(full, mb.index + mb[0].length - 1); ({ journal, issue } = splitJournal(plainFromLatex(a))); running = plainFromLatex(arg(full, e)[0]); }
+  if (mb) { const [a, e] = group(full, mb.index + mb[0].length - 1); ({ journal, issue } = splitJournal(plainFromLatex(a))); running = plainFromLatex(arg(full, e)[0]); if (running === plainFromLatex(a)) running = ''; }
   const envOf = (name: string) => new RegExp(`\\\\begin\\{${name}\\}([\\s\\S]*?)\\\\end\\{${name}\\}`).exec(body);
   const abs = envOf('abstract'), kw = envOf('IEEEkeywords') ?? envOf('keywords');
   for (const m of [abs, kw]) if (m) body = body.replace(m[0], '\n\n');

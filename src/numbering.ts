@@ -98,8 +98,8 @@ export function dropCapOf(p: PMNode): { letter: string; rest: string; upper: boo
 }
 /** Position of the paragraph that opens the paper, or -1. */
 export function dropCapPos(doc: PMNode): number {
-  if (doc.attrs.layout?.dropCap === false) return -1; let seen = false, at = -1, done = false;
-  doc.forEach((n, pos, i) => { if (i < 5 || done) return; if (n.type.name === 'heading') seen = true; else if (seen && n.type.name === 'paragraph' && n.content.size) { done = true; if (dropCapOf(n)) at = pos; } else if (seen && n.type.name !== 'paragraph') done = true; });
+  if (doc.attrs.layout?.dropCap === false) return -1; let seen = false, at = -1, done = false, num = false; doc.forEach((n) => { if (n.type.name === 'heading' && n.attrs.style === 'num') num = true; });
+  doc.forEach((n, pos, i) => { if (i < 5 || done) return; if (n.type.name === 'heading') { if (!num || n.attrs.style === 'num') seen = true; } else if (seen && n.type.name === 'paragraph' && n.content.size) { done = true; if (dropCapOf(n)) at = pos; } else if (seen && n.type.name !== 'paragraph') done = true; });
   return at;
 }
 /** Cross-references and citations whose target is gone. */

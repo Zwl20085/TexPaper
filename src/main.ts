@@ -346,10 +346,12 @@ let plainPaste = false;
 const looks = new Set(['size', 'sans', 'color', 'revised', 'smallcaps', 'allcaps', 'underline', 'strike']);
 const merged = (s: Slice): Slice => { const fix = (f: Fragment): Fragment => { const o: PMNode[] = []; f.forEach((n) => { const k = n.isText ? n : n.copy(fix(n.content)); o.push(k.mark(k.marks.filter((m) => !looks.has(m.type.name)))); }); return Fragment.fromArray(o); }; return new Slice(fix(s.content), s.openStart, s.openEnd); };
 const clip = (what: 'cut' | 'copy') => () => { view.focus(); if (!document.execCommand(what)) toast(`Press Ctrl+${what === 'cut' ? 'X' : 'C'}.`); };
+/** Where the page stood when the menu opened: a scroll that ends just then must not close it. */
+let menuAt = 0;
 function rightClick(e: MouseEvent) {
   // Shift gives the browser's own menu, for its extensions and for inspecting.
   if (e.shiftKey || !(e.target instanceof Node)) return; e.preventDefault(); const s0 = view.state, at = view.posAtCoords({ left: e.clientX, top: e.clientY }), sel = s0.selection;
-  if (at && !(at.pos >= sel.from && at.pos <= sel.to && !sel.empty)) { const inside = at.inside >= 0 ? s0.doc.nodeAt(at.inside) : null, whole = inside && (inside.isAtom && !inside.isText || inside.type === N.figure && (e.target as Element).closest?.('.pics')); view.dispatch(s0.tr.setSelection(whole && NodeSelection.isSelectable(inside) ? NodeSelection.create(s0.doc, at.inside) : TextSelection.near(s0.doc.resolve(at.pos)))); } view.focus();
+  if (at && !(at.pos >= sel.from && at.pos <= sel.to && !sel.empty)) { const inside = at.inside >= 0 ? s0.doc.nodeAt(at.inside) : null, whole = inside && (inside.isAtom && !inside.isText || inside.type === N.figure && (e.target as Element).closest?.('.pics')); view.dispatch(s0.tr.setSelection(whole && NodeSelection.isSelectable(inside) ? NodeSelection.create(s0.doc, at.inside) : TextSelection.near(s0.doc.resolve(at.pos)))); } view.focus(); menuAt = canvas.scrollTop;
   const s = view.state, w = at && s.selection.empty ? S.typoAt(s, at.pos) : undefined, x = e.clientX, y = e.clientY; if (w) void spellMenu(w).then((m) => contextMenu(x, y, [...m, ...menuFor()], () => view.focus())); else contextMenu(x, y, menuFor(), () => view.focus());
 }
 function menuFor(): MenuItem[] {
@@ -449,7 +451,7 @@ function mount() {
     handleClickOn(v, _p, n, pos, e) { if (n.type !== N.figure || !(e.target as HTMLElement).closest('.pics')) return false; v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos))); return true; },
     handleDrop(v, e) { const all = [...(e.dataTransfer?.files ?? [])]; if (!all.length) return false; const p = all.find((x) => isPaperFile(x.name) || /\.paperbackup$/i.test(x.name)); if (p) { void (async () => { const g = desk && await desk.dropped(p); if (g) { await flush(); await take(g); } else await openPaper(p); })(); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
   });
-  sheets.mount(view.dom); canvas.addEventListener('scroll', () => closeMenu(), { passive: true }); view.dom.addEventListener('contextmenu', rightClick);
+  sheets.mount(view.dom); canvas.addEventListener('scroll', () => { if (Math.abs(canvas.scrollTop - menuAt) > 3) closeMenu(); }, { passive: true }); view.dom.addEventListener('contextmenu', rightClick);
   // Clicking the empty part of the paper puts the cursor at the nearest text.
   canvas.addEventListener('dragover', (e) => e.preventDefault()); canvas.addEventListener('drop', (e) => { if (!e.defaultPrevented) e.preventDefault(); });
 }

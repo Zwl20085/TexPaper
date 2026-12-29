@@ -33,6 +33,9 @@ await paper(['h', 1, 'Intro'], 'Body text here', ['h', 2, 'Converter']); await c
 await paper(['h', 1, 'Intro'], 'Body', ['h', 2, 'One']); await caret('One'); await K('Enter'); await type('1) Mode'); await K('Enter'); await type('B. Next'); ok('typed numbers in a heading', /^h3.*Mode/i.test((await shape())[3]) && /^h2.*Next/i.test((await shape())[4]) && !/1\)|B\./.test((await shape()).join()), await shape());
 await paper(['h', 1, 'Intro'], 'make words here'); await caret('make words'); await K('Home'); await type('We '); ok('Home goes before the large first letter', /p:We make words/.test((await shape())[1]), await shape());
 
+// The first right click after a scroll keeps its menu.
+await page.reload(); await page.waitForSelector('body[data-ready]'); await page.click('.doc p:has-text("Double-click")', { button: 'right' }); await wait(300); ok('first right click', !!(await page.$('.menu.ctx'))); await page.keyboard.press('Escape');
+
 // Menu: clipboard.
 await paper(['h', 1, 'Intro'], 'Copy this word'); await caret('this', false, 'this'); const box = await page.evaluate(() => { const c = __app.view.coordsAtPos(__app.view.state.selection.from + 1); return [c.left, (c.top + c.bottom) / 2]; }); await page.mouse.click(...box, { button: 'right' }); await page.click('.ctx button:has-text("Copy")'); await caret('word'); const b2 = await page.evaluate(() => { const c = __app.view.coordsAtPos(__app.view.state.selection.from); return [c.left - 2, (c.top + c.bottom) / 2]; });
 await page.mouse.click(...b2, { button: 'right' }); await page.click('.ctx button[aria-label^="Paste, keep"]'); await wait(400); ok('copy and paste from the menu', /this/.test((await shape())[1].replace('Copy this', '')), [await shape(), await page.$('.toast') && await page.textContent('.toast')]);

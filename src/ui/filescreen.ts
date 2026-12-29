@@ -75,7 +75,7 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
   const dom = h('div', { class: 'fs', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'File' }, nav, h('section', { class: 'fsheet' }, body), art); const lines = [...art.querySelectorAll<SVGElement>('.l')];
   /** The colours and the lines of the logo follow the place, and on the Save As page the format. */
   const tone = (k: string) => { if (dom.dataset.tone === k) return; dom.dataset.tone = k; lines.forEach((l, i) => { l.style.transform = `scaleX(${SHAPES[k][i]})`; }); };
-  const done = () => { if (shut !== done) return; shut = null; dom.remove(); app.inert = false; removeEventListener('keydown', key, true); }; const go = (f: () => void) => () => { done(); f(); }, leave = () => { done(); back(); };
+  const done = () => { if (shut !== done) return; shut = null; dom.remove(); document.body.classList.remove('filing'); app.inert = false; removeEventListener('keydown', key, true); }; const go = (f: () => void) => () => { done(); f(); }, leave = () => { done(); back(); };
   const head = (t: string, ...more: (Node | string)[]) => h('header', { class: 'fhead' }, h('h1', {}, t), ...more), sub = (t: string, ...more: Node[]) => h('div', { class: 'fsub' }, h('h2', {}, t), ...more);
   const card = (label: string, note: string, pic: Element, f: () => void, act: string) => { const b = h('button', { type: 'button', class: 'fcard', title: note, onclick: go(f) }, pic as unknown as Node, h('b', {}, label), h('small', {}, note)); b.dataset.act = act; return b; };
   const row = (ic: I.IconNode, label: string, note: string, f: () => void, act: string) => { const b = h('button', { type: 'button', class: 'frow', onclick: go(f) }, icon(ic, 22), h('span', {}, h('b', {}, label), h('small', {}, note))); b.dataset.act = act; return b; };
@@ -125,5 +125,5 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); return leave(); } if (mod && k === 'f') { e.preventDefault(); e.stopPropagation(); return; } if (mod && (k === 'o' || k === 's')) return done();
     const el = document.activeElement; if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && el?.closest('.fnav')) { const b = [...nav.querySelectorAll<HTMLElement>('button')], i = b.indexOf(el as HTMLElement); b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length].focus(); e.preventDefault(); }
   };
-  shut = done; app.inert = true; document.body.append(dom); addEventListener('keydown', key, true); show('home'); tabs.get('home')!.focus({ preventScroll: true }); return { show };
+  shut = done; app.inert = true; document.body.classList.add('filing'); document.body.append(dom); addEventListener('keydown', key, true); show('home'); tabs.get('home')!.focus({ preventScroll: true }); return { show };
 }

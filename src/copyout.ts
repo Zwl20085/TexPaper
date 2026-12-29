@@ -3,7 +3,8 @@ import type { Node as PMNode, Slice } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
 import type { Assets } from './assets';
 import { letter } from './figures';
-import { mathml } from './math';
+import { clipboardOmml } from './docx/omml';
+import { macrosNow, mathml } from './math';
 import { citeText, refText } from './numbering';
 import { numberingKey } from './plugins';
 
@@ -55,8 +56,10 @@ function pictureData(assets: Assets, name: string): string {
 export function forOthers(html: string, s: EditorState, assets: Assets): string {
   if (!/data-pm-slice/.test(html)) return html; const d = new DOMParser().parseFromString(html, 'text/html'), T = targetsOf(s); let room = 24e6;
   const all = (q: string) => d.querySelectorAll<HTMLElement>(q), out = (tag: string, text = '') => { const e = d.createElement(tag); e.setAttribute('data-out', ''); e.textContent = text; return e; };
-  for (const e of all('[data-math]')) e.innerHTML = mathml(e.dataset.math!, false);
-  for (const e of all('[data-eq]')) { const t = T.get(e.dataset.id ?? ''), p = out('p'); p.setAttribute('align', 'center'); p.innerHTML = mathml(e.dataset.eq!, true); if (t && e.dataset.numbered !== 'false') p.append(`\u00a0\u00a0\u00a0(${t.num})`); e.append(p); }
+  // Word reads the first form, everything else the second. These comments don't survive in a document, so they are put in at the end.
+  const forms: string[] = [], math = (latex: string, display: boolean) => { const w = clipboardOmml(latex, display, macrosNow()), m = mathml(latex, display); forms.push(w ? `<!--[if gte msEquation 12]>${w}<![endif]--><![if !msEquation]>${m}<![endif]>` : m); return `\ue000${forms.length - 1}\ue001`; };
+  for (const e of all('[data-math]')) e.textContent = math(e.dataset.math!, false);
+  for (const e of all('[data-eq]')) { const t = T.get(e.dataset.id ?? ''), m = math(e.dataset.eq!, true); if (!t || e.dataset.numbered === 'false') { const p = out('p', m); p.setAttribute('align', 'center'); e.append(p); continue; } const b = out('table'); b.setAttribute('width', '100%'); b.setAttribute('border', '0'); b.innerHTML = `<tr><td width="8%"></td><td width="84%" align="center"><p align="center">${m}</p></td><td width="8%" align="right"><p align="right">(${t.num})</p></td></tr>`; e.append(b); }
   for (const e of all('[data-cite]')) e.textContent = citeText(e.dataset.cite!.split(',').filter(Boolean), T);
   for (const e of all('[data-ref]')) e.textContent = refText(T.get(e.dataset.ref!), e.dataset.bare === 'true') + (e.dataset.sub ?? '');
   for (const e of all('[data-footnote]')) e.textContent = ` (${e.dataset.footnote})`;
@@ -71,5 +74,6 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
     });
     if (box.childNodes.length) e.prepend(box);
   }
-  return d.body.innerHTML;
+  const body = d.body.innerHTML.replace(/\ue000(\d+)\ue001/g, (_m, i) => forms[Number(i)]);
+  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns:m="http://schemas.microsoft.com/office/2004/12/omml" xmlns="http://www.w3.org/TR/REC-html40"><body>${body}</body></html>`;
 }

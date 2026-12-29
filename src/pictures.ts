@@ -67,7 +67,8 @@ function inlineUses(d: Document, el: Element) {
     }
   }
 }
-function cleanSvg(src: string): { el: SVGSVGElement; w: number; h: number; /** The drawing with its HTML labels untouched. */ html: string | null } {
+const decodeBlob = async (svg: string) => { const u = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); try { return await decode(u); } finally { setTimeout(() => URL.revokeObjectURL(u), 60000); } };
+function cleanSvg(src: string, many = false): { el: SVGSVGElement; w: number; h: number; /** The drawing with its HTML labels untouched. */ html: string | null } {
   src = src.replace(/<!DOCTYPE[^>[]*(\[[^\]]*\])?[^>]*>/i, (m) => { const e = [...m.matchAll(/<!ENTITY\s+(\w+)\s+"([^"]*)"/g)]; ents = Object.fromEntries(e.map((x) => [x[1], x[2]])); return ''; }).replace(/&(\w+);/g, (m, n) => ents[n] ?? ({ nbsp: '\u00a0' } as Record<string, string>)[n] ?? m);
   let d = new DOMParser().parseFromString(src, 'image/svg+xml'); if (d.querySelector('parsererror')) { const h = new DOMParser().parseFromString(src, 'text/html').querySelector('svg'); if (!h) throw new Error('This SVG could not be read.'); d = new DOMParser().parseFromString(new XMLSerializer().serializeToString(h), 'image/svg+xml'); }
   const el = d.documentElement as unknown as SVGSVGElement; for (const x of el.querySelectorAll('script,metadata')) x.remove();
@@ -84,7 +85,7 @@ function cleanSvg(src: string): { el: SVGSVGElement; w: number; h: number; /** T
     else { x0 = n('x') + (mid ? (w > 1 ? w / 2 : 0) : 2); y0 = n('y') + (h > 1 ? (mid ? h / 2 - tall / 2 + px * 0.35 : px) : px * 0.35); }
     lines.forEach((l, i) => { const s = d.createElementNS(NSVG, 'tspan'); s.setAttribute('x', String(x0)); s.setAttribute('y', String(y0 + i * px * 1.2)); s.textContent = l; t.append(s); }); f.replaceWith(t);
   }
-  inlineUses(d, el);
+  if (!many) inlineUses(d, el);
   const unit = (v: string | null) => { const m = /^\s*([\d.]+)\s*(px|pt|in|cm|mm|pc|em)?\s*$/.exec(v ?? ''); return m ? Number(m[1]) * ({ pt: 4 / 3, in: 96, cm: 37.8, mm: 3.78, pc: 16, em: 16 } as Record<string, number>)[m[2]] || Number(m[1]) : 0; };
   let w = unit(el.getAttribute('width')), h = unit(el.getAttribute('height')); const vb = (el.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
   if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { if (!w && !h) { w = vb[2]; h = vb[3]; } else if (!w) w = (h * vb[2]) / vb[3]; else if (!h) h = (w * vb[3]) / vb[2]; }
@@ -94,12 +95,22 @@ function cleanSvg(src: string): { el: SVGSVGElement; w: number; h: number; /** T
 }
 let ents: Record<string, string> = {};
 
+/** Drawings with tens of thousands of parts would take a minute to turn into PDF, and as long in every viewer. */
+const count = (s: string, re: RegExp) => { let n = 0; while (re.test(s)) n++; return n; };
+const isBig = (s: string) => s.length > 3e5 && (count(s, /<[a-z]/gi) > 20000 || count(s, /<(?:\w+:)?(?:text|use)\b/gi) > 3000 || s.replace(/data:[^"')]*/g, '').length > 6e6);
+/** jsPDF reads transparent PNG photos dot by dot. One without real transparency goes in as a JPEG, unless it is small. */
+async function lightPhotos(el: SVGSVGElement): Promise<SVGSVGElement> {
+  const big = (e: Element) => { const h = e.getAttribute('href') ?? e.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? ''; return /^data:image\/png/.test(h) && h.length > 3e5 ? h : ''; }; if (![...el.querySelectorAll('image')].some(big)) return el; const copy = el.cloneNode(true) as SVGSVGElement;
+  for (const e of copy.querySelectorAll('image')) { const h = big(e); if (!h) continue; const img = await decode(h), c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(img, 0, 0); const px = g.getImageData(0, 0, c.width, c.height).data; let solid = true; for (let i = 3; i < px.length; i += 4) if (px[i] < 255) { solid = false; break; } if (!solid) continue; e.removeAttributeNS('http://www.w3.org/1999/xlink', 'href'); e.setAttribute('href', c.toDataURL('image/jpeg', 0.95)); }
+  return copy;
+}
+
 async function fromSvg(src: string, orig: { name: string; mime: string; data?: Uint8Array }): Promise<Picture> {
-  const s = cleanSvg(src), text = new XMLSerializer().serializeToString(s.el); const wide = Math.min(4300, Math.max(2400, s.w)), k = Math.min(wide / s.w, 6000 / s.h);
+  const many = isBig(src), s = cleanSvg(src, many), text = new XMLSerializer().serializeToString(s.el); const wide = Math.min(4300, Math.max(2400, s.w)), k = Math.min(wide / s.w, 6000 / s.h);
   // The untouched source is drawn when it holds HTML labels, since the browser sets those exactly.
-  let img: HTMLImageElement; try { img = await decode(dataUrl(s.html ?? text)); } catch { img = await decode(dataUrl(text)); }
-  const [c, g] = canvasOf(s.w * k, s.h * k); g.drawImage(img, 0, 0, c.width, c.height); const png = await encode(c);
-  const pdf = COVERED.test([...s.el.querySelectorAll('text')].map((t) => t.textContent).join('')) ? await toPdf(s.el, s.w, s.h).catch(() => null) : null; const same = pdf && (await alike(pdf, c, textAreas(s.el, s.w, s.h)).catch(() => false));
+  let img: HTMLImageElement; try { img = await (many && !s.html ? decodeBlob(text) : decode(dataUrl(s.html ?? text))); } catch { img = await decode(dataUrl(text)); }
+  const [c, g] = canvasOf(s.w * k, s.h * k); g.drawImage(img, 0, 0, c.width, c.height); const png = await encode(c); if (many) return { ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, big: true };
+  const pdf = COVERED.test([...s.el.querySelectorAll('text')].map((t) => t.textContent).join('')) ? await toPdf(await lightPhotos(s.el), s.w, s.h).catch(() => null) : null; const same = pdf && (await alike(pdf, c, textAreas(s.el, s.w, s.h)).catch(() => false));
   const keep = orig.data ?? (same || !s.html ? new TextEncoder().encode(text) : undefined); const o = keep && { name: orig.name, mime: orig.mime, data: keep };
   return same ? { ext: '.pdf', mime: 'application/pdf', data: pdf, w: c.width, h: c.height, preview: png, orig: o } : { ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, orig: o };
 }

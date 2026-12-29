@@ -97,7 +97,7 @@
 {"id": "X0", "what": "Everything cut and pasted: nothing comes back", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "X1", "what": "Cut from the text into a table and pasted: what lay between is lost", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "X2", "what": "Cut cells come back in the wrong place", "by": "test", "test": "tests/regress-clipboard.mjs"},
-{"id": "X3", "what": "The mouse cannot select from a table out into the text", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "X3", "what": "The mouse cannot select from a table out into the text", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "Z1", "what": "Equations, tables and figures pasted into a caption, cell, footnote or reference vanish", "by": "windows", "test": "tests/regress-clipboard.mjs"},
 {"id": "Z3", "what": "A pasted cell that claims 999 rows is taken as it is", "by": "windows", "test": "tests/regress-clipboard.mjs"},
 {"id": "Z2", "what": "A long text in the footnote of the first page stops the PDF", "by": "windows", "test": "tests/regress-clipboard.mjs"},
@@ -165,12 +165,6 @@
 {"id": "PP1", "what": "In Word, updating the contents of a book turns every reference to a chapter or section into an error", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[PP1]"},
 {"id": "PP2", "what": "Selected text cannot be dragged to another place in the installed app 0.3.3", "by": "windows", "test": "manual", "look": "Installed app on Windows: select a word, drag it with the real mouse into another paragraph", "open": true},
 {"id": "QQ1", "what": "In a book, text under a part heading stands beside the page, and a chapter of several pages runs over the gaps between them", "by": "test", "test": "tests/book-switch.mjs"},
-{"id": "RR1", "what": "An SVG of 20 MB made of text labels never shows and takes more than 7 GB", "by": "windows", "test": "manual", "look": "A drawing with 230,000 text elements: it shows within a minute, or the app says at once that it is too large", "open": true},
-{"id": "RR2", "what": "A large SVG that becomes a picture is said to use effects, though it only has too many shapes", "by": "windows", "test": "manual", "look": "An SVG of 1 MB with only filled paths: the message gives the true reason", "open": true},
-{"id": "BX1", "what": "A reference is changed in a box with fields: a click opens it, and only what was changed there changes", "by": "user", "test": "tests/regress-boxes.mjs"},
-{"id": "BX2", "what": "What a box changes is recorded by Track Changes", "by": "user", "test": "tests/regress-boxes.mjs"},
-{"id": "BX3", "what": "The box for authors stays open after Insert, so that several can be added", "by": "user", "test": "tests/regress-boxes.mjs"},
-{"id": "BX4", "what": "Several references pasted at once are told apart and set in IEEE style, and the box stays open", "by": "user", "test": "tests/regress-boxes.mjs"},
-{"id": "BX5", "what": "A click on a citation, a cross-reference, a footnote mark or the name in a biography opens its box", "by": "user", "test": "tests/regress-boxes.mjs"},
-{"id": "BX6", "what": "The boxes open on the finished page too", "by": "user", "test": "tests/regress-boxes.mjs"}
+{"id": "RR1", "what": "An SVG of 20 MB made of text labels never shows and takes more than 7 GB", "by": "windows", "test": "manual", "look": "A drawing with 230,000 text elements: it shows within a minute, or the app says at once that it is too large"},
+{"id": "RR2", "what": "A large SVG that becomes a picture is said to use effects, though it only has too many shapes", "by": "windows", "test": "manual", "look": "An SVG of 1 MB with only filled paths: the message gives the true reason", "open": true}
 ]

@@ -4,8 +4,10 @@ import type { ParaFormat } from '../layout';
 import type { Numbering } from '../numbering';
 import { refText } from '../numbering';
 import { renderMath } from '../math';
-import { newOnes, readRefs } from '../refread';
+import { formatEntry, parseBibtex, parseRis } from '../bibtex';
+import { splitRefs } from '../paste';
 import { polishTyped, wireMathfield } from './mathfield';
+import { newId, schema } from '../schema';
 import type { FontFormat } from '../commands';
 import { h, modal, plain, primary } from './dom';
 
@@ -43,35 +45,42 @@ export async function equationDialog(init: MathResult): Promise<MathResult | nul
 
 export interface CiteResult { ids: string[]; add: PMNode[] }
 /** One place to pick existing references and to add new ones. */
-export async function citeDialog(doc: PMNode, num: Numbering, selected: string[]): Promise<CiteResult | null> {
+export async function citeDialog(doc: PMNode, num: Numbering, selected: string[], addOnly = false): Promise<CiteResult | null> {
   let out: CiteResult | null = null; const chosen = new Set(selected); const added: PMNode[] = [];
-  await modal('Citation', (close) => {
+  await modal(addOnly ? 'Add references' : 'Citation', (close) => {
     const items: { id: string; text: string; n: string }[] = []; doc.descendants((n) => { if (n.type.name === 'bibitem') items.push({ id: n.attrs.id, text: n.textContent || '(empty reference)', n: num.targets.get(n.attrs.id)?.num ?? '' }); return !n.isTextblock; });
     const list = h('div', { class: 'picklist' }), q = h('input', { type: 'search', placeholder: 'Search references', 'aria-label': 'Search references' });
     const draw = () => { const s = q.value.toLowerCase(); const vis = items.filter((i) => i.text.toLowerCase().includes(s)); list.replaceChildren(...(vis.length ? vis.map((i) => h('label', {}, h('input', { type: 'checkbox', checked: chosen.has(i.id), onchange: (e: Event) => { if ((e.target as HTMLInputElement).checked) chosen.add(i.id); else chosen.delete(i.id); } }), h('b', {}, i.n ? `[${i.n}]` : 'new'), h('span', {}, i.text))) : [h('p', { class: 'hint' }, items.length ? 'Nothing matches.' : 'No references yet. Paste one below.')])); };
     q.addEventListener('input', draw); draw();
-    const ta = h('textarea', { rows: 6, spellcheck: false, placeholder: '@article{…}, RIS, or copied references, several at once', 'aria-label': 'New references' }), msg = h('p', { class: 'hint' }, 'Paste as many as you like: BibTeX, RIS, or references copied from a paper, Google Scholar or CNKI. They are set in IEEE style.');
+    const ta = h('textarea', { rows: 6, spellcheck: false, placeholder: '@article{…}, RIS, or plain references', 'aria-label': 'New references' }), msg = h('p', { class: 'hint' }, 'Paste BibTeX or RIS (IEEE Xplore, Google Scholar, Zotero) or plain text. BibTeX and RIS are formatted in IEEE style.');
     const add = (): boolean => {
-      const s = ta.value.trim(); if (!s) return true; const found = readRefs(s); if (!found.length) { msg.textContent = 'That could not be read. Check the braces.'; msg.classList.add('err'); return false; }
-      const { add: fresh, ids, twice: dup } = newOnes(found, items); for (const { node } of fresh) { added.push(node); items.push({ id: node.attrs.id, text: node.textContent, n: '' }); } for (const id of ids) chosen.add(id);
-      ta.value = ''; msg.classList.remove('err'); msg.textContent = `${fresh.length} added${dup ? `, ${dup} already in the list` : ''}.`; draw(); return true;
+      const s = ta.value.trim(); if (!s) return true; const have = new Set([...items.map((i) => i.id)]); let nodes: PMNode[];
+      if (s.includes('@')&& /@\w+\s*[{(]/.test(s)) { nodes = parseBibtex(s).map(formatEntry); if (!nodes.length) { msg.textContent = 'That BibTeX could not be read. Check the braces.'; msg.classList.add('err'); return false; } }
+      else if (/^\s*TY  ?-/m.test(s)) nodes = parseRis(s).map(formatEntry);
+      else nodes = splitRefs(s).map((l) => schema.nodes.bibitem.create({ id: newId('ref') }, schema.text(l)));
+      // The same paper under another BibTeX key is still the same paper.
+      const doi = (t: string) => /10\.\d{4,9}\/[^\s,;]+/.exec(t)?.[0].replace(/[.)]+$/, '').toLowerCase(), title = (t: string) => { const q1 = /“([^”]{12,})”/.exec(t)?.[1].toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return q1; };
+      let dup = 0; for (const n of nodes) {
+        const t = n.textContent; const same = items.find((i) => (doi(t) && doi(i.text) ? doi(t) === doi(i.text) : !!title(t) && title(t) === title(i.text))); if (same) { dup++; chosen.add(same.id); continue; }
+        if (have.has(n.attrs.id) && items.some((i) => i.id === n.attrs.id && i.text !== t)) { const id = newId('ref'); have.add(id); added.push(schema.nodes.bibitem.create({ id }, n.content)); items.push({ id, text: t, n: '' }); chosen.add(id); continue; } if (have.has(n.attrs.id)) { dup++; chosen.add(n.attrs.id); continue; } have.add(n.attrs.id); added.push(n); items.push({ id: n.attrs.id, text: n.textContent, n: '' }); chosen.add(n.attrs.id); }
+      ta.value = ''; msg.classList.remove('err'); msg.textContent = `${nodes.length - dup} added${dup ? `, ${dup} already in the list` : ''}.`; draw(); return true;
     };
-    const ok = () => { if (!add()) return; out = { ids: [...chosen], add: added }; close(); };
-    return { body: [q, list, h('h3', {}, 'Add new references'), ta, msg], actions: [plain('Add to list', () => void add()), plain('Cancel', close), primary('Insert', ok)], onOpen: () => (!items.length ? ta : q).focus() };
+    const ok = () => { if (!add()) return; out = { ids: addOnly ? [] : [...chosen], add: added }; close(); };
+    return { body: [...(addOnly ? [] : [q, list, h('h3', {}, 'Add a new reference')]), ta, msg], actions: [...(addOnly ? [] : [plain('Add to list', () => void add())]), plain('Cancel', close), primary(addOnly ? 'Add' : 'Insert', ok)], onOpen: () => (addOnly || !items.length ? ta : q).focus() };
   });
   return out;
 }
 
-export async function xrefDialog(num: Numbering, subs: Map<string, string[]> = new Map(), cur?: { target: string; bare: boolean; sub: string }): Promise<{ target: string; bare: boolean; sub: string } | null> {
+export async function xrefDialog(num: Numbering, subs: Map<string, string[]> = new Map()): Promise<{ target: string; bare: boolean; sub: string } | null> {
   let out: { target: string; bare: boolean; sub: string } | null = null;
   await modal('Cross-reference', (close) => {
-    const kinds = [['fig', 'Figures'], ['tab', 'Tables'], ['eq', 'Equations'], ['sec', 'Sections'], ['alg', 'Algorithms']] as const; const bare = h('input', { type: 'checkbox', checked: !!cur?.bare }); const list = h('div', { class: 'picklist' });
+    const kinds = [['fig', 'Figures'], ['tab', 'Tables'], ['eq', 'Equations'], ['sec', 'Sections'], ['alg', 'Algorithms']] as const; const bare = h('input', { type: 'checkbox' }); const list = h('div', { class: 'picklist' });
     for (const [k, name] of kinds) {
       const it = [...num.targets].filter(([, t]) => t.kind === k); if (!it.length) continue; list.append(h('h3', {}, name));
-      for (const [id, t] of it) { const text = h('span', {}); if (k === 'eq') text.innerHTML = renderMath(t.text, false); else text.textContent = t.text || '(no caption)'; list.append(h('button', { type: 'button', class: `pick${cur?.target === id && !cur.sub ? ' on' : ''}`, onclick: () => { out = { target: id, bare: bare.checked, sub: '' }; close(); } }, h('b', {}, refText(t, false)), text)); (subs.get(id) ?? []).forEach((s, i) => { const l = String.fromCharCode(97 + i); list.append(h('button', { type: 'button', class: `pick subpick${cur?.target === id && cur.sub === l ? ' on' : ''}`, onclick: () => { out = { target: id, bare: bare.checked, sub: l }; close(); } }, h('b', {}, `${refText(t, false)}(${l})`), h('span', {}, s || '(no caption)'))); }); }
+      for (const [id, t] of it) { const text = h('span', {}); if (k === 'eq') text.innerHTML = renderMath(t.text, false); else text.textContent = t.text || '(no caption)'; list.append(h('button', { type: 'button', class: 'pick', onclick: () => { out = { target: id, bare: bare.checked, sub: '' }; close(); } }, h('b', {}, refText(t, false)), text)); (subs.get(id) ?? []).forEach((s, i) => { const l = String.fromCharCode(97 + i); list.append(h('button', { type: 'button', class: 'pick subpick', onclick: () => { out = { target: id, bare: bare.checked, sub: l }; close(); } }, h('b', {}, `${refText(t, false)}(${l})`), h('span', {}, s || '(no caption)'))); }); }
     }
     if (!list.children.length) list.append(h('p', { class: 'hint' }, 'Add a figure, table, numbered equation or heading first.'));
-    return { body: [list, h('div', { class: 'checks' }, h('label', {}, bare, ' Number only'))], actions: [plain('Cancel', close), cur && primary('OK', () => { out = { target: cur.target, bare: bare.checked, sub: cur.sub }; close(); })].filter((x) => !!x), onOpen: () => { const on = list.querySelector<HTMLElement>('.on'); on?.scrollIntoView({ block: 'center' }); on?.focus(); } };
+    return { body: [list, h('div', { class: 'checks' }, h('label', {}, bare, ' Number only'))], actions: [plain('Cancel', close)] };
   });
   return out;
 }

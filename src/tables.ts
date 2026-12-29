@@ -119,6 +119,18 @@ export function tableEdges(v: EditorView, canvas: HTMLElement) {
   grab.addEventListener('click', () => { const p = block(); if (p >= 0) { v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, p))); v.focus(); } });
   let busy = 0, last: MouseEvent; canvas.addEventListener('mousemove', (e) => { last = e; if (e.buttons) { if (now) show(null); return; } if (!busy) busy = requestAnimationFrame(() => { busy = 0; corner(last.clientX, last.clientY); show(document.querySelector('.popup, dialog[open]') ? null : hit(v, canvas, last.clientX, last.clientY)); }); });
   canvas.addEventListener('mouseleave', (e) => { show(null); if (!grab.contains(e.relatedTarget as Node | null)) grab.hidden = true; }); canvas.addEventListener('scroll', () => { grab.hidden = true; if (now) show(null); }, { passive: true });
+  // A drag that leaves the table takes the rows it went over and goes on into the text, as in Word.
+  v.dom.addEventListener('mousedown', (e) => {
+    const cell = (e.target as Element).closest?.('td, th'), table = cell?.closest('table'); if (!table || e.button || e.shiftKey || e.ctrlKey || e.metaKey) return; const p0 = v.posAtCoords({ left: e.clientX, top: e.clientY })?.pos; if (p0 === undefined) return; let out = false, shot: TextSelection | null = null;
+    const over = (m: MouseEvent) => {
+      if (!(m.buttons & 1)) return done(); const r = table.getBoundingClientRect(), t = m.target as Node; if (table.contains(t) || !v.dom.contains(t) || m.clientY >= r.top && m.clientY <= r.bottom && m.clientX > r.left - 12 && m.clientX < r.right + 12) { out = false; shot = null; return; }
+      const doc = v.state.doc, p1 = v.posAtCoords({ left: m.clientX, top: m.clientY })?.pos; if (p1 === undefined || p0 > doc.content.size) return; const $a = doc.resolve(p0); let d = $a.depth; while (d && $a.node(d).type !== N.table) d--; if (!d || p1 > $a.before(d) && p1 < $a.after(d)) return;
+      m.stopPropagation(); m.preventDefault(); out = true; const down = p1 > p0, row = $a.index(d), from = down ? TextSelection.near(doc.resolve($a.posAtIndex(row, d) + 1), 1).from : TextSelection.near(doc.resolve($a.posAtIndex(row + 1, d) - 1), -1).to, $h = doc.resolve(p1), head = $h.parent.inlineContent ? p1 : TextSelection.near($h, down ? -1 : 1).head;
+      shot = TextSelection.create(doc, from, head); if (!v.state.selection.eq(shot)) v.dispatch(v.state.tr.setSelection(shot));
+    };
+    const done = () => { window.removeEventListener('mousemove', over, true); window.removeEventListener('mouseup', done, true); if (out && shot) { const last = shot; setTimeout(() => { if (last.$from.doc === v.state.doc && !v.state.selection.eq(last)) v.dispatch(v.state.tr.setSelection(last)); }); } };
+    window.addEventListener('mousemove', over, true); window.addEventListener('mouseup', done, true);
+  });
   canvas.addEventListener('mousedown', (e) => {
     if (e.button || e.shiftKey || (e.target as Element).closest?.('td, th')) return; const n = hit(v, canvas, e.clientX, e.clientY); if (!n) return; e.preventDefault(); e.stopPropagation(); show(null); const s = v.state;
     if (n.kind === 'end') return toRowEnd(v, n.start, n.i); const t = spotAt(s.doc, n.start), { width, height, map } = t.map;

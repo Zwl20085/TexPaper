@@ -2,6 +2,8 @@ export interface Asset {
   name: string; mime: string; data: Uint8Array; w: number; h: number;
   /** PNG shown on screen and placed in Word when the original is PDF. */
   preview?: Uint8Array;
+  /** A drawing with so many parts that it is kept as a picture. */
+  big?: boolean;
   /** The file as it was given, when Word can show it better than our conversion. */
   orig?: { name: string; mime: string; data: Uint8Array };
 }

@@ -4,7 +4,7 @@ import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { isBook, sectionAt, sections, type Section } from './book';
 import type { Numbering } from './numbering';
 
-/** The references of each chapter, shown at its end. A click on one opens its box. */
+/** The references of each chapter, shown at its end. They are edited in the list at the end of the book. */
 export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
   const items = new Map<string, PMNode>(); let end = doc.content.size; doc.forEach((n, p) => { if (n.type.name === 'bibliography') { end = p; n.forEach((b) => items.set(b.attrs.id, b)); } });
   return num.refs!.flatMap((r, i) => {
@@ -13,8 +13,8 @@ export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
     for (let $p = doc.resolve(at); $p.nodeBefore?.type.name === 'heading' && $p.nodeBefore.attrs.style === 'part'; $p = doc.resolve(at)) at -= $p.nodeBefore.nodeSize;
     const key = `refs${r.from}|${r.ids.map((id) => items.get(id)?.textContent).join('|')}`;
     return [Decoration.widget(at, () => {
-      const box = document.createElement('div'); box.className = 'chrefs'; box.contentEditable = 'false'; box.dataset.from = String(r.from); box.title = 'Made from your citations. Click one to change it.'; const h = document.createElement('div'); h.className = 'chrefs-h'; h.textContent = 'References'; box.append(h);
-      r.ids.forEach((id, k) => { const d = document.createElement('div'); d.className = 'bibitem'; d.dataset.num = `[${k + 1}]`; d.dataset.ref = id; items.get(id)?.forEach((c) => { const s = document.createElement(c.marks.some((m) => m.type.name === 'em') ? 'i' : 'span'); s.textContent = c.isText ? c.text! : ''; d.append(s); }); box.append(d); }); return box;
+      const box = document.createElement('div'); box.className = 'chrefs'; box.contentEditable = 'false'; box.dataset.from = String(r.from); box.title = 'Made from your citations. Edit the references at the end of the book.'; const h = document.createElement('div'); h.className = 'chrefs-h'; h.textContent = 'References'; box.append(h);
+      r.ids.forEach((id, k) => { const d = document.createElement('div'); d.className = 'bibitem'; d.dataset.num = `[${k + 1}]`; items.get(id)?.forEach((c) => { const s = document.createElement(c.marks.some((m) => m.type.name === 'em') ? 'i' : 'span'); s.textContent = c.isText ? c.text! : ''; d.append(s); }); box.append(d); }); return box;
     }, { key, side: -1, ignoreSelection: true })];
   });
 }

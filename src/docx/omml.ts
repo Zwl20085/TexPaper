@@ -122,3 +122,12 @@ export function latexToOmml(latex: string, display: boolean, macros: Record<stri
   if (root.localName !== 'math') throw new Error('MathML parse error');
   return `<m:oMath>${conv(kids(root)[0])}</m:oMath>`;
 }
+
+/** The same equation as Word itself writes it into the HTML of the clipboard: letters stand right in the run, and the slant comes from the HTML around it. */
+export function clipboardOmml(latex: string, display: boolean, macros: Record<string, string> = {}): string {
+  let x: string; try { x = latexToOmml(latex, display, macros); } catch { return ''; }
+  x = x.replace(/<m:ctrlPr>[\s\S]*?<\/m:ctrlPr>/g, '').replace(/<m:r><m:rPr>([\s\S]*?)<\/m:rPr>(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<m:t[^>]*>([\s\S]*?)<\/m:t><\/m:r>/g, (_m, pr: string, t: string) => {
+    const sty = /<m:sty m:val="(\w+)"/.exec(pr)?.[1] ?? 'p', plain = pr === '<m:sty m:val="i"/>', run = `<span style='font-family:"Cambria Math",serif'><m:r>${plain ? '' : `<m:rPr>${pr}</m:rPr>`}${t}</m:r></span>`, i = /i/.test(sty) ? `<i>${run}</i>` : run; return /b/.test(sty) ? `<b>${i}</b>` : i;
+  });
+  return (display ? `<m:oMathPara>${x}</m:oMathPara>` : x).replace(/--/g, '-&#45;');
+}

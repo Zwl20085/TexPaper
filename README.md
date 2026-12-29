@@ -75,8 +75,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 - **Track Changes.** One click starts it, with no questions asked. Insertions and deletions are recorded by author, in text, lists and table rows. They stay as real revisions in the Word file. Formatting changes are not recorded.
 - **Spoken comments.** A supervisor with little time can press Review > Record comments and talk while reading. The sound goes into the `.texpaper` file, together with where the mouse was and what was clicked or selected. Whoever opens the file presses play, and the page follows the speaker. No camera is used and nothing is uploaded. Word, PDF and LaTeX exports do not contain the recording.
 - **Backup file.** Choose a folder once (Chrome or Edge), and every change is added to a `.paperbackup` file there, with or without Track Changes. Open that file on any computer to go back to an earlier state.
-- **References.** Paste several at once, as BibTeX, RIS, EndNote, or copied from a paper, Google Scholar (APA, MLA) or CNKI (GB/T 7714), and get IEEE-formatted entries.
-- **Boxes instead of punctuation.** Click an author, a reference, a citation or the name in a biography, and its fields open. Commas, quotation marks and “and” are set for you. “Edit as text on the page” gives the line back to the keyboard.
+- **References.** Paste BibTeX and get IEEE-formatted entries.
 - **Word export.** Equations become native Word equations, citations and cross-references become Word fields, and style names and page sizes are modelled on the IEEE Transactions template.
 - **Assist, if you want it.** A separate tab checks for doubled words, unexplained abbreviations and figures you never mention, counts words against the journal's limits, and lists all your changes for the reply to the reviewers. The editor works fully without it.
 - **AI agents and scripts.** A command line and an MCP server come with the app, so an agent such as Claude Code can read a paper, change it, check it and export it. Its edits arrive as tracked changes under its own name. File > Connect an AI agent… shows how, and [docs/agents.md](docs/agents.md) has the details.
@@ -87,7 +86,6 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 | `Ctrl+Alt+1` / `2` / `3` / `0` | Heading 1 / 2 / 3 / body text |
 | `Ctrl+Shift+C` | Citation |
 | `Ctrl+Shift+R` | Cross-reference |
-| `Alt+Enter` | Box for the author line, reference or citation at the cursor |
 | `Ctrl+click` on a citation | Jump to the reference |
 | `F7` | Next misspelled word |
 | `Ctrl+Shift+8` | Show or hide spaces and paragraph marks |

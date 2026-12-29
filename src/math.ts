@@ -15,6 +15,7 @@ export function renderMath(latex: string, display: boolean): string {
   }
   return h;
 }
+export const macrosNow = () => macros;
 /** MathML for other programs, without the LaTeX that KaTeX adds for its own readers. */
 export function mathml(latex: string, display: boolean): string {
   const html = katex.renderToString(wrapAlign(cleanMath(latex)), { displayMode: display, throwOnError: false, output: 'mathml', strict: 'ignore', macros: { ...macros } });

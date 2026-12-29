@@ -16,6 +16,8 @@ The built app contains the parts below. Each keeps its own licence. The licence 
 
 `scripts/build-tex-bundle.mjs` lists the files in `texmf.bin` and builds it.
 
+**Sources and licence texts:** the [tex-sources branch](https://github.com/Zwl20085/ieee-paper-editor/tree/tex-sources) holds the complete source of the engine, the sources and documentation of every TeX package and font in `texmf.bin`, and the full licence texts. Anyone who shares the built app should share these too, or link to them. `scripts/tex-sources.mjs` builds the archive; run it again when the bundle changes.
+
 ## JavaScript libraries
 
 | Part | Licence |

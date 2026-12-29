@@ -6,5 +6,5 @@ contextBridge.exposeInMainWorld('desktop', {
   adopt: (id, path, sum) => ipc.invoke('adopt', id, path, sum), current: (id) => ipc.invoke('current', id), save: (id, data, sum, name, as) => ipc.invoke('save', id, data, sum, name, as),
   onAsk: (f) => ipc.on('ask', (_e, n, what) => Promise.resolve(f(what)).catch(() => null).then((v) => ipc.send('answer', n, v))),
   export: (data, name) => ipc.invoke('export', data, name),
-  update: () => ipc.invoke('update').then((u) => ({ ready: !!u?.ready, version: u?.version ?? '' })), onUpdate: (f) => ipc.on('update', (_e, u) => f(u)), restart: () => ipc.invoke('restart'),
+  update: () => ipc.invoke('update').then((u) => ({ ready: !!u?.ready, version: u?.version ?? '' })), onUpdate: (f) => ipc.on('update', (_e, u) => f(u)), restart: () => ipc.invoke('restart'), front: () => ipc.invoke('front'),
 });

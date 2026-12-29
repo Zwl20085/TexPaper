@@ -1,5 +1,5 @@
 // The installed app: a window around the same build that runs online, plus files, the author's name and updates.
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session, shell } from 'electron';
 import { readFile, stat } from 'node:fs/promises';
 import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -53,11 +53,30 @@ async function openWindow(file, paper = '') {
   w.once('ready-to-show', () => w.show());
   w.on('close', (e) => { if (wins.get(w)?.closing) return; e.preventDefault(); void askClose(w); });
   w.on('closed', () => { wins.delete(w); });
-  w.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
+  w.webContents.setWindowOpenHandler(({ url }) => (url === PREVIEW ? { action: 'allow', overrideBrowserWindowOptions: previewPlace(w) } : outside(url)));
+  w.webContents.on('did-create-window', (p) => previewWindow(w, p));
   w.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(ORIGIN)) e.preventDefault(); });
   w.webContents.on('context-menu', (_e, p) => contextMenu(w, p));
   w.webContents.on('render-process-gone', (_e, d) => { note(`page ${d.reason} ${d.exitCode}`); if (d.reason !== 'clean-exit' && real(w)) w.reload(); });
   await w.loadURL(`${ORIGIN}/index.html`).catch(() => {});
+}
+// ---------- the preview window, for a second screen ----------
+const PREVIEW = `${ORIGIN}/preview.html`, previewFile = () => path.join(app.getPath('userData'), 'preview.json');
+/** Links go to the browser; no other window opens. */
+const outside = (url) => { if (/^(https?|mailto):/.test(url)) void shell.openExternal(url); return { action: 'deny' }; };
+/** Where it was last, if that screen is there and is not the editor's. Else it fills another screen, or takes the right half of the only one. */
+function previewPlace(w) {
+  const mine = screen.getDisplayMatching(w.getBounds()), all = screen.getAllDisplays(), others = all.filter((d) => d.id !== mine.id), look = { show: false, minWidth: 420, minHeight: 320, backgroundColor: '#cfd4dc', title: app.name, icon: path.join(here, 'build', 'icon.png') };
+  let b; try { b = JSON.parse(readFileSync(previewFile(), 'utf8')); } catch { /* first time */ }
+  const on = b && [b.x, b.y, b.width, b.height].every(Number.isInteger) && (others.length ? others : all).find((d) => b.x + b.width / 2 >= d.bounds.x && b.x + b.width / 2 < d.bounds.x + d.bounds.width && b.y + b.height / 2 >= d.bounds.y && b.y + b.height / 2 < d.bounds.y + d.bounds.height);
+  wins.get(w).fill = on ? !!b.max : others.length > 0; if (on) return { ...look, x: b.x, y: b.y, width: b.width, height: b.height };
+  const a = (others[0] ?? mine).workArea; if (others.length) return { ...look, x: a.x, y: a.y, width: a.width, height: a.height }; const half = Math.round(a.width / 2); return { ...look, x: a.x + a.width - half, y: a.y, width: half, height: a.height };
+}
+function previewWindow(w, p) {
+  p.once('ready-to-show', () => { if (wins.get(w)?.fill) p.maximize(); p.show(); });
+  p.on('close', () => { if (p.isMinimized()) return; const b = p.getNormalBounds(); try { writeFileSync(previewFile(), JSON.stringify({ x: b.x, y: b.y, width: b.width, height: b.height, max: p.isMaximized() })); } catch { /* the usual place next time */ } });
+  p.webContents.setWindowOpenHandler(({ url }) => outside(url)); p.webContents.on('will-navigate', (e) => { if (e.url !== PREVIEW) e.preventDefault(); });
+  p.webContents.on('render-process-gone', () => { if (real(p)) p.destroy(); }); w.once('closed', () => { if (real(p)) p.close(); });
 }
 /** Shown only where the page has no menu of its own. */
 function contextMenu(w, p) {
@@ -122,6 +141,7 @@ handle('save', async (w, id, data, sum, name, as) => {
 handle('dropped', async (w, p) => { if (!paperIn(p)) return null; return give(p); });
 handle('update', () => ({ ready: !!update?.ready, version: update?.version ?? '' }));
 handle('restart', () => { if (!update?.ready) return; installing = update.install; quitting = false; try { writeFileSync(reopenFile(), JSON.stringify([...wins.values()].map((s) => s.id).filter(Boolean))); } catch { /* the last paper opens */ } app.quit(); });
+handle('front', (w) => focus(w));
 /** A write that failed, in words that say what to do. */
 function trouble(e, p) {
   const n = path.basename(p); if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || !existsSync(path.dirname(p))) return `The folder of ${n} is not there now. If it is on a USB stick or a network drive, connect it and save again, or save somewhere else.`;

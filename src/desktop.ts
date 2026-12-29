@@ -6,7 +6,7 @@ interface Desk {
   first(): Promise<Given | null>; open(): Promise<Given | null>; dropped(f: File): Promise<Given | null>;
   adopt(id: string, path: string, sum: string): Promise<void>; current(id: string): Promise<FileInfo | null>;
   save(id: string, data: Uint8Array, sum: string, name: string, as: boolean): Promise<FileInfo | null>;
-  onAsk(f: (what: string) => unknown): void; /** Asks where to put it, and says how it went; nothing when the person cancels. */ export(data: Uint8Array, name: string): Promise<string>; update(): Promise<Update>; onUpdate(f: (u: Update) => void): void; restart(): Promise<void>;
+  onAsk(f: (what: string) => unknown): void; /** Asks where to put it, and says how it went; nothing when the person cancels. */ export(data: Uint8Array, name: string): Promise<string>; update(): Promise<Update>; onUpdate(f: (u: Update) => void): void; restart(): Promise<void>; /** Brings this window in front of the others. */ front(): Promise<void>;
 }
 interface Update { ready: boolean; version: string }
 export const desk = (window as unknown as { desktop?: Desk }).desktop;

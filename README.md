@@ -67,6 +67,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 - **Figures.** Drop in or paste PNG, JPG, SVG, PDF and EMF, including shapes copied from PowerPoint and Visio. Vector drawings stay vector. Drag a figure wider than its column and it spans both. Subfigures are supported.
 - **Tables.** Paste from Excel or Word, pick a design, and let Auto align set text left and numbers on their decimal points. A table can span both columns.
 - **Layout.** Double-click a header or footer to edit it. Font size, line spacing and space before and after a paragraph work as in Word.
+- **Two screens.** Second screen, above the LaTeX page or in the View tab, puts the finished pages in a window of their own. Write on one screen and see the paper on the other, up to date as you type. The installed app opens that window on the other screen by itself; from the browser you drag it there once.
 - **Track Changes.** One click starts it, with no questions asked. Insertions and deletions are recorded by author, in text, lists and table rows. They stay as real revisions in the Word file. Formatting changes are not recorded.
 - **Backup file.** Choose a folder once (Chrome or Edge), and every change is added to a `.paperbackup` file there, with or without Track Changes. Open that file on any computer to go back to an earlier state.
 - **References.** Paste BibTeX and get IEEE-formatted entries.

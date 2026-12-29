@@ -64,5 +64,14 @@ await step('an update keeps every open paper, unsaved words and settings, withou
   assert.deepEqual((await Promise.all(app.windows().map(text))).map((t) => t.slice(0, 5).trim()).sort(), ['Iota', 'Theta']); assert.equal(await w.evaluate(() => localStorage.getItem('zoom')), zoom);
   await set(app, { reply: 1 }); const end = app.waitForEvent('close'); await app.evaluate(({ app: a }) => a.quit()); await end; assert(!readdirSync(data).some((x) => x.endsWith('.tmp')));
 });
+await step('the pages go to a window on another screen, follow the text, and come back', async () => {
+  ({ app, w } = await start()); await w.waitForFunction(() => window.__app.build?.pdf?.length > 1000, null, { timeout: 60000 });
+  await app.evaluate(({ screen, BrowserWindow }) => { const one = screen.getPrimaryDisplay(), two = { ...one, id: 77, bounds: { x: 1600, y: 0, width: 1400, height: 1000 }, workArea: { x: 1600, y: 0, width: 1400, height: 960 } }; screen.getAllDisplays = () => [one, two]; BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1500, height: 900 }); });
+  const next = app.waitForEvent('window'); await w.click('.ph button:has-text("Second screen")'); let p = await next; const drawn = () => p.waitForFunction(() => [...document.querySelectorAll('.pv canvas')].some((c) => c.width > 100), null, { timeout: 30000 }); await drawn();
+  const box = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('preview.html'))?.getNormalBounds()); assert((await box()).x >= 1500, JSON.stringify(await box())); assert.equal(await w.isVisible('.pdfpane'), false);
+  await w.reload(); await ready(w); await w.waitForFunction(() => document.body.classList.contains('nopdf')); await type(w, 'Zeta '); await p.waitForFunction(() => /built in/.test(document.querySelector('.pvs').textContent)); assert.equal(app.windows().length, 2);
+  await p.close(); await w.waitForSelector('.pdfpane canvas'); await shut(app, w);
+});
+await step('closing the paper closes its preview', async () => { ({ app, w } = await start()); await w.waitForFunction(() => window.__app.build?.pdf?.length > 1000, null, { timeout: 60000 }); const next = app.waitForEvent('window'); await w.click('.ph button:has-text("Second screen")'); await next; await w.waitForTimeout(800); const gone = app.waitForEvent('close'); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('index.html')).close()); await gone; });
 await step('a damaged file gives a message, and the last paper is still there', async () => { writeFileSync(P('bad.texpaper'), 'not a zip'); ({ app, w } = await start(P('bad.texpaper'))); await w.waitForFunction(() => /Could not open/.test(document.querySelector('.toast')?.textContent ?? '')); assert((await text(w)).length > 50); await shut(app, w); });
 console.log('all desktop tests passed'); process.exit(0);

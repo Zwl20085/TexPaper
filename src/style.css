@@ -94,3 +94,7 @@ pre.raw.brk { background: none; border: 0; color: transparent; font-size: 0 !imp
 .calm :is(.ribbon, .top, .pdfpane, .splitter, .outline, .helper, .status) { display: none; }
 @media print { .helper, .popup, .toast { display: none; } }
 .top .pill.quick { margin-left: 6px; } @media (max-width: 1100px) { .name { width: 150px; } .saved { display: none; } }
+/* The preview window for a second screen. */
+.ph .sm { align-self: center; } .pvh { align-items: center; padding: 4px 12px; gap: 6px; flex: none; } .pvh b { overflow: hidden; text-overflow: ellipsis; max-width: 30vw; } .pvh .hint { overflow: hidden; text-overflow: ellipsis; } .pvh button { flex: none; } .pvs { color: var(--mute); overflow: hidden; text-overflow: ellipsis; margin-left: 6px; } .pvs.bad { color: #b42318; font-weight: 600; }
+.pdfhost.pv { background: #cfd4dc; outline: none; display: flex; flex-wrap: wrap; justify-content: safe center; align-content: flex-start; gap: 14px; position: relative; scrollbar-gutter: auto; } .pv .pdfpage { margin: 0; flex: none; }
+@media (max-width: 900px) { .pvh .hint { display: none; } }

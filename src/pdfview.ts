@@ -3,7 +3,7 @@ type Doc = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>;
 
 /** Real LaTeX pages. New builds are drawn off screen and swapped in, so the pane never flashes. */
 export class PdfView {
-  private doc: Doc | null = null; private pages: HTMLElement[] = []; private drawn: number[] = []; private gen = 0; private visible = new Set<number>(); private io: IntersectionObserver; zoom = 0;
+  private doc: Doc | null = null; private pages: HTMLElement[] = []; private drawn: number[] = []; private gen = 0; private visible = new Set<number>(); private io: IntersectionObserver; zoom = 0; /** `page` shows whole pages, beside each other when there is room. */ fit: 'width' | 'page' = 'width';
   constructor(private host: HTMLElement, private onText: (s: string) => void) {
     this.io = new IntersectionObserver((es) => { for (const e of es) { const i = this.pages.indexOf(e.target as HTMLElement); if (e.isIntersecting) { this.visible.add(i); void this.draw(i); } else this.visible.delete(i); } }, { root: host, rootMargin: '300px' });
     new ResizeObserver(() => { clearTimeout(this.t); this.t = setTimeout(() => this.layout(), 120); }).observe(host);
@@ -19,9 +19,13 @@ export class PdfView {
     this.layout(true); await Promise.all([...this.visible].map((i) => this.draw(i))); void old?.loadingTask.destroy();
   }
   layout(force = false) {
-    const w = Math.max(200, (this.host.clientWidth - 32) * (this.zoom || 1)); if (!force && Math.abs(w - this.w) < 1) return; const changed = Math.abs(w - this.w) >= 1; this.w = w; if (changed) this.gen++;
+    let full = this.host.clientWidth - 32; const s0 = this.sizes[0]; if (this.fit === 'page' && s0) full = Math.min(full, ((this.host.clientHeight - 32) * s0.width) / s0.height);
+    const w = Math.max(200, full * (this.zoom || 1)); if (!force && Math.abs(w - this.w) < 1) return; const changed = Math.abs(w - this.w) >= 1; this.w = w; if (changed) this.gen++;
     this.pages.forEach((p, i) => { const s = this.sizes[i]; if (!s) return; p.style.width = `${w}px`; p.style.height = `${(w * s.height) / s.width}px`; }); for (const i of this.visible) void this.draw(i);
   }
+  /** The page at the top of the window, and how far down it that is. */
+  place(): [number, number] { const y = this.host.scrollTop, o = this.pages[0]?.offsetTop ?? 0, i = this.pages.findIndex((p) => p.offsetTop - o + p.offsetHeight > y), p = this.pages[i]; return p ? [i, (y - p.offsetTop + o) / p.offsetHeight] : [0, 0]; }
+  goTo([i, part]: [number, number]) { const p = this.pages[i]; if (p) this.host.scrollTop = p.offsetTop - this.pages[0].offsetTop + part * p.offsetHeight; }
   private async draw(i: number) {
     const doc = this.doc, gen = this.gen; if (!doc || i < 0 || this.drawn[i] === gen || i >= doc.numPages) return; this.drawn[i] = gen;
     try {

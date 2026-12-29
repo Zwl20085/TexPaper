@@ -31,6 +31,9 @@ export function texOverfull(log: string): { pt: number; line: number } | null {
   return worst;
 }
 
+/** How many pages LaTeX wrote. */
+export const texPages = (log: string) => Number(/Output written on [^(]*\((\d+) pages?/.exec(log.replace(/\n(?=\S)/g, ''))?.[1] ?? 0);
+
 /** Labels and keys that LaTeX could not find. */
 export function texLost(log: string): string[] { return [...new Set([...log.replace(/\n(?=\S)/g, '').matchAll(/LaTeX Warning: (?:Reference|Citation) [`']([^']+)' (?:on page \d+ )?undefined/g)].map((m) => m[1]))]; }
 /** A float that is taller than a page is cut off by LaTeX without an error. */

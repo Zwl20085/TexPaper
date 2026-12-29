@@ -1,7 +1,7 @@
 // Drives the app itself. Needs a build in ../dist, and a screen (xvfb-run -a on a server).
 import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, copyFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,16 +29,22 @@ await step('the page on the right and the name for Track Changes work', async ()
   await w.waitForFunction(() => [...document.querySelectorAll('.pdfhost canvas')].some((c) => c.width > 100 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((x) => x < 90)), null, { timeout: 30000 });
   await w.evaluate(() => { document.querySelector('.name').blur(); window.__app.view.focus(); }); await w.keyboard.press('Control+Alt+t'); await w.keyboard.type('zq'); assert.equal(await w.evaluate(() => { let a = ''; window.__app.view.state.doc.descendants((n) => { for (const m of n.marks) if (m.type.name === 'ins') a = m.attrs.author; }); return a === window.desktop.user && a !== ''; }), true); await w.keyboard.press('Control+z'); await w.keyboard.press('Control+Alt+t');
 });
-await step('an export says where it went, or that the file is locked', async () => {
-  const to = (p2) => app.evaluate(({ session }, x) => session.defaultSession.once('will-download', (_e, i) => i.setSavePath(x)), p2), said = (re) => w.waitForFunction((r) => new RegExp(r).test(document.querySelector('.toast')?.textContent ?? ''), re, { timeout: 60000 });
-  await to(P('out.docx')); await w.getByRole('button', { name: 'Word', exact: true }).first().click(); await said('^Saved to out\\.docx'); assert.equal(readFileSync(P('out.docx')).subarray(0, 2).toString(), 'PK'); await w.keyboard.press('Escape');
-  await to(P('no-such-folder\0'.replace('\0', '/x/y.pdf'))); await w.getByRole('button', { name: 'PDF', exact: true }).first().click(); await said('y\\.pdf'); 
+await step('an export says where it went, or that it failed', async () => {
+  const said = (re) => w.waitForFunction((r) => new RegExp(r).test(document.querySelector('.toast')?.textContent ?? ''), re, { timeout: 60000 }), click = (n) => w.getByRole('button', { name: n, exact: true }).first().click();
+  await set(app, { saveTo: P('out.docx') }); await click('Word'); await said('^Saved to out\\.docx'); assert.equal(readFileSync(P('out.docx')).subarray(0, 2).toString(), 'PK'); await w.keyboard.press('Escape');
+  await set(app, { saveTo: P('no such folder/y.pdf') }); await click('PDF'); await said('folder of y\\.pdf is not there');
 });
 await step('saves to a file with its own extension', async () => { await type(w, 'Alpha '); await set(app, { saveTo: P('My paper') }); await w.keyboard.press('Control+s'); await until(() => existsSync(P('My paper.texpaper')), 'no file'); await w.waitForFunction(() => document.querySelector('.name').value === 'My paper'); assert.equal(readFileSync(P('My paper.texpaper')).subarray(0, 2).toString(), 'PK'); });
 await step('closing asks only when the file is behind', async () => { await until(() => w.evaluate(() => document.querySelector('.saved').textContent.startsWith('Saved')), 'not stored'); await type(w, 'Beta '); await set(app, { reply: 2 }); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); await until(async () => (await app.evaluate(() => globalThis.asked.length)) === 1, 'no question'); assert.match((await asked(app))[0], /My paper\.texpaper/); assert.match(await text(w), /^Beta Alpha/); await set(app, { reply: 0 }); await shut(app, w); });
 const saved = readFileSync(P('My paper.texpaper'));
 await step('opens the file it was started with, and Save goes back to it', async () => {
   ({ app, w } = await start(P('My paper.texpaper'))); assert.match(await text(w), /^Beta Alpha/); await type(w, 'Gamma '); await w.keyboard.press('Control+s'); await until(() => !readFileSync(P('My paper.texpaper')).equals(saved), 'not written'); assert.deepEqual(await asked(app), []);
+});
+await step('a name typed in the box stays; a folder that is gone gives a plain message and another place', async () => {
+  await w.evaluate(() => { const b = document.querySelector('.name'); b.value = 'Better name'; b.dispatchEvent(new Event('change')); }); await w.evaluate(() => window.__app.view.focus()); await w.keyboard.press('Control+s'); await w.waitForFunction(() => /^Saved to My paper/.test(document.querySelector('.toast')?.textContent ?? '')); assert.equal(await w.evaluate(() => document.querySelector('.name').value), 'Better name');
+  mkdirSync(P('stick')); await set(app, { saveTo: P('stick/s.texpaper') }); await w.getByRole('button', { name: 'File', exact: true }).click(); await w.getByRole('button', { name: /^Save as/ }).click(); await until(() => existsSync(P('stick/s.texpaper')), 'not saved there'); renameSync(P('stick'), P('gone')); await type(w, 'Kappa '); await w.evaluate(() => window.__app.view.focus()); await w.keyboard.press('Control+s');
+  await w.waitForFunction(() => /folder of s\.texpaper is not there/.test(document.querySelector('.toast')?.textContent ?? '')); await set(app, { saveTo: P('My paper.texpaper') }); await w.locator('.toast button', { hasText: 'Save as' }).click(); await w.waitForFunction(() => /^Saved to My paper/.test(document.querySelector('.toast')?.textContent ?? ''));
+  await w.evaluate(() => { const v = window.__app.view; v.dispatch(v.state.tr.delete(1, 7)); }); await w.keyboard.press('Control+s'); await w.waitForTimeout(500);
 });
 await step('unsaved words come back when the file is opened again', async () => { await type(w, 'Delta '); await set(app, { reply: 1 }); await shut(app, w); ({ app, w } = await start(P('My paper.texpaper'))); assert.match(await text(w), /^Delta Gamma Beta/); await set(app, { reply: 1 }); await shut(app, w); });
 await step('a file changed by someone else wins, and is not overwritten without a question', async () => {
@@ -49,6 +55,14 @@ await step('a second file opens in a window of its own; the same file only once'
   copyFileSync(P('My paper.texpaper'), P('Zweites Ü 二.texpaper')); const open = (f) => app.evaluate(({ app: a }, x) => a.emit('second-instance', {}, ['app', x], '/'), f); const next = app.waitForEvent('window'); await open(P('Zweites Ü 二.texpaper')); const w2 = await next; await ready(w2); assert.match(await text(w2), /^Eta Beta/); assert.equal(await w2.evaluate(() => document.querySelector('.name').value), 'Zweites Ü 二');
   await open(P('My paper.texpaper')); await w.waitForTimeout(700); assert.equal(app.windows().length, 2);
   const gone = app.waitForEvent('close'); await app.evaluate(({ app: a }) => a.quit()); await gone;
+});
+await step('an update keeps every open paper, unsaved words and settings, without a question', async () => {
+  ({ app, w } = await start(P('My paper.texpaper'))); await type(w, 'Theta '); const file = readFileSync(P('My paper.texpaper')), zoom = await w.evaluate(() => { document.querySelector('[aria-label="Zoom in"]').click(); return localStorage.getItem('zoom'); });
+  const next = app.waitForEvent('window'); await app.evaluate(({ app: a }, x) => a.emit('second-instance', {}, ['app', x], '/'), P('Zweites Ü 二.texpaper')); const w2 = await next; await ready(w2); await type(w2, 'Iota ');
+  await app.evaluate(({ app: a }) => globalThis.updateForTest(() => a.exit(0))); await w.getByRole('button', { name: /Version 9\.9\.9 is ready/ }).waitFor(); const gone = app.waitForEvent('close'); await w.getByRole('button', { name: /Version 9\.9\.9/ }).click(); await gone;
+  assert(readFileSync(P('My paper.texpaper')).equals(file)); assert(JSON.parse(readFileSync(path.join(data, 'window.json'), 'utf8')).width > 300); ({ app, w } = await start()); await until(() => app.windows().length === 2, 'one window'); for (const x of app.windows()) await ready(x);
+  assert.deepEqual((await Promise.all(app.windows().map(text))).map((t) => t.slice(0, 5).trim()).sort(), ['Iota', 'Theta']); assert.equal(await w.evaluate(() => localStorage.getItem('zoom')), zoom);
+  await set(app, { reply: 1 }); const end = app.waitForEvent('close'); await app.evaluate(({ app: a }) => a.quit()); await end; assert(!readdirSync(data).some((x) => x.endsWith('.tmp')));
 });
 await step('a damaged file gives a message, and the last paper is still there', async () => { writeFileSync(P('bad.texpaper'), 'not a zip'); ({ app, w } = await start(P('bad.texpaper'))); await w.waitForFunction(() => /Could not open/.test(document.querySelector('.toast')?.textContent ?? '')); assert((await text(w)).length > 50); await shut(app, w); });
 console.log('all desktop tests passed'); process.exit(0);

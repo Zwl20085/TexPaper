@@ -4,3 +4,17 @@
   WriteRegStr SHELL_CONTEXT "Software\Classes\TexPaper backup\shell\open\command" "" '"$appExe" "%1"'
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 !macroend
+; An update runs the uninstaller too, and must not lose these.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    !insertmacro DROP_EXT "texpaper" "TexPaper paper"
+    !insertmacro DROP_EXT "paperbackup" "TexPaper backup"
+    RMDir /r "$LOCALAPPDATA\texpaper-updater"
+  ${endif}
+!macroend
+!macro DROP_EXT EXT CLASS
+  ReadRegStr $R0 SHELL_CONTEXT "Software\Classes\.${EXT}" ""
+  ${if} $R0 == "${CLASS}"
+    DeleteRegKey SHELL_CONTEXT "Software\Classes\.${EXT}"
+  ${endif}
+!macroend

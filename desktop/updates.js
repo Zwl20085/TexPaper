@@ -4,7 +4,8 @@ import updater from 'electron-updater';
 
 const HOURS = 3;
 export function startUpdates(changed) {
-  const state = { ready: false, version: '', install: () => {} }; // Mac copies are built by their owner and are not signed, so they cannot replace themselves.
+  const state = { ready: false, version: '', install: () => {} }; if (!app.isPackaged) globalThis.updateForTest = (install) => { Object.assign(state, { ready: true, version: '9.9.9', install }); changed(state); };
+  // Mac copies are built by their owner and are not signed, so they cannot replace themselves.
   if (!app.isPackaged || process.platform !== 'win32' || process.env.EDITOR_NO_UPDATE) return state;
   const { autoUpdater } = updater; autoUpdater.autoDownload = true; autoUpdater.autoInstallOnAppQuit = true; autoUpdater.logger = null;
   // Silent, and the app comes back by itself.

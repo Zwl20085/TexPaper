@@ -44,7 +44,7 @@ import { sampleDoc } from './sample';
 import { blankBook, isBook, sections } from './book';
 import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
 import { bookTab, bookCites } from './ui/booktab';
-import { desk, isPaperFile, PAPER, startDesk, sumOf, take } from './desktop';
+import { desk, exportTo, isPaperFile, PAPER, startDesk, sumOf, take } from './desktop';
 
 const SAVED = desk ? 'Saved on this computer' : 'Saved in this browser';
 const N = schema.nodes, M = schema.marks;
@@ -148,12 +148,12 @@ async function paragraph() { const p = C.paraOf(view.state); if (!p) return void
 function subfigures() { const m = new Map<string, string[]>(); view.state.doc.descendants((n) => { if (n.type === N.figure && n.attrs.images.length > 1) m.set(n.attrs.id, n.attrs.images.map((i: FigImage) => i.sub)); return !n.isTextblock; }); return m; }
 async function info() { const a = view.state.doc.attrs; const r = await infoDialog(a as Record<string, string>); if (r) { let tr = view.state.tr; for (const [k, v] of Object.entries(r)) if (v !== a[k]) tr = tr.setDocAttribute(k, v); if (tr.docChanged) view.dispatch(tr); } view.focus(); }
 
-function download(b: Blob, name: string) { const a = h('a', { href: URL.createObjectURL(b), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+function download(b: Blob, name: string) { if (desk) return void exportTo(b, name); const a = h('a', { href: URL.createObjectURL(b), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
 const fileName = (ext: string) => `${paperName.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'paper'}.${ext}`;
 /** In the installed app: straight back into the file the paper came from. */
 async function saveDesk(as: boolean): Promise<boolean> {
   const id = paperId, blob = await toZip(view.state.doc, assets);
-  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; const n = f.name.replace(/\.\w+$/, ''); if (id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
 }
 async function save(as = false) {
   if (desk) return void await saveDesk(as); const blob = await toZip(view.state.doc, assets); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
@@ -222,7 +222,7 @@ function backupUi() {
   backInfo.title = d === 'on' ? `Every edit goes into ${recorder.fileName || 'a file'} in the folder ${recorder.folder}` : d === 'error' ? recorder.error : 'Keep a second copy of every edit in a file on this computer';
 }
 const backupClick = async () => { if (recorder.disk === 'ask') { if (await recorder.resume()) toast('Backup file is on again.'); view.focus(); } else await backupDialog(); };
-async function saveBackup() { download(new Blob([await recorder.text()], { type: 'text/plain' }), fileName('paperbackup')); toast('Backup file saved. File → Open reads it back.'); }
+async function saveBackup() { download(new Blob([await recorder.text()], { type: 'text/plain' }), fileName('paperbackup')); if (!desk) toast('Backup file saved. File → Open reads it back.'); }
 async function backupDialog() {
   const d = recorder.disk, can = d !== 'unsupported';
   await modal('Backup file', (close) => ({

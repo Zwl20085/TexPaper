@@ -1,7 +1,7 @@
 // The installed app: a window around the same build that runs online, plus files, the author's name and updates.
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron';
 import { readFile, stat } from 'node:fs/promises';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { authorName, Files, hash, paperIn, writeWhole } from './files.js';
 import { startUpdates } from './updates.js';
@@ -10,6 +10,11 @@ const here = import.meta.dirname, ORIGIN = 'app://editor';
 const web = existsSync(path.join(here, 'web')) ? path.join(here, 'web') : path.join(here, '..', 'dist');
 if (process.env.EDITOR_DATA) app.setPath('userData', process.env.EDITOR_DATA);
 app.setAppUserModelId('io.github.zwl20085.texpaper');
+
+/** What went wrong, for a report. It holds no text of a paper. */
+const note = (what) => { try { const f = path.join(app.getPath('userData'), 'problems.log'); if (existsSync(f) && statSync(f).size > 2e5) unlinkSync(f); appendFileSync(f, `${new Date().toISOString()} ${app.getVersion()} ${what}\n`); } catch { /* nothing to be done */ } };
+process.on('uncaughtException', (e) => note(`main ${e?.stack ?? e}`)); process.on('unhandledRejection', (e) => note(`main ${e?.stack ?? e}`));
+app.on('child-process-gone', (_e, d) => note(`${d.type} ${d.reason} ${d.exitCode}`));
 
 /** A scheme of its own gives the page a fixed address, so the papers stored under it are found again after every update. */
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
@@ -24,11 +29,14 @@ async function serve(req) {
 /** What each window shows: the paper, and the file it is to open first. */
 const wins = new Map();
 let files, user = '', update = null, quitting = false, installing = null;
+let lastFolder = '';
+/** The papers that were open before an update. */
+const reopenFile = () => path.join(app.getPath('userData'), 'reopen.json');
 const stateFile = () => path.join(app.getPath('userData'), 'window.json');
 const real = (w) => w && !w.isDestroyed();
 const focus = (w) => { if (w.isMinimized()) w.restore(); w.focus(); };
 
-async function openWindow(file) {
+async function openWindow(file, paper = '') {
   if (file) {
     const p = path.resolve(file), id = files.idOf(p);
     for (const [w, s] of wins) if (real(w) && (s.first === p || (id && s.id === id))) return focus(w);
@@ -41,14 +49,14 @@ async function openWindow(file) {
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   if (size.max) w.maximize();
-  wins.set(w, { id: '', first: file ? path.resolve(file) : '', closing: false });
+  wins.set(w, { id: '', first: file ? path.resolve(file) : '', paper, closing: false });
   w.once('ready-to-show', () => w.show());
   w.on('close', (e) => { if (wins.get(w)?.closing) return; e.preventDefault(); void askClose(w); });
   w.on('closed', () => { wins.delete(w); });
   w.webContents.setWindowOpenHandler(({ url }) => { if (/^(https?|mailto):/.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   w.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(ORIGIN)) e.preventDefault(); });
   w.webContents.on('context-menu', (_e, p) => contextMenu(w, p));
-  w.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit' && real(w)) w.reload(); });
+  w.webContents.on('render-process-gone', (_e, d) => { note(`page ${d.reason} ${d.exitCode}`); if (d.reason !== 'clean-exit' && real(w)) w.reload(); });
   await w.loadURL(`${ORIGIN}/index.html`).catch(() => {});
 }
 /** Shown only where the page has no menu of its own. */
@@ -67,11 +75,12 @@ function askClose(w) { if (!closeJobs.has(w)) closeJobs.set(w, close(w).finally(
 async function close(w) {
   const s = wins.get(w); if (!real(w) || !s) return true;
   const r = await ask(w, 'state', 15000); if (!real(w)) return true;
-  if (r?.dirty) {
+  // For an update the paper comes back as it is, with the words that are not in its file yet, so there is nothing to ask.
+  if (r?.dirty && !installing) {
     focus(w); const { response } = await dialog.showMessageBox(w, { type: 'question', message: `Save the changes to ${r.name}?`, detail: 'If you don’t save, the file stays as it was. The app still keeps this version under File, Recent papers.', buttons: ['Save', 'Don’t save', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true });
-    if (response === 2 || (response === 0 && !(await ask(w, 'save', 600000)))) { quitting = false; installing = null; return false; }
+    if (response === 2 || (response === 0 && !(await ask(w, 'save', 600000)))) { quitting = false; return false; }
   }
-  if (!real(w)) return true; if (!w.isMinimized()) { const b = w.getNormalBounds(); void writeWhole(stateFile(), JSON.stringify({ width: b.width, height: b.height, max: w.isMaximized() })).catch(() => {}); }
+  if (!real(w)) return true; if (!w.isMinimized()) { const b = w.getNormalBounds(); try { writeFileSync(stateFile(), JSON.stringify({ width: b.width, height: b.height, max: w.isMaximized() })); } catch { /* the next start uses the usual size */ } }
   s.closing = true; session.defaultSession.flushStorageData(); w.close(); return true;
 }
 app.on('before-quit', (e) => {
@@ -91,7 +100,7 @@ function handle(name, f) { ipcMain.handle(name, (e, ...a) => f(from(e), ...a)); 
 ipcMain.on('user', (e) => { e.returnValue = { user, version: app.getVersion() }; });
 ipcMain.on('answer', (e, n, v) => { const a = asks.get(n); if (a && a.w.webContents === e.sender) { asks.delete(n); a.ok(v); } });
 handle('first', async (w) => {
-  const s = wins.get(w), p = s.first; if (!p) return null; s.first = ''; try { return await give(p); } catch (e) { return { error: `Could not open ${path.basename(p)}: ${e.code === 'ENOENT' ? 'the file is no longer there.' : e.message}` }; }
+  const s = wins.get(w), p = s.first; if (!p) { const id = s.paper; s.paper = ''; return id ? { id } : null; } s.first = ''; try { return await give(p); } catch (e) { return { error: `Could not open ${path.basename(p)}: ${e.code === 'ENOENT' ? 'the file is no longer there.' : e.message}` }; }
 });
 handle('open', async (w) => { const r = await dialog.showOpenDialog(w, { filters: FILTERS, properties: ['openFile'] }); if (r.canceled) return null; const p = r.filePaths[0], id = files.idOf(p); for (const [o, s] of wins) if (o !== w && id && s.id === id) { focus(o); return null; } return give(p); });
 /** The page read this file into the paper `id`; Save goes back to it. Only files the user picked can be named. */
@@ -107,11 +116,24 @@ handle('save', async (w, id, data, sum, name, as) => {
     const dir = f && (await stat(path.dirname(f.path)).catch(() => null)) ? path.dirname(f.path) : app.getPath('documents');
     const r = await dialog.showSaveDialog(w, { defaultPath: path.join(dir, name), filters: [{ name: 'Paper', extensions: ['texpaper'] }] }); if (r.canceled || !r.filePath) return null; p = paperIn(r.filePath) ? r.filePath : `${r.filePath}.texpaper`;
   }
-  await writeWhole(p, buf); await files.set(id, { path: p, sum, disk: hash(buf) }); app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum };
+  try { await writeWhole(p, buf); } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; }
+  const fresh = p !== f?.path; await files.set(id, { path: p, sum, disk: hash(buf) }); app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh };
 });
 handle('dropped', async (w, p) => { if (!paperIn(p)) return null; return give(p); });
 handle('update', () => ({ ready: !!update?.ready, version: update?.version ?? '' }));
-handle('restart', () => { if (!update?.ready) return; installing = update.install; quitting = false; app.quit(); });
+handle('restart', () => { if (!update?.ready) return; installing = update.install; quitting = false; try { writeFileSync(reopenFile(), JSON.stringify([...wins.values()].map((s) => s.id).filter(Boolean))); } catch { /* the last paper opens */ } app.quit(); });
+/** A write that failed, in words that say what to do. */
+function trouble(e, p) {
+  const n = path.basename(p); if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || !existsSync(path.dirname(p))) return `The folder of ${n} is not there now. If it is on a USB stick or a network drive, connect it and save again, or save somewhere else.`;
+  if (e.code === 'ENOSPC') return `The disk is full, so ${n} was not saved. Make some room, or save somewhere else.`;
+  if (['EBUSY', 'EPERM', 'EACCES', 'EROFS'].includes(e.code)) return `${n} could not be written. It may be open in Word or another program, or you may not be allowed to write there.`; return `${n} could not be written: ${e.message}`;
+}
+/** Exports are written here and not as a download: Word opens downloads in Protected View. */
+handle('export', async (w, data, name) => {
+  const ext = path.extname(name).slice(1), r = await dialog.showSaveDialog(w, { title: 'Export', defaultPath: path.join(lastFolder || app.getPath('documents'), path.basename(name)), filters: [{ name: { docx: 'Word document', pdf: 'PDF', zip: 'LaTeX project', paperbackup: 'Backup' }[ext] ?? 'File', extensions: [ext] }] });
+  if (r.canceled || !r.filePath) return ''; lastFolder = path.dirname(r.filePath); const n = path.basename(r.filePath);
+  try { await writeWhole(r.filePath, Buffer.from(data)); return `Saved to ${n}`; } catch (e) { return trouble(e, r.filePath); }
+});
 
 // ---------- start ----------
 /** The paper named on the command line, which is how Windows passes a double-clicked file. */
@@ -132,8 +154,7 @@ async function begin() {
   files = new Files(path.join(app.getPath('userData'), 'files.json')); protocol.handle('app', serve);
   const ours = (u) => String(u ?? '').startsWith(ORIGIN), allowed = new Set(['fileSystem', 'clipboard-read', 'clipboard-sanitized-write', 'local-fonts', 'persistent-storage']), ses = session.defaultSession; ses.setSpellCheckerEnabled(false);
   ses.setPermissionRequestHandler((_w, p, ok, d) => ok(allowed.has(p) && ours(d.requestingUrl))); ses.setPermissionCheckHandler((_w, p, origin) => allowed.has(p) && ours(origin));
-  // Exports: the system asks where to save them. Word keeps an open file locked, which is the usual reason for a failure.
-  ses.on('will-download', (_e, item, wc) => item.once('done', (_x, state) => { if (wc.isDestroyed()) return; const n = path.basename(item.getSavePath() || item.getFilename()); wc.send('told', state === 'completed' ? `Saved to ${n}` : state === 'cancelled' ? '' : `${n} could not be written. If it is open in Word or another program, close it there and export again.`); }));
-  user = await authorName(); void openWindow(early || named(process.argv, process.cwd())); early = null;
+  user = await authorName(); const first = early || named(process.argv, process.cwd()); early = null; let again = []; try { again = JSON.parse(readFileSync(reopenFile(), 'utf8')); unlinkSync(reopenFile()); } catch { /* no update before this start */ }
+  if (first || !again.length) void openWindow(first); for (const id of new Set(again)) void openWindow('', String(id));
   update = startUpdates((u) => { update = u; for (const w of wins.keys()) if (real(w)) w.webContents.send('update', { ready: u.ready, version: u.version }); });
 }

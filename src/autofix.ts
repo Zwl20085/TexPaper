@@ -27,7 +27,8 @@ const cap = (w: string) => w[0].toUpperCase() + w.slice(1);
 export function begins(before: string, opens: boolean): boolean {
   const t = before.trimEnd(); if (!t) return opens; if (t === before) return false;
   const last = /\S+$/.exec(t)![0].replace(/[)\]”’"']+$/, ''), end = /([.!?]+)$/.exec(last); if (!end || /\.\./.test(end[1])) return false;
-  const w = last.slice(0, -end[1].length).replace(/^[([“‘"']+/, ''); if (!w || /^\p{L}$/u.test(w) || w === '\ufffc' && end[1] !== '.') return false;
+  const w = last.slice(0, -end[1].length).replace(/^[([“‘"']+/, ''); if (!w || /[([{=,]$/.test(w) || /^\p{L}$/u.test(w) || w === '\ufffc' && end[1] !== '.') return false;
+  if (/^(in|ft|yd|mi|lbs?|oz|s|sec|min|h|hrs?)$/.test(w) && /\d\s*$/.test(t.slice(0, -/\S+$/.exec(t)![0].length))) return false;
   if (/^(\p{L}{1,2}\.)+\p{L}{1,2}$/u.test(w) || ABBR.has(w.toLowerCase())) return false; return !(/^(\d+|[IVX]+)$/.test(w) && t.length === last.length);
 }
 /** A word that may get a capital: none with capitals, numbers or signs in it, no variable, no unit. */
@@ -47,8 +48,10 @@ export function fix(t: string, at: Place): Fix | null {
   if (at.where !== 'words') {
     if (!at.han && (m = /([A-Za-z0-9)\]%°’”\ufffc,.])( ?)([，。；：？！（）])$/.exec(t))) { const c = m[3], num = /\d/.test(m[1]) && /[，。：]/.test(c); return { from: n - 1 - m[2].length, to: n, text: c === '（' ? ' (' : WIDE[c] + (c === '）' || num ? '' : ' ') }; }
     // A decimal such as .5, an ellipsis or := may follow the space, so only the comma and the semicolon go at once.
-    if ((m = /[\p{L}\p{N})\]%°’”\ufffc]([ \u00a0]+)[,;]$/u.exec(t))) return { from: n - 1 - m[1].length, to: n - 1, text: '' };
-    if ((m = /(?:[\p{L}\p{N})\]%°’”\ufffc]([ \u00a0]+)[.?!]|(?:\p{L}{3}|\))([ \u00a0]+):)\s$/u.exec(t))) { const k = (m[1] ?? m[2]).length; return { from: n - 2 - k, to: n - 2, text: '' }; }
+    if ((m = /[\p{L}\p{N})\]%°’”"\ufffc]([ \u00a0]+)[,;]$/u.exec(t))) return { from: n - 1 - m[1].length, to: n - 1, text: '' };
+    if ((m = /(?:[\p{L}\p{N})\]%°’”\ufffc]([ \u00a0]+)[?!]|(?:\p{L}{3}|\))([ \u00a0]+):)\s$/u.exec(t))) { const k = (m[1] ?? m[2]).length; return { from: n - 2 - k, to: n - 2, text: '' }; }
+    // The full stop waits for the next word, because “. . .” keeps its spaces.
+    if ((m = /[\p{L}\p{N})\]%°’”"\ufffc]([ \u00a0]+)\.(?: +[^\s.]|\s*\n)$/u.exec(t))) return { from: m.index + 1, to: m.index + 1 + m[1].length, text: '' };
     if (/[\p{L})\]\ufffc]([,;])\1$/u.test(t)) return { from: n - 1, to: n, text: '' };
     // Two spaces are a slip. More of them are meant, and reach the PDF.
     if ((m = /\S( {2})[^\s,;.:!?]$/.exec(t))) return { from: n - 1 - m[1].length, to: n - 1, text: ' ' };
@@ -65,12 +68,15 @@ export function fix(t: string, at: Place): Fix | null {
     if (/^i[’'](m|ve|ll|d)$/.test(w)) return word(cap(w));
     // Alone in a sentence, i may be a current or an index. The verb behind it tells.
     if (/^(am|have|think|believe|want|hope|agree|suggest|propose|recommend|feel|know|did|do)$/.test(w) && /(?:^|\s)i $/.test(before) && !/(?:^|[\s,])\p{L},? (?:and|or) i $/u.test(before)) return { from: before.length - 2, to: before.length - 1, text: 'I' };
-    if (/^(the|an|of|to|and|for|with|from|is|are|in|on|by)$/.test(w) && new RegExp(`(?:^|\\s)${w} $`, 'i').test(before) && from === before.length) return { from: from - 1, to, text: '' };
+    // At the start of a sentence the next word tells: “i is”, “i and v” and “i flows” are about a symbol.
+    if (/^\p{Ll}{2,}$/u.test(w) && (!/s$/.test(w) || /^(always|thus|perhaps|sometimes)$/.test(w)) && !/^(and|or|are|were|in|of|to|at|for|from|can|may|will|with|vs|than|goes|being|through|versus|equal|between|denote|represent|must|should|the|over|on|by|as)$/.test(w) && /(?:^|\s)i $/.test(before) && begins(before.slice(0, -2), at.opens)) return { from: before.length - 2, to: before.length - 1, text: 'I' };
+    // “turned on on the edge” and “dealt with with care” are right, so only these.
+    if (/^(the|an|of|and)$/.test(w) && new RegExp(`(?:^|\\s)${w} $`, 'i').test(before) && from === before.length) return { from: from - 1, to, text: '' };
     const stuck = /^(\p{L}{3,}[,;])(\p{L}{3,})$/u.exec(w), next = /^(\p{Ll}{3,}\.)(?:\p{Lu}\p{Ll}{2,}|A|I|In|It|We|As|At|If|To|On|By)$/u.exec(w), word1 = (x: string) => plain(x.toLowerCase()) && !ABBR.has(x.toLowerCase());
     if (stuck && word1(stuck[1].slice(0, -1)) && word1(stuck[2]) || next) { const k = from + (stuck ?? next)![1].length; return { from: k, to: k, text: ' ' }; }
   }
   let good = /^\p{L}{3,}$/u.test(w) ? meant(w) : w; if (good === w && Object.hasOwn(PROPER, w)) good = PROPER[w];
-  if (at.where === 'prose' && begins(before, at.opens)) { if (w === 'i' && !t.slice(from - 1, from).match(/[([]/) && /^,?\s$/.test(t.slice(to))) return word('I'); if (good === good.toLowerCase() && plain(good)) good = cap(good); }
+  if (at.where === 'prose' && begins(before, at.opens)) { if (!m[1] && w.length === 1 && t[to] === ')') return null; if (good === good.toLowerCase() && plain(good)) good = cap(good); }
   return word(good);
 }
 

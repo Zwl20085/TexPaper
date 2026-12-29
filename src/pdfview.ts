@@ -1,41 +1,67 @@
 import { pdfjs } from './pdfjs';
-type Doc = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>;
+export type Doc = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>;
+/** One page on screen. In a book the pages can come from several builds: the whole, and the chapter that was just changed. */
+interface Sheet { el: HTMLElement; doc: Doc; n: number; width: number; height: number; /** Counts up when other content belongs here. */ want: number; drawn: number }
+/** Takes the place of `count` pages from page `at` on. */
+export interface Splice { at: number; count: number }
 
 /** Real LaTeX pages. New builds are drawn off screen and swapped in, so the pane never flashes. */
 export class PdfView {
-  private doc: Doc | null = null; private pages: HTMLElement[] = []; private drawn: number[] = []; private gen = 0; private visible = new Set<number>(); private io: IntersectionObserver; zoom = 0; /** `page` shows whole pages, beside each other when there is room. */ fit: 'width' | 'page' = 'width';
-  constructor(private host: HTMLElement, private onText: (s: string) => void) {
-    this.io = new IntersectionObserver((es) => { for (const e of es) { const i = this.pages.indexOf(e.target as HTMLElement); if (e.isIntersecting) { this.visible.add(i); void this.draw(i); } else this.visible.delete(i); } }, { root: host, rootMargin: '300px' });
+  private sheets: Sheet[] = []; private visible = new Set<HTMLElement>(); private io: IntersectionObserver; private w = 0; private t: ReturnType<typeof setTimeout> | undefined; private tick = 0;
+  zoom = 0; /** `page` shows whole pages, beside each other when there is room. */ fit: 'width' | 'page' = 'width';
+  /** Reads the new pages before they are swapped in; what it returns runs in the same moment as the swap. */ ready: ((doc: Doc, seen: number[], tag: unknown, into: Splice | null) => Promise<() => void>) | null = null;
+  onLayout: (() => void) | null = null; onSeen: ((i: number) => void) | null = null; /** While somebody types, the page with the cursor comes first and the others follow. */ first: (() => number) | null = null;
+  constructor(readonly host: HTMLElement, private onText: (s: string) => void) {
+    this.io = new IntersectionObserver((es) => { for (const e of es) { const el = e.target as HTMLElement; if (!e.isIntersecting) { this.visible.delete(el); continue; } this.visible.add(el); const s = this.sheets.find((x) => x.el === el); if (s) { void this.draw(s); this.onSeen?.(this.sheets.indexOf(s)); } } this.tidy(); }, { root: host, rootMargin: '300px' });
     new ResizeObserver(() => { clearTimeout(this.t); this.t = setTimeout(() => this.layout(), 120); }).observe(host);
     host.addEventListener('dblclick', (e) => void this.pick(e));
   }
-  private t: ReturnType<typeof setTimeout> | undefined; private w = 0; private sizes: { width: number; height: number }[] = [];
-  get count() { return this.doc?.numPages ?? 0; }
-  async show(data: Uint8Array) {
-    const doc = await pdfjs.getDocument({ data: data.slice() }).promise; const old = this.doc; this.doc = doc; this.gen++;
-    this.sizes = await Promise.all(Array.from({ length: doc.numPages }, async (_, i) => { const v = (await doc.getPage(i + 1)).getViewport({ scale: 1 }); return { width: v.width, height: v.height }; }));
-    while (this.pages.length < doc.numPages) { const d = document.createElement('div'); d.className = 'pdfpage'; this.host.append(d); this.pages.push(d); this.drawn.push(-1); this.io.observe(d); }
-    while (this.pages.length > doc.numPages) { const d = this.pages.pop()!; this.io.unobserve(d); d.remove(); this.drawn.pop(); this.visible.delete(this.pages.length); }
-    this.layout(true); await Promise.all([...this.visible].map((i) => this.draw(i))); void old?.loadingTask.destroy();
+  get count() { return this.sheets.length; }
+  page(i: number): HTMLElement | undefined { return this.sheets[i]?.el; }
+  size(i: number): { width: number; height: number } | undefined { return this.sheets[i]; }
+  source(i: number): { doc: Doc; n: number } | undefined { return this.sheets[i]; }
+  canvas(i: number) { return this.sheets[i]?.el.querySelector<HTMLCanvasElement>(':scope > canvas') ?? null; }
+  indexOf(e: Node) { return this.sheets.findIndex((p) => p.el.contains(e)); }
+  isSeen(i: number) { return !!this.sheets[i] && this.visible.has(this.sheets[i].el); }
+
+  private turn: Promise<void> = Promise.resolve(); private asked = 0;
+  /** Builds can come faster than pages are drawn: then only the newest is shown. */
+  show(data: Uint8Array, tag?: unknown, into?: () => Splice | null): Promise<void> { const mine = ++this.asked; return (this.turn = this.turn.catch(() => {}).then(() => { const where = into?.() ?? null; return mine === this.asked && !(into && !where) ? this.swap(data, tag, where) : undefined; })); }
+  private async swap(data: Uint8Array, tag: unknown, into: Splice | null) {
+    const doc = await pdfjs.getDocument({ data: data.slice() }).promise, at = into?.at ?? 0, n = doc.numPages, dims = async (i: number) => { const v = (await doc.getPage(i + 1)).getViewport({ scale: 1 }); return { width: v.width, height: v.height }; };
+    // All pages of a long book have one size.
+    const one = n > 60 ? await dims(0) : null, sizes = one ? Array.from({ length: n }, () => one) : await Promise.all(Array.from({ length: n }, (_, i) => dims(i)));
+    const old = this.sheets.length > 0, gone = into?.count ?? this.sheets.length, w = this.w, all = this.sheets.map((s, i) => [s, i - at] as const).filter(([s, i]) => i >= 0 && i < Math.min(n, gone) && this.visible.has(s.el)).map(([, i]) => i), top = (this.first?.() ?? -1) - at, seen = all.includes(top) ? [top] : all, kept = new Map<number, HTMLCanvasElement>();
+    if (old) await Promise.all(seen.map(async (i) => { try { kept.set(i, await this.paint(doc, i, w, sizes[i].width)); } catch { /* drawn below */ } }));
+    const commit = await this.ready?.(doc, seen.length ? seen : [0], tag, into);
+    const was = this.sheets.slice(at, at + gone), tail = this.sheets.slice(at + gone), docs = new Set(this.sheets.map((s) => s.doc));
+    const now = sizes.map((z, i): Sheet => { const el = was[i]?.el ?? document.createElement('div'); if (!was[i]) el.className = 'pdfpage'; const want = ++this.tick, c = this.w === w ? kept.get(i) : undefined; if (c) this.put(el, c); return { el, doc, n: i, ...z, want, drawn: c ? want : -1 }; });
+    for (const s of was.slice(n)) { this.io.unobserve(s.el); this.visible.delete(s.el); s.el.remove(); }
+    const fresh = now.slice(was.length); if (fresh.length) { const before = tail[0]?.el ?? null; for (const s of fresh) this.host.insertBefore(s.el, before); }
+    this.sheets = [...this.sheets.slice(0, at), ...now, ...tail]; this.layout(true); for (const s of fresh) this.io.observe(s.el); commit?.();
+    for (const s of this.sheets) docs.delete(s.doc); await Promise.all(this.sheets.filter((s) => this.visible.has(s.el)).map((s) => this.draw(s))); for (const d of docs) void d.loadingTask.destroy();
   }
   layout(force = false) {
-    let full = this.host.clientWidth - 32; const s0 = this.sizes[0]; if (this.fit === 'page' && s0) full = Math.min(full, ((this.host.clientHeight - 32) * s0.width) / s0.height);
-    const w = Math.max(200, full * (this.zoom || 1)); if (!force && Math.abs(w - this.w) < 1) return; const changed = Math.abs(w - this.w) >= 1; this.w = w; if (changed) this.gen++;
-    this.pages.forEach((p, i) => { const s = this.sizes[i]; if (!s) return; p.style.width = `${w}px`; p.style.height = `${(w * s.height) / s.width}px`; }); for (const i of this.visible) void this.draw(i);
+    let full = this.host.clientWidth - 32; const s0 = this.sheets[0]; if (this.fit === 'page' && s0) full = Math.min(full, ((this.host.clientHeight - 32) * s0.width) / s0.height);
+    const w = Math.max(200, full * (this.zoom || 1)); if (!force && Math.abs(w - this.w) < 1) return; const changed = Math.abs(w - this.w) >= 1; this.w = w;
+    for (const s of this.sheets) { if (changed) s.want = ++this.tick; const a = `${w}px`, b = `${(w * s.height) / s.width}px`; if (s.el.style.width !== a) s.el.style.width = a; if (s.el.style.height !== b) s.el.style.height = b; if (this.visible.has(s.el)) void this.draw(s); } this.onLayout?.();
   }
   /** The page at the top of the window, and how far down it that is. */
-  place(): [number, number] { const y = this.host.scrollTop, o = this.pages[0]?.offsetTop ?? 0, i = this.pages.findIndex((p) => p.offsetTop - o + p.offsetHeight > y), p = this.pages[i]; return p ? [i, (y - p.offsetTop + o) / p.offsetHeight] : [0, 0]; }
-  goTo([i, part]: [number, number]) { const p = this.pages[i]; if (p) this.host.scrollTop = p.offsetTop - this.pages[0].offsetTop + part * p.offsetHeight; }
-  private async draw(i: number) {
-    const doc = this.doc, gen = this.gen; if (!doc || i < 0 || this.drawn[i] === gen || i >= doc.numPages) return; this.drawn[i] = gen;
-    try {
-      const page = await doc.getPage(i + 1); const v = page.getViewport({ scale: (this.w / this.sizes[i].width) * Math.min(3, window.devicePixelRatio || 1) });
-      const c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
-      await page.render({ canvas: c, viewport: v }).promise; if (gen === this.gen && this.pages[i]) this.pages[i].replaceChildren(c);
-    } catch { if (this.drawn[i] === gen) this.drawn[i] = -1; }
+  place(): [number, number] { const y = this.host.scrollTop, o = this.sheets[0]?.el.offsetTop ?? 0, i = this.sheets.findIndex((p) => p.el.offsetTop - o + p.el.offsetHeight > y), p = this.sheets[i]?.el; return p ? [i, (y - p.offsetTop + o) / p.offsetHeight] : [0, 0]; }
+  goTo([i, part]: [number, number]) { const p = this.sheets[i]?.el; if (p) this.host.scrollTop = p.offsetTop - this.sheets[0].el.offsetTop + part * p.offsetHeight; }
+  private async draw(s: Sheet) {
+    if (s.drawn === s.want) return; const want = s.drawn = s.want;
+    try { const c = await this.paint(s.doc, s.n, this.w, s.width); if (s.want === want && this.sheets.includes(s)) this.put(s.el, c); } catch { if (s.drawn === want) s.drawn = -1; }
+  }
+  /** Pictures of pages far away are given back, or a long book would fill the memory. */
+  private tidy() { const far = this.sheets.filter((s) => !this.visible.has(s.el) && s.drawn >= 0 && s.el.querySelector('canvas')); if (far.length <= 12) return; const mid = this.sheets.findIndex((s) => this.visible.has(s.el)); if (mid < 0) return; far.sort((a, b) => Math.abs(this.sheets.indexOf(b) - mid) - Math.abs(this.sheets.indexOf(a) - mid)); for (const s of far.slice(0, far.length - 12)) { s.el.querySelector('canvas')!.remove(); s.drawn = -1; } }
+  private put(el: HTMLElement, c: HTMLCanvasElement) { el.querySelector(':scope > canvas')?.remove(); el.prepend(c); }
+  private async paint(doc: Doc, i: number, w: number, width: number) {
+    const page = await doc.getPage(i + 1), v = page.getViewport({ scale: (w / width) * Math.min(3, window.devicePixelRatio || 1) }), c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+    await page.render({ canvas: c, viewport: v }).promise; return c;
   }
   private async pick(e: MouseEvent) {
-    const i = this.pages.findIndex((p) => p.contains(e.target as Node)); if (i < 0 || !this.doc) return; const page = await this.doc.getPage(i + 1); const v = page.getViewport({ scale: 1 }); const r = this.pages[i].getBoundingClientRect();
+    const s = this.sheets[this.indexOf(e.target as Node)]; if (!s) return; const page = await s.doc.getPage(s.n + 1); const v = page.getViewport({ scale: 1 }); const r = s.el.getBoundingClientRect();
     const [x, y] = v.convertToPdfPoint(((e.clientX - r.left) / r.width) * v.width, ((e.clientY - r.top) / r.height) * v.height); let best = '', d = 1e9;
     for (const it of (await page.getTextContent()).items) { if (!('str' in it) || it.str.trim().length < 3) continue; const tx = it.transform[4], ty = it.transform[5]; const dx = x < tx ? tx - x : x > tx + it.width ? x - tx - it.width : 0; const q = Math.hypot(dx, (y - ty - 3) * 2); if (q < d) { d = q; best = it.str; } }
     if (d < 30) this.onText(best);

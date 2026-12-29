@@ -16,7 +16,7 @@ const LEAF = new Set(['ins', 'del', 'underline', 'strike', 'allcaps']);
 const citeKey = (k: string) => k.replace(/[\\{}%#~^$&,\s]+/g, '-');
 
 export interface LatexResult { tex: string; unsupported: string[]; /** Top-level node positions by output line. */ lines: [number, number][]; /** The LaTeX of each top-level node, by position. */ parts: [number, string][] }
-export interface LatexOptions { numbering?: Numbering; /** Blocks replaced by a marked box, because LaTeX rejected them. */ skip?: Set<number>; /** Show the paper with all tracked changes accepted. */ final?: boolean; /** Only this part of a book, from one position to another, on these pages. */ only?: { from: number; to: number; page: number }; /** Report the page of every chapter in the log. */ trace?: boolean }
+export interface LatexOptions { numbering?: Numbering; /** Blocks replaced by a marked box, because LaTeX rejected them. */ skip?: Set<number>; /** Show the paper with all tracked changes accepted. */ final?: boolean; /** Only this part of a book, from one position to another, on these pages. */ only?: { from: number; to: number; page: number }; /** Report the page of every chapter in the log: its number, and how many sheets come before it. */ trace?: boolean }
 
 export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   const bad = new Set<string>(); const num = opts.numbering ?? computeNumbering(doc), { targets } = num; const setup = layoutOf(doc);
@@ -76,6 +76,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       if (m.type.name === 'allcaps') { if (n.isText) s = `\\MakeUppercase{${s}}`; }
       else if (m.type.name === 'strike') { if (n.type.name !== 'footnote') s = `\\strike${x}{${s}}`; }
       else if (m.type.name === 'underline') { if (n.type.name !== 'footnote') s = `\\ul${x}{${s}}`; }
+      else if (opts.final) continue; // printed as if accepted
       else s = `\\tc${m.type.name}${m.type.name === 'ins' && /^(citation|crossref)$/.test(n.type.name) ? 'c' : x}${who(m.attrs as Change)}{${s}}`;
     }
     return s;
@@ -313,13 +314,13 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     doc.forEach((n, o, i) => {
       if (i < 5 || !has(o)) return; const k = n.type.name;
       if (k === 'heading' && n.attrs.level === 1 && !(part && o === part.from)) close();
-      if (k === 'bibliography') { if (!part) { close(); const s = refList(0, true); if (s) push(s, o); } }
+      if (k === 'bibliography') { if (!part) { close(); if (opts.trace) push('\\clearpage\\typeout{TEXPAPEREND \\the\\ReadonlyShipoutCounter}'); const s = refList(0, true); if (s) push(s, o); } }
       else if (k === 'biography') {
         if (!n.textContent.trim() && !n.attrs.photo) return; const env = n.attrs.photo ? 'IEEEbiography' : 'IEEEbiographynophoto', opt = n.attrs.photo ? `[{\\includegraphics[width=1in,height=1.25in,clip,keepaspectratio]{figures/${n.attrs.photo}}}]` : '';
         push(`${bios ? '' : people > 1 ? '\\abouttheauthors\n' : '\\aboutauthors\n'}\\begin{${env}}${opt}{${inline(n.child(0))}}\n${inline(n.child(1))}\n\\end{${env}}\n`, o); bios = true;
       } else {
         const s = block(n, o); if (!s) return; const next = i + 1 < doc.childCount ? doc.child(i + 1) : null, plain = !s.startsWith('\\begin{parfmt}');
-        push(s + (opts.trace && k === 'heading' && n.attrs.level === 1 ? `\n\\typeout{TEXPAPER ${o} \\arabic{page}}` : '') + (next && plain && (next.type.name === 'equation' && !next.attrs.tc && k === 'paragraph' || isContinuation(n, next)) ? '' : '\n'), o);
+        push(s + (opts.trace && k === 'heading' && n.attrs.level === 1 ? `\n\\typeout{TEXPAPER ${o} \\arabic{page} \\the\\ReadonlyShipoutCounter}` : '') + (next && plain && (next.type.name === 'equation' && !next.attrs.tc && k === 'paragraph' || isContinuation(n, next)) ? '' : '\n'), o);
       }
     });
     if (part) { if (part.from > 0 && doc.nodeAt(part.from)?.type.name === 'heading') close(); } else push(printIndex(doc, esc));

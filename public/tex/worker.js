@@ -49,23 +49,44 @@ async function init(noFormat) {
 function run(fn) { let r; sink = (m) => { r = m; }; fn(); sink = null; return r; }
 function mkdirs(p) { const parts = p.split('/').slice(0, -1); let d = '/work'; for (const x of parts) { d += '/' + x; try { FS.mkdir(d); } catch { /* exists */ } } }
 
-function compile({ tex, files, fresh }, again) {
-  const t0 = performance.now();
+// Reading the packages takes most of a build. While somebody types on the finished page, TeX's memory
+// after the preamble is kept as a format, as `pdftex -ini "&latex" preamble \dump` does.
+const START = '\\begin{document}', FMT = ' swiftlatexpdftex.fmt', INI = '*pdflatex.ini', QUICK = ' quick.fmt';
+let kept = '', spots = null; const refused = new Set();
+// The two names are constants in the engine's memory, which it restores from this copy before every run.
+function named(at, was, name, fn) { const m = self.initmem, put = (s) => { for (let i = 0; i < was.length; i++) m[at + i] = i < s.length ? s.charCodeAt(i) : 0; }; put(name); try { return fn(); } finally { put(was); } }
+function spot(s) { const m = self.initmem; out: for (let i = 0; i < m.length - s.length; i++) { for (let j = 0; j < s.length; j++) if (m[i + j] !== s.charCodeAt(j)) continue out; if (!m[i + s.length]) return i; } return -1; }
+function remember(pre) {
+  if (kept === pre) return true; if (refused.has(pre)) return false; kept = ''; const tell = console.error; console.error = () => {}; // it looks for the format under another name
+  try {
+    spots ??= [spot(FMT), spot(INI)]; if (spots.some((x) => x < 0)) throw new Error('names not found');
+    extra.set('l.fmt', lookup(10, 'latex.fmt')[1]); FS.writeFile('/work/p.ini', pre + '\n\\dump\n');
+    const r = named(spots[1], INI, '&l p.ini', () => run(compileFormatRoutine)); if (/^! /m.test(r.log)) throw new Error('preamble');
+    FS.writeFile('/tex/quick.fmt', FS.readFile('/work/p.fmt')); FS.unlink('/work/p.fmt'); extra.set('quick.fmt', FS.readFile('/tex/quick.fmt')); kept = pre; return true;
+  } catch { refused.add(pre); return false; } finally { console.error = tell; }
+}
+
+function compile({ tex, files, fresh, quick }, again) {
+  const t0 = performance.now(); const cut = quick ? tex.indexOf(START) : -1; quick = cut > 0 && remember(tex.slice(0, cut));
   const keep = new Set(files.map((f) => f.name));
   for (const n of [...written.keys()]) if (!keep.has(n)) { try { FS.unlink('/work/' + n); } catch { /* gone */ } written.delete(n); }
   for (const f of files) if (f.data && written.get(f.name) !== f.id) { mkdirs(f.name); FS.writeFile('/work/' + f.name, f.data); written.set(f.name, f.id); }
   const clear = () => { for (const e of ['aux', 'out', 'toc', 'lof', 'lot', 'ind', 'loa']) { try { FS.unlink('/work/main.' + e); } catch { /* none */ } } };
   if (fresh) clear();
-  FS.writeFile('/work/main.tex', tex);
+  // Comment lines stand in for the preamble, so that line numbers stay.
+  FS.writeFile('/work/main.tex', quick ? '%\n'.repeat(tex.slice(0, cut).split('\n').length - 1) + tex.slice(cut) : tex); const tex1 = () => run(compileLaTeXRoutine), go = quick ? () => named(spots[0], FMT, QUICK, tex1) : tex1;
   self.mainfile = 'main.tex';
   missing.clear();
   const aux = () => { try { return FS.readFile('/work/main.aux', { encoding: 'utf8' }); } catch { return ''; } };
   let r, passes = 0, prev = aux(); const old = !!prev;
   // Repeat until cross-references settle, so output depends only on the source.
-  do { r = run(compileLaTeXRoutine); passes++; const now = aux(); if (now === prev) break; prev = now; } while (r.pdf && passes < 4);
+  do { r = go(); passes++; const now = aux(); if (now === prev) break; prev = now; } while (r.pdf && passes < 4);
+  if (quick) extra.delete('quick.fmt'); // the engine has its own copy now
+  // Anything unexpected is built again in the ordinary way.
+  if (quick && (!r.pdf || /^! /m.test(r.log))) { const x = compile({ tex, files }, again); return { ...x, ms: performance.now() - t0 }; }
   // What the build before left behind can name commands that this source no longer defines: start clean once.
   if (old && !again && (!r.pdf || /^! /m.test(r.log))) { const x = compile({ tex, files, fresh: true }, true); return { ...x, ms: performance.now() - t0 }; }
-  return { pdf: r.pdf, log: r.log, passes, ms: performance.now() - t0, missing: [...missing] };
+  return { pdf: r.pdf, log: r.log, passes, ms: performance.now() - t0, missing: [...missing], quick };
 }
 self.onmessage = async ({ data }) => {
   try {

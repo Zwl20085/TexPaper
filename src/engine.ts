@@ -1,6 +1,6 @@
 import type { Assets } from './assets';
 
-export interface BuildResult { pdf: Uint8Array | null; log: string; ms: number; passes: number; missing: string[]; tex: string }
+export interface BuildResult { pdf: Uint8Array | null; log: string; ms: number; passes: number; missing: string[]; tex: string; /** Made with a remembered preamble, for the preview while somebody types. */ quick: boolean }
 
 /** Talks to the TeX worker. Only the newest request is kept while one is running. */
 export class Engine {
@@ -10,15 +10,15 @@ export class Engine {
   private call(m: object): Promise<Record<string, unknown>> {
     return new Promise((ok, no) => { this.w.onmessage = (e) => ok(e.data); this.w.onerror = (e) => no(new Error(e.message || 'LaTeX engine failed to load')); this.w.postMessage(m); });
   }
-  async compile(tex: string, assets: Assets, used: Set<string>): Promise<BuildResult | null> {
+  async compile(tex: string, assets: Assets, used: Set<string>, quick = false): Promise<BuildResult | null> {
     if (this.busy) { this.queued?.(); const go = await new Promise<boolean>((ok) => { this.queued = () => ok(false); this.release = () => ok(true); }); if (!go) return null; }
     this.busy = true;
     try {
       await this.ready;
       // The worker keeps pictures between builds; only new ones are copied over.
       const now = new Map<string, number>(); const files = [...used].flatMap((name) => { const a = assets.get(name); if (!a) return []; let id = this.ids.get(a.data); if (!id) this.ids.set(a.data, id = this.n++); now.set(name, id); return [{ name: `figures/${name}`, id, data: this.sent.get(name) === id ? undefined : a.data }]; });
-      const r = await this.call({ cmd: 'compile', tex, files }); this.sent = r.error ? new Map() : now;
-      return { pdf: r.pdf ? new Uint8Array(r.pdf as ArrayBuffer) : null, log: (r.log as string) || (r.error as string) || '', ms: (r.ms as number) ?? 0, passes: (r.passes as number) ?? 0, missing: (r.missing as string[]) ?? [], tex };
+      const r = await this.call({ cmd: 'compile', tex, files, quick }); this.sent = r.error ? new Map() : now;
+      return { pdf: r.pdf ? new Uint8Array(r.pdf as ArrayBuffer) : null, log: (r.log as string) || (r.error as string) || '', ms: (r.ms as number) ?? 0, passes: (r.passes as number) ?? 0, missing: (r.missing as string[]) ?? [], tex, quick: !!r.quick };
     } finally { this.busy = false; const go = this.release; this.queued = null; this.release = null; go?.(); }
   }
   private release: (() => void) | null = null;

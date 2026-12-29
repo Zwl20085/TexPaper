@@ -63,6 +63,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 - **Automatic numbers.** Sections, figures, tables, equations and citations number themselves the way IEEEtran does. References sort by first citation.
 - **Equations.** Type visually or in LaTeX. `Alt+=` starts one in a sentence, `Ctrl+Shift+E` one on its own line. Typing `$x^2$` works too.
 - **Journals.** File > New for a journal starts a paper for TPEL, TIE, TII, TIA, TTE, TMECH or TEC with its page size, look and running header. Layout > Check compares the paper with the published rules we could find for that journal.
+- **Edit on the finished page.** Edit on this page, above the LaTeX pages, or Review > Edit final page (Ctrl+Alt+P) hides the editor and leaves the printed pages, which you click and type on. The text still goes into the same document, so Track Changes, undo and saving work as before. New letters show at once, and LaTeX sets the page again shortly after. In a whole book only the chapter with the cursor is set while you type; contents, index and later page numbers follow when you pause.
 - **Books.** File > New book, or Book in the journal list of the Layout tab, starts a single-column manuscript for Wiley-IEEE Press: parts, chapters, preface and appendices, numbers by chapter, a reference list in every chapter, contents and index. One chapter is on screen at a time, so a book of several hundred pages types like a short paper. Book > Build all pages makes the whole PDF. The look follows the publisher's written instructions; the publisher's own template is not included.
 - **Figures.** Drop in or paste PNG, JPG, SVG, PDF and EMF, including shapes copied from PowerPoint and Visio. Vector drawings stay vector. Drag a figure wider than its column and it spans both. Subfigures are supported.
 - **Tables.** Paste from Excel or Word, pick a design, and let Auto align set text left and numbers on their decimal points. A table can span both columns.
@@ -103,7 +104,7 @@ The app ships one pdfTeX build and one fixed set of TeX files, and dates are lef
 
 ## Development
 
-`npm test` runs the unit tests, and `npm run build && npm run test:e2e` drives the built app in Chrome. `node scripts/build-tex-bundle.mjs` rebuilds the TeX files and needs a local TeX Live.
+`npm test` runs the unit tests, `node tests/onpage.mjs` and `node tests/onpage-book.mjs whole` try editing on the finished page, and `npm run build && npm run test:e2e` drives the built app in Chrome. `node scripts/build-tex-bundle.mjs` rebuilds the TeX files and needs a local TeX Live.
 
 The command for agents is in `src/agent/`. `npm run cli` builds it into `dist-cli/texpaper.mjs`, and `npm run build` does so too.
 

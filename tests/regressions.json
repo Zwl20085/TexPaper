@@ -148,5 +148,9 @@
 {"id": "CC1", "what": "With Track Changes on, all references cut and pasted become body text, and Reject all loses the whole list", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
 {"id": "CC2", "what": "With Track Changes on, a part of several references cut and pasted stays twice after Reject all", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
 {"id": "CC3", "what": "With Track Changes on, a cut from the caption into the table and back leaves two tables after Accept all", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
-{"id": "DD1", "what": "With Track Changes on, Enter at the start of a meaning in the list of symbols leaves that symbol out of the PDF", "by": "test", "test": "tests/regress-content.test.ts", "open": true}
+{"id": "DD1", "what": "With Track Changes on, Enter at the start of a meaning in the list of symbols leaves that symbol out of the PDF", "by": "test", "test": "tests/regress-content.test.ts", "open": true},
+{"id": "EE1", "what": "All references cut or deleted when an equation stands before them: the next paste or typed letter replaces the equation", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "FF1", "what": "In a book that shows one chapter, Ctrl+End stays where it is and Ctrl+Shift+End selects nothing", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "GG1", "what": "A Part of a book is an unnumbered chapter after switching to a journal and back", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "HH1", "what": "A section pasted at the start of a heading turns that heading into body text", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true}
 ]

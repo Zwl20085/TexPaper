@@ -233,7 +233,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     if (book) return bookHeading(n, pos);
     const cmd = ['section', 'subsection', 'subsubsection', 'paragraph'][n.attrs.level - 1]; let pre = '';
     if (n.attrs.style === 'appendix' && !appendix) { appendix = true; pre = '\\appendices\n'; }
-    const star = n.attrs.style === 'star'; return `${pre}\\${cmd}${star ? '*' : ''}{${inline(n)}}${star ? '' : '\n' + label(n.attrs.id)}`;
+    const star = n.attrs.style === 'star'; return `${pre}\\${cmd}${star ? '*' : ''}{${inline(n)}}${star && !(Array.isArray(setup.parts) && setup.parts.includes(n.attrs.id)) ? '' : '\n' + label(n.attrs.id)}`;
   }
   const capAt = dropCapPos(doc);
   function paragraph(n: PMNode, pos = -1): string {

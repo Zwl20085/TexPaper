@@ -7,8 +7,9 @@ export interface Layout {
   first: string; footer: string; firstFooter: string; pageNum: 'header' | 'footer' | 'none';
   dropCap: boolean; line: number; markup: 'show' | 'final'; /** Track changes is on for this paper. */ track: boolean;
   /** Header, page number and look as they were under each journal, so that going back to it brings them back. */ own: Record<string, [string, Layout['pageNum']]>;
+  /** Headings that were parts when this paper was a book, by id. */ parts: string[];
 }
-export const DEFAULT_LAYOUT: Layout = { journal: '', look: 'ieee', paper: 'letter', first: '', footer: '', firstFooter: '', pageNum: 'header', dropCap: true, line: 1, markup: 'show', track: false, own: {} };
+export const DEFAULT_LAYOUT: Layout = { journal: '', look: 'ieee', paper: 'letter', first: '', footer: '', firstFooter: '', pageNum: 'header', dropCap: true, line: 1, markup: 'show', track: false, own: {}, parts: [] };
 /** A single-column book for Wiley-IEEE Press; see book.ts. */
 export const isBook = (doc: PMNode) => (doc.attrs.layout as Partial<Layout> | undefined)?.look === 'book';
 export const layoutOf = (doc: PMNode): Layout => ({ ...DEFAULT_LAYOUT, ...(doc.attrs.layout as Partial<Layout>) });

@@ -1,5 +1,5 @@
 import type { Node as PMNode } from 'prosemirror-model';
-import { AllSelection, Plugin, PluginKey, TextSelection, type EditorState } from 'prosemirror-state';
+import { AllSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { isBook, sectionAt, sections, type Section } from './book';
 import type { Numbering } from './numbering';
@@ -48,6 +48,12 @@ export const chapterView = (startWhole = false) => new Plugin<ViewState>({
     handleDOMEvents: { keydown: (view, e) => {
       const v = chapterKey.getState(view.state)!, c = v.list[v.at]; if (v.whole || !c || e.isComposing) return false; const { $from, empty } = view.state.selection, doc = view.state.doc, stop = () => { e.preventDefault(); return true; };
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') { view.dispatch(view.state.tr.setSelection(TextSelection.between(doc.resolve(c.from), doc.resolve(c.to)))); return stop(); }
+      // The browser looks for the end of the text in the chapters out of sight, so these keys are answered here.
+      const mac = e.metaKey && !e.ctrlKey, up = e.ctrlKey ? e.key === 'Home' : mac && e.key === 'ArrowUp', down = e.ctrlKey ? e.key === 'End' : mac && e.key === 'ArrowDown';
+      if ((up || down) && !e.altKey) {
+        const to = Selection.findFrom(doc.resolve(up ? c.from : c.to), up ? 1 : -1, true); if (!to || to.head < c.from || to.head > c.to) return false;
+        view.dispatch(view.state.tr.setSelection(e.shiftKey ? TextSelection.between(view.state.selection.$anchor, to.$head) : TextSelection.near(to.$head)).scrollIntoView()); return stop();
+      }
       if (empty && e.key === 'Backspace' && $from.pos === c.from + 1) return stop();
       if (empty && e.key === 'Delete' && c.to < doc.content.size && $from.pos === c.to - 1 && $from.depth === 1) return stop();
       return false;

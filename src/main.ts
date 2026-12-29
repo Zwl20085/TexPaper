@@ -17,7 +17,7 @@ import * as I from 'lucide';
 import { Assets } from './assets';
 import { authorHue, blankDoc, docFromJSON, makeTable, newId, schema, type FigImage } from './schema';
 import { computeNumbering, dangling , refText } from './numbering';
-import { layoutOf, pageText, splitJournal, slim, type Layout } from './layout';
+import { DEFAULT_LAYOUT, layoutOf, pageText, splitJournal, slim, type Layout } from './layout';
 import { Sheets, type Spot } from './sheets';
 import { firstPage } from './firstpage';
 import { checkPaper, headerName, journalLayout, journalOf, journalPaper, JOURNALS, type Journal } from './journals';
@@ -169,17 +169,18 @@ function useJournal(id: string) {
   const d = view.state.doc, l = layoutOf(d), was = isBook(d); if (id === (was ? BOOK_ID : l.journal)) return; if (id === BOOK_ID) return toBook(); const j = JOURNALS.find((x) => x.id === id), head = d.attrs.journal as string, back = l.own[id], mine = OWN_HEADER(head);
   // What this paper has under the present choice is kept, so that coming back restores it exactly.
   const own: Layout['own'] = was ? l.own : { ...l.own, [l.journal]: [head, l.pageNum] }; const journal = mine ? head : back && !OWN_HEADER(back[0]) ? back[0] : j ? headerName(j) : back?.[0] ?? 'IEEE TRANSACTIONS ON …';
-  const base = j ? { ...DEFAULTS_FOR, ...journalLayout(l, j) } : { journal: '', look: 'ieee' as const, pageNum: l.journal || was ? 'header' as const : l.pageNum }; setPage({ ...base, ...(back ? { pageNum: back[1] } : {}), own }, journal === head ? {} : { journal }, was ? unpart : undefined);
+  const base = j ? { ...DEFAULTS_FOR, ...journalLayout(l, j) } : { journal: '', look: 'ieee' as const, pageNum: l.journal || was ? 'header' as const : l.pageNum }; setPage({ ...base, ...(back ? { pageNum: back[1] } : {}), own, ...(was ? { parts: partIds(d) } : {}) }, journal === head ? {} : { journal }, was ? unpart : undefined);
   if (was) canvas.scrollTop = 0;
   toast(j ? `${j.name}: page style and checks are set. ${j.notes[0]}` : 'No journal. The page style is the general one of IEEE Transactions.', 9000, ['Undo', () => run(undo)]); checkInfo(); view.focus();
 }
 /** The open paper becomes a book: first-level headings are its chapters. Undo, or a journal in the same list, turns it back. */
 const BOOK_ID = 'book', BOOK_NAME = 'Book  Wiley-IEEE Press';
 function toBook() {
-  const d = view.state.doc, l = layoutOf(d); setPage({ look: 'book', journal: '', own: { ...l.own, [l.journal]: [d.attrs.journal, l.pageNum] } }); if (!view$.nav) { view$.nav = true; applyView(); } canvas.scrollTop = 0;
+  const d = view.state.doc, l = layoutOf(d); setPage({ look: 'book', journal: '', parts: DEFAULT_LAYOUT.parts, own: { ...l.own, [l.journal]: [d.attrs.journal, l.pageNum] } }, {}, (tr) => d.forEach((n, p) => { if (n.type.name === 'heading' && n.attrs.level === 1 && n.attrs.style === 'star' && Array.isArray(l.parts) && l.parts.includes(n.attrs.id)) tr.setNodeAttribute(p, 'style', 'part'); })); if (!view$.nav) { view$.nav = true; applyView(); } canvas.scrollTop = 0;
   toast('This is a book now, for Wiley-IEEE Press. Each section became a chapter, shown one at a time. The abstract and keywords stay in the file but are not printed. The Book tab has parts, chapters and the index.', 12000, ['Undo', () => run(undo)]); checkInfo(); view.focus();
 }
-/** Papers have no parts: such a heading stays as one without a number. */
+const partIds = (d: PMNode) => { const ids = d.children.filter((n) => n.type.name === 'heading' && n.attrs.style === 'part').map((n) => n.attrs.id as string).filter(Boolean); return ids.length ? ids : DEFAULT_LAYOUT.parts; };
+/** Papers have no parts: such a heading stays as one without a number, and the page setup remembers it for when this is a book again. */
 const unpart = (tr: Transaction) => tr.doc.forEach((n, p) => { if (n.type.name === 'heading' && n.attrs.style === 'part') tr.setNodeAttribute(p, 'style', 'star'); });
 /** A header the author wrote stays; a journal's name in capitals is replaced. */
 const OWN_HEADER = (s: string) => !!s.trim() && !JOURNALS.some((j) => headerName(j) === s.trim()) && !/^IEEE(\/ASME)? (TRANSACTIONS|JOURNAL|LETTERS|ACCESS)\b[^a-z]*$/.test(s);

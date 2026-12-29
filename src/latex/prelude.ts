@@ -57,6 +57,7 @@ const FEATURES: [RegExp, string][] = [
   [/\\tc(ins|del|par|block|row)/, R`% Tracked changes: {author}{date}{text}.
 \DeclareRobustCommand{\tcins}[3]{{\color{blue}\uline{#3}}}
 \DeclareRobustCommand{\tcinsx}[3]{{\color{blue}#3}}
+\DeclareRobustCommand{\tcinsc}[3]{{\color{blue}\uline{\mbox{#3}}}}
 \DeclareRobustCommand{\tcdel}[3]{{\color{red}\sout{#3}}}
 \DeclareRobustCommand{\tcdelx}[3]{{\color{red}\sout{\mbox{#3}}}}
 \providecommand{\tcpar}[3]{}
@@ -107,9 +108,10 @@ ${keep}`;
 
 export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) => string): string {
   const extra = slim(l), pre = (doc.attrs.preamble as string).trim(); const all = body + pre + headers(doc, l, esc);
+  const alg = [/\\begin\{algorithm\*?\}/.test(body) && !/\{[^}]*\balgorithm(2e)?\b[^}]*\}/.test(pre) && 'algorithm', /\\begin\{algorithmic\}/.test(body) && !/algorithmic|algpseudocode|algcompatible|algorithm2e/.test(pre) && (/\\(State|If|For|While|Function|Procedure|Require|Ensure)\b/.test(body) ? 'algpseudocode' : 'algorithmic')].filter(Boolean).map((p) => `\\usepackage{${p}}\n`).join('');
   const compat = Object.entries(COMPAT).filter(([k, v]) => v && new RegExp(`\\\\${k}(?![a-zA-Z])`).test(body)).map(([k, v]) => `\\providecommand{\\${k}}{${v}}\n`).join('');
   return BASE + FEATURES.filter(([re]) => re.test(all)).map(([, t]) => t + '\n').join('')
-    + (/\\label\{/.test(body) && many(doc) ? R`% Lettered headings past Z: AA, BB, ...
+    + alg + (/\\label\{/.test(body) && many(doc) ? R`% Lettered headings past Z: AA, BB, ...
 \makeatletter\let\p@Alph\@Alph\def\@Alph#1{\ifnum#1>26 \p@Alph{\numexpr#1-26\relax}\p@Alph{\numexpr#1-26\relax}\else\p@Alph{#1}\fi}\makeatother
 ` : '') + (l.look === 'ieee' ? '' : `% ${l.look === 'tie' ? 'The look of IEEE Transactions on Industrial Electronics (IEEEtranTIE).' : 'The look of IEEE Transactions on Industrial Informatics.'}\n${SANS(l.look === 'tii')}\n`)
     + headers(doc, l, esc) + (l.line !== 1 ? `\\renewcommand{\\baselinestretch}{${l.line}}\n` : '') + compat

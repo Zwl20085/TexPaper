@@ -105,9 +105,9 @@ export async function paraDialog(p: ParaFormat): Promise<ParaFormat | null> {
   });
   return out;
 }
-export async function textDialog(title: string, value: string, o: { hint?: string; code?: boolean; ok?: string } = {}): Promise<string | null> {
+export async function textDialog(title: string, value: string, o: { hint?: string; code?: boolean; ok?: string; /** What is wrong with the text, or null. */ check?: (v: string) => string | null } = {}): Promise<string | null> {
   let out: string | null = null;
-  await modal(title, (close) => { const t = h('textarea', { rows: o.code ? 12 : 4, value, spellcheck: !o.code, class: o.code ? 'code' : '', 'aria-label': title }); return { body: [t, o.hint && h('p', { class: 'hint' }, o.hint)].filter(Boolean) as Node[], actions: [plain('Cancel', close), primary(o.ok ?? 'OK', () => { out = t.value; close(); })], onOpen: () => t.focus() }; });
+  await modal(title, (close) => { const bad = h('p', { class: 'err', role: 'alert' }); const t = h('textarea', { rows: o.code ? 12 : 4, value, spellcheck: !o.code, class: o.code ? 'code' : '', 'aria-label': title }); return { body: [t, bad, o.hint && h('p', { class: 'hint' }, o.hint)].filter(Boolean) as Node[], actions: [plain('Cancel', close), primary(o.ok ?? 'OK', () => { const m = o.check?.(t.value) ?? null; bad.textContent = m ?? ''; if (m) return t.focus(); out = t.value; close(); })], onOpen: () => t.focus() }; });
   return out;
 }
 export async function confirmDialog(title: string, text: string, ok: string): Promise<boolean> { let r = false; await modal(title, (close) => ({ body: [h('p', {}, text)], actions: [plain('Cancel', close), primary(ok, () => { r = true; close(); })] })); return r; }

@@ -24,6 +24,8 @@ export function decimalPads(cells: Cell[]): Map<PMNode, [string, string]> {
   for (const c of cells) if (c.align === 'decimal' && !c.header && c.cs === 1) byCol.set(c.col, [...(byCol.get(c.col) ?? []), c]);
   for (const list of byCol.values()) {
     const parts = list.map((c) => { const t = c.node.textContent.trim(); const m = NUM.exec(t); return m && (m[2] || m[3]) ? { c, l: m[1] + (m[2] ?? ''), r: (m[3] ?? '') + t.slice(m[0].length) } : null; }).filter((x) => !!x);
+    // 97 % under 96.5 %: only the digits are missing, not the unit.
+    const units = parts.map((p) => /[^.\d].*$/.exec(p.r)?.[0] ?? ''); if (units[0] && units.every((u) => u === units[0])) for (const p of parts) p.r = p.r.slice(0, p.r.length - units[0].length);
     const L = parts.reduce((a, b) => (b.l.length > a.length ? b.l : a), ''), R = parts.reduce((a, b) => (b.r.length > a.length ? b.r : a), '');
     for (const p of parts) out.set(p.c.node, [L.slice(0, L.length - p.l.length), R.slice(p.r.length)]);
   }

@@ -19,6 +19,15 @@ describe('LaTeX', () => {
   });
   it('save and reopen loses nothing', () => { const tex = toLatex(doc).tex; const again = parseLatex(tex); /* unnumbered blocks have no \label, so their internal ids differ */ const flat = (d: typeof doc) => JSON.stringify(d.toJSON()).replace(/"(eq|sec):[0-9a-z]{4,}"/g, '"id"'); expect(flat(again)).toEqual(flat(doc)); expect(toLatex(again).tex).toBe(tex); });
   it('blank paper survives a round trip', () => { const b = blankDoc(); expect(toLatex(parseLatex(toLatex(b).tex)).tex).toBe(toLatex(b).tex); });
+  it('invisible signs in decimal columns do not come back as text', () => {
+    const t = (c: string) => `\\documentclass[journal]{IEEEtran}\n\\begin{document}\n\\title{T}\n\\maketitle\n\\section{A}\n${c}\n\\end{document}`;
+    const d = parseLatex(t('\\begin{table}[t]\n\\caption{C}\n\\begin{tabular}{lc}\nx & y \\\\\na & \\phantom{\\ensuremath{-}}2.1 \\\\\nb & $-$0.15 \\\\\nc & \\textbf{\\phantom{\\ensuremath{-}}5\\phantom{.05}} \\\\\n\\end{tabular}\n\\end{table}'));
+    const raw: string[] = []; d.descendants((n) => { if (n.type.name === 'raw_inline') raw.push(n.attrs.latex); }); expect(raw).toEqual([]); expect(d.textContent).toContain('2.1'); const x = toLatex(d).tex; expect(toLatex(parseLatex(x)).tex).toBe(x);
+  });
+  it('page breaks and space of the author stay', () => {
+    const x = '\\documentclass[journal]{IEEEtran}\n\\begin{document}\n\\title{T}\n\\maketitle\n\\section{A}\nOne.\n\n\\clearpage\n\nTwo.\n\n\\vspace{1mm}\n\nThree.\n\\end{document}'; const y = toLatex(parseLatex(x)).tex;
+    expect(y).toContain('\\clearpage'); expect(y).toContain('\\vspace{1mm}'); expect(toLatex(parseLatex(y)).tex).toBe(y);
+  });
   it('escapes everything a user can type', () => {
     const nasty = 'a\\b {c} $5 & #1 50% x_y ^ ~ <tag> | “q” ‘s’ – — … µ Ω ≤ × ° é ł "x" \u00a0z [k] -- `'; const p = schema.nodes.paragraph.create(null, schema.text(nasty)); const d = blankDoc(); const d2 = d.copy(d.content.replaceChild(6, p));
     const { tex, unsupported } = toLatex(d2); expect(unsupported).toEqual([]); const back = parseLatex(tex); expect(back.child(6).textContent.replace(/µ/g, 'μ')).toContain('a\\b {c} $5 & #1 50% x_y ^ ~ <tag> | “q” ‘s’ – — …');

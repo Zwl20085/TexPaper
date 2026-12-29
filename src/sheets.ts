@@ -15,13 +15,13 @@ export class Sheets {
   private count(doc: PMNode): number { const p = PAPER[layoutOf(doc).paper], r = this.view().dom.getBoundingClientRect(); return r.width ? Math.max(1, Math.round((r.height / r.width * p.w + GAP) / (p.h + GAP))) : 1; }
   update() {
     const doc = this.view().state.doc, l = layoutOf(doc); if (this.page.dataset.paper !== l.paper) this.page.dataset.paper = l.paper; this.page.style.setProperty('--line', String(l.line)); if (this.page.dataset.look !== l.look) this.page.dataset.look = l.look;
-    if (this.page.classList.contains('web') || this.editing) return; const n = this.count(doc), t = pageText(doc), sig = JSON.stringify([n, t, l.paper]); if (sig === this.sig) return; this.sig = sig;
+    if (this.page.classList.contains('web') || this.editing) return; const n = this.count(doc), t = pageText(doc), sig = JSON.stringify([n, t, l.paper, !!doc.attrs.running]); if (sig === this.sig) return; this.sig = sig;
     const step = PAPER[l.paper].h + GAP, out: HTMLElement[] = [];
     for (let i = 0; i < n; i++) {
       const odd = i % 2 === 0, top: Spot = i === 0 ? 'first' : odd ? 'odd' : 'even', low: Spot = i === 0 ? 'firstFooter' : 'footer'; const num = h('span', { class: 'pn' }, String(i + 1));
       const text = (s: Spot, v: string) => h('span', { class: 'ht', 'data-spot': s, 'data-hint': /oot/.test(s) ? 'Footer' : 'Header' }, v.trim());
       const head = h('div', { class: `hf hh ${top}`, title: 'Double-click to edit the header' }), foot = h('div', { class: 'hf ff', title: 'Double-click to edit the footer' });
-      const ht = text(top, t[top]); head.append(...(t.pageNum !== 'header' ? [ht] : top === 'even' ? [num, ht] : [ht, num])); foot.append(text(low, t[low]), ...(t.pageNum === 'footer' ? [num] : []));
+      const ht = text(top, t[top]); head.append(...(t.pageNum !== 'header' ? [ht] : top === 'even' && doc.attrs.running ? [num, ht] : [ht, num])); foot.append(text(low, t[low]), ...(t.pageNum === 'footer' ? [num] : []));
       head.style.top = `${i * step}pt`; foot.style.top = `${(i + 1) * step - GAP}pt`; out.push(head, foot);
     }
     this.dom.replaceChildren(...out);

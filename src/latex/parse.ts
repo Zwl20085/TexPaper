@@ -39,6 +39,10 @@ const STYLE: Record<string, () => Mark> = {
 };
 /** Equation source as the editor keeps it: without the wrappers our own export adds. */
 const mathSrc = (s: string) => unalign(s.trim().replace(/\\mbox\{\\typed\{([^{}]*)\}\}/g, '$1').replace(/\\typed(?:\[\{[^\]]*\}\])?\{([^{}]*)\}/g, '$1'));
+/** A paragraph of page breaks and space only: an author's last touch on the layout, kept as it is. */
+const LAYOUT = /^\s*(?:\\(?:(?:clearpage|cleardoublepage|newpage|vfill|smallskip|medskip|bigskip|balance)(?![a-zA-Z])|(?:pagebreak|nopagebreak)(?:\[\d\])?(?![a-zA-Z])|(?:vspace|enlargethispage)\*?\s*\{[^{}]*\})\s*)+$/;
+/** Invisible digits and signs around a number in a decimal column; the editor adds them again. */
+const PAD = String.raw`(?:\\phantom\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})+`, LEADPAD = new RegExp(`^(\\\\textbf\\{)?${PAD}`), TAILPAD = new RegExp(`${PAD}(\\}?)$`);
 export const safeKey = (k: string) => k.trim().replace(/[\\{}%#~^$&,\s]+/g, '-').replace(/^-+|-+$/g, '') || 'ref';
 const SWITCH: Record<string, () => Mark> = { bf: STYLE.textbf, bfseries: STYLE.textbf, it: STYLE.textit, itshape: STYLE.textit, em: STYLE.textit, tt: STYLE.texttt, ttfamily: STYLE.texttt };
 const TRANSPARENT = new Set(['mbox', 'hbox', 'textrm', 'textnormal', 'textsc', 'textsf', 'text', 'uppercase', 'MakeUppercase', 'protect', 'centerline']);
@@ -84,7 +88,7 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
     if (cmd === 'lostref') { const [g, e] = arg(s, i); push(N.crossref.create({ target: g })); i = e; continue; }
     if (cmd === 'lostcite') { const [g, e] = arg(s, i); push(N.citation.create({ ids: g.split(',') })); i = e; continue; }
     if (cmd === 'fsize') { const [pt, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, M.size.create({ pt: Number(pt) || 10 }).addToSet(cur)); i = e; continue; }
-    if (/^tc(ins|del)x?$/.test(cmd)) { const [au, e1] = arg(s, i); const [date, e2] = arg(s, e1); const [g, e] = arg(s, e2); sub(g, M[cmd.slice(2, 5)].create({ author: plainFromLatex(au), date }).addToSet(cur)); i = e; continue; }
+    if (/^tc(ins|del)[xc]?$/.test(cmd)) { const [au, e1] = arg(s, i); const [date, e2] = arg(s, e1); const [g, e] = arg(s, e2); sub(g, M[cmd.slice(2, 5)].create({ author: plainFromLatex(au), date }).addToSet(cur)); i = e; continue; }
     if (cmd === 'thanks') { const [g, e] = arg(s, i); push(N.footnote.create({ text: subText(g) })); i = e; continue; }
     if (cmd in commandChars) { buf += commandChars[cmd]; if (s.startsWith('{}', i)) i += 2; continue; }
     if (cmd in STYLE) { const [g, e] = arg(s, i); sub(g, STYLE[cmd]().addToSet(cur)); i = e; continue; }
@@ -198,7 +202,7 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
       let q = /^\\multicolumn/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [sp, e2] = arg(t, e1); const [g] = arg(t, e2); cs = Number(n) || 1; align = columns(sp)[0]; t = g.trim(); }
       q = /^\\multirow(\[\w\])?/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [, e2] = arg(t, opt(t, e1)[1]); const [g] = arg(t, opt(t, e2)[1]); rs = Math.abs(Number(n)) || 1; t = g.trim(); }
       q = /^\\shortstack(\[\w\])?/.exec(t); if (q) t = arg(t, q[0].length)[0];
-      t = t.replace(/^(\\textbf\{)?((?:\\phantom\{[^{}]*\})+)/, '$1').replace(/(?:\\phantom\{[^{}]*\})+(\}?)$/, '$1').replace(/^\{\}(?=[[*])/, '');
+      t = t.replace(LEADPAD, '$1').replace(TAILPAD, '$1').replace(/^\{\}(?=[[*])/, '');
       return { tex: t, cs, rs, align };
     }) });
   }
@@ -291,7 +295,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
 
   const bibitems: PMNode[] = [], bios: PMNode[] = []; const cited: string[] = [];
   let appendix = false, wantBib = false;
-  const paras = (t: string, out: PMNode[]) => { for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) { const [u, tc] = takeChange(p); const f = inl(u); if (f.size) out.push(N.paragraph.create({ tc }, f)); } };
+  const paras = (t: string, out: PMNode[]) => { for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) { const [u, tc] = takeChange(p); if (LAYOUT.test(u)) { out.push(N.raw_block.create({ latex: u.trim(), tc })); continue; } const f = inl(u); if (f.size) out.push(N.paragraph.create({ tc }, f)); } };
 
   function blocks(s: string, inList = false): PMNode[] {
     const out: PMNode[] = []; let textStart = 0, i = 0; let pending: { tc: Change; at: number } | null = null;

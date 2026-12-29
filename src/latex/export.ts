@@ -64,7 +64,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     const own = n.marks.filter((m) => LEAF.has(m.type.name)).sort((a, b) => ORDER.indexOf(b.type.name) - ORDER.indexOf(a.type.name)); const x = n.isText ? '' : 'x';
     for (const m of own) {
       if (m.type.name === 'underline') { if (n.type.name !== 'footnote') s = `\\ul${x}{${s}}`; }
-      else s = `\\tc${m.type.name}${x}${who(m.attrs as Change)}{${s}}`;
+      else s = `\\tc${m.type.name}${m.type.name === 'ins' && /^(citation|crossref)$/.test(n.type.name) ? 'c' : x}${who(m.attrs as Change)}{${s}}`;
     }
     return s;
   }
@@ -199,9 +199,9 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   const capAt = dropCapPos(doc);
   function paragraph(n: PMNode, pos = -1): string {
     let s = inline(n); const a = n.attrs; const cap = pos >= 0 && pos === capAt ? dropCapOf(n) : null;
-    if (cap && !n.firstChild!.marks.length) {
+    if (cap && n.firstChild!.marks.every((m) => m.type.name === 'size')) {
       const word = esc(n.firstChild!.text!.slice(0, 1 + cap.rest.length));
-      if (s.startsWith(word)) s = cap.upper && cap.rest ? `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${esc(cap.rest)}}${s.slice(word.length)}` : `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{}${s.slice(esc(n.firstChild!.text![0]).length)}`;
+      const sized = /^\\fsize\{[\d.]+\}\{/.exec(s)?.[0] ?? ''; if (sized && s.startsWith(sized + word)) s = `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${cap.upper ? esc(cap.rest) : ''}}${sized}${s.slice(sized.length + (cap.upper ? word : esc(n.firstChild!.text![0])).length)}`; else if (s.startsWith(word)) s = cap.upper && cap.rest ? `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${esc(cap.rest)}}${s.slice(word.length)}` : `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{}${s.slice(esc(n.firstChild!.text![0]).length)}`;
     }
     if (a.tc && s) s += `\\tcpar${change(n)}`;
     if (cap && n.textContent.length + n.childCount * 3 < 90) s += '\\shortstart{}';

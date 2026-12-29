@@ -22,6 +22,9 @@ const FLOAT = '<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="0
 
 export interface DocxResult { blob: Uint8Array; warnings: string[] }
 
+const hasMath = (n: PMNode) => { let y = false; n.descendants((x) => { if (x.type.name === 'inline_math') y = true; return !y; }); return y; };
+function fromRoman(s: string): number { if (!/^[IVXLC]+$/.test(s)) return 0; const v: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100 }; let t = 0; [...s].forEach((c, i) => { t += v[c] < (v[s[i + 1]] ?? 0) ? -v[c] : v[c]; }); return t; }
+
 export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undefined, raws: Map<PMNode, RawPicture> = new Map()): Promise<DocxResult> {
   const num = computeNumbering(doc); const { targets } = num; const macros = katexMacros(doc.attrs.preamble); const warnings: string[] = [];
   const setup = layoutOf(doc); const sheet = PAPER[setup.paper]; let tcId = 5000;
@@ -116,12 +119,16 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   /** A typeset LaTeX block as a picture; its source is kept as the description. */
   function rawPicture(n: PMNode, r: RawPicture): string {
     const name = `latex-block-${++raw}.png`; const a = { name, mime: 'image/png', w: r.w, h: r.h, data: r.png } as Asset; const got = asset; asset = (x) => (x === name ? a : got(x));
-    const W = r.wide ? FULL : COL, xml = PARA('Figure', inlineImage(name, Math.min(W, r.w * 20)).replace(`descr="${name}"`, () => `descr="${X(n.attrs.latex.slice(0, 2000)).replace(/\n/g, '&#10;')}"`)).replace('<w:keepNext/>', ''); return r.wide ? floating(xml) : xml;
+    const W = r.wide ? FULL : COL, xml = PARA('Figure', inlineImage(name, Math.min(W, r.w * 20)).replace(`descr="${name}"`, () => `descr="${X(n.attrs.latex.slice(0, 2000)).replace(/\n/g, '&#10;')}"`)).replace('<w:keepNext/>', ''); return r.wide && !flat ? floating(xml) : xml;
   }
   // Alternate page top and bottom, so neighbouring wide floats never compete for one spot.
-  let floats = 0;
+  let floats = 0, flat = false;
   const floating = (body: string) => `<w:tbl><w:tblPr>${floats++ % 2 ? FLOAT.replace('"top"', '"bottom"').replace('w:topFromText="0" w:bottomFromText="200"', 'w:topFromText="200" w:bottomFromText="0"') : FLOAT}<w:tblW w:w="${FULL}" w:type="dxa"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid><w:gridCol w:w="${FULL}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${FULL}" w:type="dxa"/></w:tcPr>${body}</w:tc></w:tr></w:tbl>`;
-  const seqLabel = (id: string, word: string, seq: string, shown: string, p = '') => {
+  /** Word counts in file order. Where a wide float was moved further on, the number is set by hand. */
+  const last: Record<string, number> = {};
+  const seqCode = (code: string, shown: string) => { const k = code.split(' ')[1], v = /^\d+$/.test(shown) ? Number(shown) : fromRoman(shown); if (!v) return code; const plain = v === (last[k] ?? 0) + 1; last[k] = v; return plain ? code : `${code} \\r ${v}`; };
+  const seqLabel = (id: string, word: string, code: string, shown: string, p = '') => {
+    const seq = seqCode(code, shown);
     const name = mark(id || `anon${bm}`);
     return bookmark(name, run(word, p) + bookmark(name + 'n', field(seq, shown, p)));
   };
@@ -140,11 +147,12 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
       }).join(GAP(2)) + GAP(2);
     } else body = PARA('Figure', run('[figure]', '<w:highlight w:val="yellow"/>'));
     body += PARA('FigureCaption', seqLabel(n.attrs.id, 'Fig. ', 'SEQ Figure \\* ARABIC', t?.num ?? '?') + run('.  ') + inline(n.firstChild!));
-    return wide ? floating(body) : body;
+    return wide && !flat ? floating(body) : body;
   }
   function table(n: PMNode): string {
     const wide = n.attrs.wide as boolean, W = wide ? FULL : COL; const t = targets.get(n.attrs.id); const look = n.attrs.look as string, size = n.attrs.size as number; const g = layoutTable(n.child(1), W / 20, size, n.attrs.fit);
-    let widths = (g.widths ?? g.natural).map((w) => Math.round((w + 2 * g.sep) * 20)); const total = widths.reduce((a, b) => a + b, 0);
+    let widths = (g.widths ?? g.natural).map((w, c) => Math.round((w * (g.cells.some((x) => x.cs === 1 && x.col === c && hasMath(x.node)) ? 1.3 : 1) + 2 * g.sep) * 20)); // Word's equation font is wider than LaTeX's
+    const total = widths.reduce((a, b) => a + b, 0);
     if (total > W) widths = widths.map((w) => Math.floor((w * W) / total));
     const line = (b: string, sz: number) => `<w:${b} w:val="single" w:sz="${sz}" w:space="0" w:color="auto"/>`;
     const dbl = (b: string) => `<w:${b} w:val="double" w:sz="4" w:space="0" w:color="auto"/>`; const set = { three: [line('top', 8), line('bottom', 8)], shaded: [line('top', 8), line('bottom', 8)], double: [dbl('top'), dbl('bottom')], plain: [], rows: [line('top', 4), line('bottom', 4), line('insideH', 4)], grid: ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => line(b, 4)) }[look] ?? [];
@@ -164,7 +172,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     }
     const caps = '<w:caps/>'; const cap = PARA('TableTitle', seqLabel(n.attrs.id, 'Table ', 'SEQ Table \\* ROMAN', t?.num ?? '?', caps) + (n.firstChild!.content.size ? '<w:r><w:br/></w:r>' + inline(n.firstChild!, '<w:smallCaps/>') : ''));
     const body = cap + `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${Math.round(g.sep * 14)}" w:type="dxa"/><w:right w:w="${Math.round(g.sep * 14)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
-    return wide ? floating(body + GAP(2)) : body + GAP(10);
+    return wide && !flat ? floating(body + GAP(2)) : body + GAP(10);
   }
   function equation(n: PMNode, avail = COL): string {
     const m = math(n.attrs.latex, true); if (!m && !n.attrs.numbered) return '';
@@ -200,8 +208,25 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   if (child(4).content.size) body.push(lead('Index Terms', child(4), 'IndexTerms', child(3).content.size ? '' : thanksRef));
 
   const capAt = dropCapPos(doc); let inApp = false; const whole = (xml: string, n: PMNode) => (n.attrs.tc ? track(xml.replace(/<w:(ins|del) [^>]*\/>/g, '').replace(/<w:(ins|del) [^>]*>([\s\S]*?)<\/w:\1>/g, '$2'), n.attrs.tc, true) : xml); let prev: PMNode | null = null;
+  // LaTeX never sets a two-column float on the page where it is called, so none may land above the title. The first page is
+  // filled by estimate; wide floats wait until the text is past it.
+  const rough = (n: PMNode, per = 54): number => Math.ceil(Math.max(1, n.textContent.length + 6 * n.childCount) / per);
+  const pic = (a: string, w: number) => { const x = asset(a); return x ? (w * x.h) / x.w / 12 : 8; };
+  const linesOf = (n: PMNode): number => { switch (n.type.name) {
+    case 'heading': return 2.4; case 'paragraph': return rough(n) * (n.attrs.line && !/pt$/.test(n.attrs.line) ? Number(n.attrs.line) : 1) * setup.line;
+    case 'equation': return 2 + 2 * (1 + (String(n.attrs.latex).match(/\\\\/g) ?? []).length);
+    case 'figure': return n.attrs.wide ? 0 : (n.attrs.images as FigImage[]).reduce((a, x) => a + pic(x.asset, 252 * x.width) * Math.min(1, x.width), 0) + 2 + rough(n.firstChild!, 68);
+    case 'table_block': return n.attrs.wide ? 0 : 4 + n.child(1).childCount;
+    case 'raw_block': return raws.get(n)?.wide ? 0 : (raws.get(n)?.h ?? 12 * String(n.attrs.latex).split('\n').length) / 12 + 1;
+    case 'bullet_list': case 'ordered_list': { let s = 0; n.descendants((x) => { if (x.isTextblock) s += rough(x, 50); return !x.isTextblock; }); return s; }
+    default: return 1; } };
+  let used = 0; { const per = (n: PMNode, w: number, h: number) => rough(n, w) * h; used = 2 * (per(child(0), 46, 2.3) + per(child(1), 90, 1.2) + 2) + per(child(3), 60, 0.84) + per(child(4), 60, 0.84) + 1; child(2).forEach((p) => { used += rough(p, 68) * 0.8; }); }
+  const full = 2 * (sheet.text / 12) * 1.04; const late: [PMNode, () => string][] = [];
+  const isWide = (n: PMNode) => ((n.type.name === 'figure' || n.type.name === 'table_block') && n.attrs.wide) || (n.type.name === 'raw_block' && !!raws.get(n)?.wide);
+  const flush = () => { while (late.length && used > full) { const [n, make] = late.shift()!; body.push(whole(make(), n)); } };
+  const place = (n: PMNode, make: () => string) => { if (isWide(n) && (late.length || used <= full)) late.push([n, make]); else body.push(whole(make(), n)); };
   doc.forEach((n, pos, i) => {
-    if (i < 5) return;
+    if (i < 5) return; if (prev?.type.name !== 'heading') flush(); used += linesOf(n);
     switch (n.type.name) {
       case 'heading': {
         const inner = bookmark(mark(n.attrs.id || `h${pos}`), inline(n)); const lv = n.attrs.level, st = n.attrs.style; if (st === 'appendix') inApp = true; else if (st === 'num' && lv === 1) inApp = false;
@@ -226,14 +251,16 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         body.push(markChange(xml, f.tc)); break;
       }
       case 'equation': body.push(whole(equation(n), n)); break;
-      case 'figure': body.push(whole(figure(n), n)); break;
-      case 'table_block': body.push(whole(table(n), n)); break;
+      case 'figure': place(n, () => figure(n)); break;
+      case 'table_block': place(n, () => table(n)); break;
       case 'bullet_list': case 'ordered_list': body.push(list(n, 0)); break;
-      case 'raw_block': if (raws.has(n)) { const r = raws.get(n)!; body.push(whole(rawPicture(n, r), n)); break; } warnings.push(`LaTeX block not converted, left as highlighted text: ${n.attrs.latex.slice(0, 60).replace(/\s+/g, ' ')}…`);
+      case 'raw_block': if (/^\s*(\\(clearpage|cleardoublepage|newpage|pagebreak)\b(\[\d\])?\s*)+$/.test(n.attrs.latex)) { body.push(PARA('Text', `<w:r><w:br w:type="${/clear/.test(n.attrs.latex) ? 'page' : 'column'}"/></w:r>`)); break; }
+        if (/^\s*(\\(vspace|enlargethispage)\*?\s*\{[^{}]*\}\s*|\\(vfill|(small|med|big)skip|balance|nopagebreak(\[\d\])?)(?![a-zA-Z])\s*)+$/.test(n.attrs.latex)) break; // room for LaTeX's own pages
+        if (raws.has(n)) { const r = raws.get(n)!; place(n, () => rawPicture(n, r)); break; } warnings.push(`LaTeX block not converted, left as highlighted text: ${n.attrs.latex.slice(0, 60).replace(/\s+/g, ' ')}…`);
         body.push(PARA('Text', n.attrs.latex.split('\n').map((l: string) => run(l, '<w:highlight w:val="yellow"/>')).join('<w:r><w:br/></w:r>'), '<w:ind w:firstLine="0"/><w:jc w:val="left"/>')); break;
       case 'bibliography':
         if (n.childCount) body.push(PARA('ReferenceHead', run('References')));
-        n.forEach((b) => body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b))))); break;
+        n.forEach((b) => { flush(); used += rough(b, 62) * 0.8; body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b)))); }); break;
       case 'biography': {
         const ph = n.attrs.photo ? image(n.attrs.photo, 1440, 1800) : null; let pic = '';
         if (ph) { const [ext, rest] = ph.xml.split('|'); pic = `<w:r><w:drawing><wp:anchor distT="0" distB="45720" distL="0" distR="114300" simplePos="0" relativeHeight="${251658240 + pos}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>left</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>${ext}<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/>${rest}</wp:anchor></w:drawing></w:r>`; }
@@ -243,6 +270,10 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     prev = n;
   });
 
+  // A paper that ends on its first page: what is left goes below the text, across the page.
+  let tailSect = sect(2, '<w:type w:val="continuous"/>');
+  if (late.length) { flat = true; body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/>${tailSect}</w:pPr></w:p>`); for (const [n, make] of late) body.push(whole(make(), n)); tailSect = sect(1, '<w:type w:val="continuous"/>').replace('<w:titlePg/>', ''); }
+
   const root = (tag: string, inner: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${tag} ${NS}>${inner}</w:${tag}>`;
   const HF = ['first', 'default', 'even']; const pt = pageText(doc); const z = new JSZip(); const date = new Date(Date.UTC(1980, 0, 1)); // fixed, so equal papers give equal files
   const put = (p: string, d: string | Uint8Array) => z.file(p, d, { date, createFolders: false });
@@ -250,16 +281,18 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   put('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="emf" ContentType="image/x-emf"/><Default Extension="wmf" ContentType="image/x-wmf"/><Override PartName="/word/document.xml" ContentType="${CT}.document.main+xml"/>${[['styles', 'styles'], ['numbering', 'numbering'], ['settings', 'settings'], ['footnotes', 'footnotes'], ...HF.flatMap((k) => [[`header_${k}`, 'header'], [`footer_${k}`, 'footer']])].map(([f, t]) => `<Override PartName="/word/${f}.xml" ContentType="${CT}.${t}+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
   put('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OD}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
   put('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${X(child(0).textContent)}</dc:title></cp:coreProperties>`);
-  put('word/document.xml', root('document', `<w:body>${body.join('')}${sect(2, '<w:type w:val="continuous"/>')}</w:body>`));
+  put('word/document.xml', root('document', `<w:body>${body.join('')}${tailSect}</w:body>`));
   put('word/styles.xml', STYLES(setup.look, setup.line)); put('word/numbering.xml', NUMBERING(listNums.join(''))); put('word/settings.xml', SETTINGS(tcId > 5000 || setup.track));
   const sep = (id: number, t: string) => `<w:footnote w:type="${t}" w:id="${id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:${t}/></w:r></w:p></w:footnote>`;
   put('word/footnotes.xml', root('footnotes', sep(-1, 'separator') + sep(0, 'continuationSeparator') + footnotes.join('')));
   const TAB = '<w:r><w:tab/></w:r>', PG = field('PAGE', '1');
   const headText = { first: pt.first, default: pt.odd, even: pt.even }, footText = { first: pt.firstFooter, default: pt.footer, even: pt.footer };
-  for (const k of HF as ('first' | 'default' | 'even')[]) {
+  const mirror = !!doc.attrs.running; // else LaTeX sets the paper one-sided, with equal pages
+  for (const k0 of HF as ('first' | 'default' | 'even')[]) {
+    const k = mirror || k0 !== 'even' ? k0 : 'default';
     // As in IEEE Transactions: page number outside, so on the left of even pages.
-    put(`word/header_${k}.xml`, root('hdr', PARA('Header', pt.pageNum !== 'header' ? (k === 'even' ? TAB : '') + run(headText[k]) : k === 'even' ? PG + TAB + run(headText[k]) : run(headText[k]) + TAB + PG)));
-    put(`word/footer_${k}.xml`, root('ftr', PARA('Footer', run(footText[k]) + (pt.pageNum === 'footer' ? (footText[k] ? run('\u2003') : '') + PG : ''))));
+    put(`word/header_${k0}.xml`, root('hdr', PARA('Header', pt.pageNum !== 'header' ? (k === 'even' ? TAB : '') + run(headText[k]) : k === 'even' ? PG + TAB + run(headText[k]) : run(headText[k]) + TAB + PG)));
+    put(`word/footer_${k0}.xml`, root('ftr', PARA('Footer', run(footText[k]) + (pt.pageNum === 'footer' ? (footText[k] ? run('\u2003') : '') + PG : ''))));
   }
   put('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${['styles', 'numbering', 'settings', 'footnotes'].map((f, i) => `<Relationship Id="rId${i + 1}" Type="${OD}/${f}" Target="${f}.xml"/>`).join('')}${HF.map((k) => `<Relationship Id="rIdHdr_${k}" Type="${OD}/header" Target="header_${k}.xml"/><Relationship Id="rIdFtr_${k}" Type="${OD}/footer" Target="footer_${k}.xml"/>`).join('')}${rels.join('')}</Relationships>`);
   for (const m of media.values()) { put(`word/media/${m.file}`, m.data); if (m.svg) put(`word/media/${m.file.replace('.png', '.svg')}`, m.svg); }

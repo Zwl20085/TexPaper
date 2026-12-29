@@ -22,7 +22,7 @@ import { checkPaper, headerName, journalLayout, journalOf, journalPaper, JOURNAL
 import { decimals, find, findKey, gapText, goTo, jump, numbering, numberingKey, placeholders } from './plugins';
 import { nodeViews } from './nodeviews';
 import * as C from './commands';
-import { Engine, texError, texOverfull, type BuildResult } from './engine';
+import { Engine, texError, texTall, texOverfull, type BuildResult } from './engine';
 import { PdfView } from './pdfview';
 import { toLatex } from './latex/export';
 import { katexMacros } from './latex/parse';
@@ -68,7 +68,8 @@ async function editMath(pos: number) {
   else { view.dispatch(tr.delete(pos, pos + 1).setSelection(TextSelection.create(tr.doc, pos))); return run(C.insertBlock(N.equation.create({ latex: r.latex, numbered: r.numbered, id: newId('eq') }), true)); }
   view.dispatch(tr); view.focus();
 }
-async function editRaw(pos: number) { const n = view.state.doc.nodeAt(pos); if (!n) return; const v = await textDialog('LaTeX code', n.attrs.latex, { code: true, hint: 'This code goes into the PDF as is. Word export leaves it as highlighted text.' }); if (v !== null) view.dispatch(v.trim() ? view.state.tr.setNodeAttribute(pos, 'latex', v) : view.state.tr.delete(pos, pos + n.nodeSize)); view.focus(); }
+const codeProblem = (v: string) => { const m = unclosed(v); return m && `${m}. LaTeX could not go on after this block.`; };
+async function editRaw(pos: number) { const n = view.state.doc.nodeAt(pos); if (!n) return; const v = await textDialog('LaTeX code', n.attrs.latex, { code: true, check: codeProblem, hint: 'This code goes into the PDF as is. In Word it becomes a picture of what LaTeX prints.' }); if (v !== null) view.dispatch(v.trim() ? view.state.tr.setNodeAttribute(pos, 'latex', v) : view.state.tr.delete(pos, pos + n.nodeSize)); view.focus(); }
 async function cite() {
   const sel = view.state.selection; const cur = sel instanceof NodeSelection && sel.node.type === N.citation ? sel.node : null; const r = await citeDialog(view.state.doc, num(), cur?.attrs.ids ?? []); view.focus(); if (!r) return;
   // References first, so the citation resolves in the same undo step.
@@ -105,7 +106,9 @@ const sheets = new Sheets(page, () => view, (spot: Spot, text: string) => {
 const oddEven = (s: EditorState) => !!s.doc.attrs.running, firstOwn = (s: EditorState) => !!layoutOf(s.doc).first;
 function toggleOdd() { const on = !oddEven(view.state), t = pageText(view.state.doc); setPage({}, { running: on ? 'AUTHOR et al.: SHORT TITLE' : '' }); if (on) toast(`Odd pages have their own header now. Double-click it to edit. Even pages keep “${t.even.slice(0, 60)}”.`, 7000); }
 function toggleFirst() { const on = !firstOwn(view.state); setPage({ first: on ? pageText(view.state.doc).first || ' ' : '' }); if (on) toast('The first page has its own header now. Double-click it to edit.'); }
-function useJournal(id: string) { const j = JOURNALS.find((x) => x.id === id), l = layoutOf(view.state.doc); if (j) { setPage({ ...DEFAULTS_FOR, ...journalLayout(l, j) }, { journal: headerName(j) }); toast(`${j.name}: page style and checks are set. ${j.notes[0]}`, 9000); } else setPage({ journal: '', look: 'ieee' }); checkInfo(); view.focus(); }
+function useJournal(id: string) { const j = JOURNALS.find((x) => x.id === id), l = layoutOf(view.state.doc); if (j) { setPage({ ...DEFAULTS_FOR, ...journalLayout(l, j) }, OWN_HEADER(view.state.doc.attrs.journal) ? {} : { journal: headerName(j) }); toast(`${j.name}: page style and checks are set. ${j.notes[0]}`, 9000); } else setPage({ journal: '', look: 'ieee' }, JOURNALS.some((x) => headerName(x) === view.state.doc.attrs.journal) ? { journal: 'IEEE TRANSACTIONS ON …' } : {}); checkInfo(); view.focus(); }
+/** A header the author wrote stays; a journal's name in capitals is replaced. */
+const OWN_HEADER = (s: string) => !!s.trim() && !/^IEEE (TRANSACTIONS|JOURNAL|LETTERS|ACCESS)\b[^a-z]*$/.test(s);
 const DEFAULTS_FOR: Partial<Layout> = { look: 'ieee', pageNum: 'header' };
 async function pickJournal() {
   let got: Journal | undefined; await modal('New paper for a journal', (close) => ({ body: [h('div', { class: 'picklist jl' }, ...JOURNALS.map((j) => h('button', { type: 'button', class: 'pick', onclick: () => { got = j; close(); } }, h('b', {}, j.short), h('span', {}, j.name, h('small', {}, `${j.free} pages${j.max ? `, up to ${j.max} with charges` : ''}${j.blind ? ', blind review' : ''}`)))))], actions: [plain('Cancel', close)] })); if (got) await newPaper(got);
@@ -137,19 +140,21 @@ async function exportPdf() { clearTimeout(buildT); await compile(); if (build?.p
 async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
   if (paperId && paperId !== id) await recorder.settle(); paperId = id; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = 'Saved in this browser'; }
 }
+/** Another paper comes in: a build that is still running belongs to the old one, whose pictures are gone. */
+let paperNo = 0; function wipe() { assets.clear(); paperNo++; clearTimeout(buildT); }
 async function openPaper(file?: File) {
   const f = file ?? (await pick('.zip,.tex,.paperbackup'))[0]; if (!f) return; await flush(); if (/\.paperbackup$/i.test(f.name)) return versions(f);
-  const tmp = new Assets(); try { const r = await openFile(f, tmp); assets.clear(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(zip|tex)$/i, '')); if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
+  const tmp = new Assets(); try { const r = await openFile(f, tmp); wipe(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(zip|tex)$/i, '')); if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
 }
-async function newPaper(j?: Journal) { await flush(); assets.clear(); await setPaper(j ? journalPaper(j) : blankDoc(), crypto.randomUUID(), j ? `${j.short} paper` : 'Untitled paper'); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }
+async function newPaper(j?: Journal) { await flush(); wipe(); await setPaper(j ? journalPaper(j) : blankDoc(), crypto.randomUUID(), j ? `${j.short} paper` : 'Untitled paper'); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }
 async function fileMenu(a: HTMLElement) {
   const m = h('div', { class: 'menu' }); const it = (ic: I.IconNode, t: string, f: () => void, sub = '') => m.append(h('button', { type: 'button', onclick: () => { done(); f(); } }, icon(ic, 18), h('span', {}, t), sub && h('small', {}, sub)));
   it(I.FilePlus, 'New', () => void newPaper()); it(I.LayoutTemplate, 'New for a journal…', () => void pickJournal()); it(I.FolderOpen, 'Open…', () => void openPaper(), '.zip, .tex or backup'); it(I.Save, 'Save', () => void save(), 'Ctrl+S'); it(I.SaveAll, 'Save as…', () => void save(true)); m.append(h('hr'));
-  it(I.FileText, 'Export to Word', () => void exportWord(), '.docx'); it(I.FileDown, 'Export to PDF', () => void exportPdf(), '.pdf'); it(I.FileCode, 'Export LaTeX project', () => void toZip(view.state.doc, assets).then((b) => download(b, fileName('zip'))), '.zip'); m.append(h('hr')); it(I.History, 'Version history…', () => void versions()); it(I.HardDriveDownload, 'Backup file…', () => void backupDialog()); m.append(h('hr')); it(I.Settings2, 'Paper details…', () => void info()); it(I.BookOpen, 'Open the sample paper', () => void (async () => { await flush(); assets.clear(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })());
+  it(I.FileText, 'Export to Word', () => void exportWord(), '.docx'); it(I.FileDown, 'Export to PDF', () => void exportPdf(), '.pdf'); it(I.FileCode, 'Export LaTeX project', () => void toZip(view.state.doc, assets).then((b) => download(b, fileName('zip'))), '.zip'); m.append(h('hr')); it(I.History, 'Version history…', () => void versions()); it(I.HardDriveDownload, 'Backup file…', () => void backupDialog()); m.append(h('hr')); it(I.Settings2, 'Paper details…', () => void info()); it(I.BookOpen, 'Open the sample paper', () => void (async () => { await flush(); wipe(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })());
   const done = popup(a, m); const old = (await listPapers().catch(() => [])).filter((p) => p.id !== paperId).slice(0, 8); if (!old.length) return; m.append(h('hr'), h('div', { class: 'hint' }, 'Recent papers in this browser'));
   for (const p of old) m.append(h('div', { class: 'recent' }, h('button', { type: 'button', onclick: () => { done(); void flush().then(() => restore(p.id)); } }, h('span', {}, p.name), h('small', {}, new Date(p.time).toLocaleDateString())), h('button', { type: 'button', class: 'del', 'aria-label': `Delete ${p.name}`, onclick: () => { done(); void confirmDialog('Delete paper', `Delete “${p.name}” from this browser? Files you saved elsewhere stay.`, 'Delete').then((y) => { if (y) void deletePaper(p.id); }); } }, icon(I.Trash2, 15))));
 }
-async function restore(id: string): Promise<boolean> { const p = await loadPaper(id); if (!p) return false; const last = takeRescue(id), newer = last && last.rev === (p.rev ?? ''); const doc = docFromJSON(newer ? last.doc : p.doc); const top = id === paperId ? canvas.scrollTop : 0; assets.clear(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name, p.rev ?? '-'); canvas.scrollTop = top; if (newer) dirty(); return true; }
+async function restore(id: string): Promise<boolean> { const p = await loadPaper(id); if (!p) return false; const last = takeRescue(id), newer = last && last.rev === (p.rev ?? ''); const doc = docFromJSON(newer ? last.doc : p.doc); const top = id === paperId ? canvas.scrollTop : 0; wipe(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name, p.rev ?? '-'); canvas.scrollTop = top; if (newer) dirty(); return true; }
 
 // ---------- backup and versions ----------
 const clock = (t: number) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -185,7 +190,7 @@ async function versions(file?: File) {
   }, 'vdlg');
   const d = doc as PMNode | null, v = chosen as Point | null; if (!act || !d || !v) return view.focus();
   if (act === 'here') { for (const n of usedAssets(d)) { const a = box.get(n); if (a && !assets.get(n)) assets.put(a); } let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, d.content); for (const [k, x] of Object.entries(d.attrs)) tr = tr.setDocAttribute(k, x); view.dispatch(tr.setMeta('untracked', true)); view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); canvas.scrollTop = 0; toast(`Back to ${clock(v.t)}. Undo returns to where you were.`, 7000); }
-  else { await flush(); const used = usedAssets(d); const keep = [...box.map.values()].filter((a) => used.has(a.name)); assets.clear(); for (const a of keep) assets.put(a); await setPaper(d, crypto.randomUUID(), `${b.name} (${clock(v.t).replace(/[/:]/g, '.')})`); const gone = [...used].filter((n) => !assets.get(n)); if (gone.length) await listDialog('Opened, with missing pictures', 'The backup does not hold these pictures:', gone); }
+  else { await flush(); const used = usedAssets(d); const keep = [...box.map.values()].filter((a) => used.has(a.name)); wipe(); for (const a of keep) assets.put(a); await setPaper(d, crypto.randomUUID(), `${b.name} (${clock(v.t).replace(/[/:]/g, '.')})`); const gone = [...used].filter((n) => !assets.get(n)); if (gone.length) await listDialog('Opened, with missing pictures', 'The backup does not hold these pictures:', gone); }
   view.focus();
 }
 
@@ -215,7 +220,7 @@ const tabs: Tab[] = [
     { name: 'Tables', items: [{ label: 'Table', big: true, icon: I.Table, run: tablePicker }] }, { name: 'Figures', items: [{ label: 'Figure', big: true, icon: I.Image, tip: 'PNG, JPG, TIFF, SVG, EMF, WMF or PDF', run: () => void figure() }] },
     { name: 'Math', items: [{ label: 'Equation', big: true, icon: I.Sigma, tip: 'Numbered equation (Ctrl+Shift+E)', run: () => void equation(true) }, { label: 'In-text math', big: true, icon: I.Radical, tip: 'Math in a sentence (Alt+=)', run: () => void equation(false) }, { label: 'Symbol', big: true, icon: I.Omega, run: symbols }] },
     { name: 'Links', items: [{ label: 'Citation', big: true, icon: I.Quote, run: () => void cite() }, { label: 'Cross-reference', big: true, icon: I.Link, tip: 'Cross-reference (Ctrl+Shift+R)', run: () => void xref() }] },
-    { name: 'Other', items: [{ label: 'Footnote', text: 'Footnote', icon: I.Superscript, run: () => void textDialog('Footnote', '').then((t) => { if (t?.trim()) run(C.insertInline(N.footnote.create({ text: t.trim() }))); }) }, { label: 'Author biography', text: 'Author biography', icon: I.CircleUser, run: () => void biography() }, { label: 'LaTeX code', text: 'LaTeX code', icon: I.Code, run: () => void textDialog('LaTeX code', '', { code: true, ok: 'Insert', hint: 'This code goes into the PDF as is. Word export leaves it as highlighted text.' }).then((t) => { if (t?.trim()) run(C.insertBlock(N.raw_block.create({ latex: t }))); }) }] }] },
+    { name: 'Other', items: [{ label: 'Footnote', text: 'Footnote', icon: I.Superscript, run: () => void textDialog('Footnote', '').then((t) => { if (t?.trim()) run(C.insertInline(N.footnote.create({ text: t.trim() }))); }) }, { label: 'Author biography', text: 'Author biography', icon: I.CircleUser, run: () => void biography() }, { label: 'LaTeX code', text: 'LaTeX code', icon: I.Code, run: () => void textDialog('LaTeX code', '', { code: true, ok: 'Insert', check: codeProblem, hint: 'This code goes into the PDF as is. In Word it becomes a picture of what LaTeX prints.' }).then((t) => { if (t?.trim()) run(C.insertBlock(N.raw_block.create({ latex: t }))); }) }] }] },
   { id: 'layout', name: 'Layout', groups: [
     { name: 'Journal', items: [{ select: [['', 'No journal chosen'], ...JOURNALS.map((j) => [j.id, `${j.short}  ${j.name.replace(/^IEEE(\/ASME)? Transactions on /, '')}`] as [string, string])], label: 'Journal', value: (s: EditorState) => layoutOf(s.doc).journal, run: useJournal }, { label: 'Check', big: true, icon: I.ListChecks, tip: 'Compare this paper with the rules of the journal', run: () => void checkList() }] },
     { name: 'Header and footer', items: [{ label: 'Header', big: true, icon: I.PanelTop, tip: 'Edit the header (or double-click it on the page)', enabled: () => !view$.web, run: () => sheets.start(false, canvas) }, { label: 'Footer', big: true, icon: I.PanelBottom, tip: 'Edit the footer (or double-click it on the page)', enabled: () => !view$.web, run: () => sheets.start(true, canvas) }, { label: 'Different first page', text: 'Different first page', icon: I.FileText, active: firstOwn, run: toggleFirst }, { label: 'Different odd and even pages', text: 'Different odd and even pages', icon: I.BookOpen, active: oddEven, run: toggleOdd }, { select: [['header', 'Page number at the top'], ['footer', 'Page number at the bottom'], ['none', 'No page number']], label: 'Page number', value: (s: EditorState) => layoutOf(s.doc).pageNum, run: (v: string) => setPage({ pageNum: v as Layout['pageNum'] }) }] },
@@ -337,34 +342,41 @@ async function adopt() {
   if (got) { view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); }
 }
 function checkInfo() { const j = journalOf(view.state.doc); checkBtn.hidden = !j; if (!j) return; const n = checkPaper(view.state.doc, pageCount).filter((c) => !c.ok).length; checkBtn.textContent = n ? `${j.short}: ${n} to check` : `${j.short}: all checks pass`; }
-function afterDoc() { const t = view.state.doc.textBetween(0, view.state.doc.content.size, ' ', ' '); words.textContent = `${(t.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length} words`; if (view$.nav) drawOutline(); void adopt(); checkInfo(); }
+function afterDoc() { const t = view.state.doc.textBetween(0, view.state.doc.content.size, ' ', ' '); words.textContent = `${(t.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length} words`; if (view$.nav) drawOutline(); void adopt(); checkInfo(); lazyUi(); }
 function drawOutline() { const n = num(); outline.replaceChildren(h('b', {}, 'Navigation'), ...[...n.headings].map(([pos, label]) => { const x = view.state.doc.nodeAt(pos)!; return h('button', { type: 'button', class: `ol${x.attrs.level}`, onclick: () => goTo(view, pos) }, `${label}${label.startsWith('Appendix') ? ': ' : ''}${x.textContent || '(empty heading)'}`); })); }
 function schedule(ms = 450) { if (!view$.pdf || !paperId) return; clearTimeout(buildT); buildT = setTimeout(() => void compile(), ms); }
 let engine: Engine | null = null, pdf: PdfView | null = null;
 /** Blocks LaTeX rejected, by node: replaced by a marked box so the rest of the paper still builds. */
-const skipped = new Map<PMNode, string>();
+const skipped = new Map<PMNode, string>(); let lastPre = '';
+/** An environment that is never closed would swallow the rest of the paper. */
+function unclosed(src: string): string | null {
+  if (/\\(def|let|(re)?new(command|environment)|NewDocument\w+)\b/.test(src)) return null; const open: string[] = []; let t = src.replace(/(^|[^\\])%.*$/gm, '$1');
+  for (let m; (m = /\\(begin|end)\s*\{([^{}]*)\}/.exec(t));) { t = t.slice(m.index + m[0].length); if (m[1] === 'end') { if (open.pop() !== m[2]) return `\\end{${m[2]}} has no \\begin`; } else if (/^(verbatim|lstlisting|comment)\*?$/.test(m[2])) { const e = t.indexOf(`\\end{${m[2]}}`); if (e < 0) return `\\begin{${m[2]}} is never closed`; t = t.slice(e + 6 + m[2].length); } else open.push(m[2]); }
+  return open.length ? `\\begin{${open.at(-1)}} is never closed` : null;
+}
 async function compile() {
   engine ??= new Engine(); const doc = view.state.doc; const at = new Map<PMNode, number>(); doc.forEach((n, p) => at.set(n, p)); for (const n of skipped.keys()) if (!at.has(n)) skipped.delete(n);
+  if (doc.attrs.preamble !== lastPre) { skipped.clear(); lastPre = doc.attrs.preamble; } const broken = () => doc.forEach((n) => { const m = n.type.name === 'raw_block' ? unclosed(n.attrs.latex) : null; if (m) skipped.set(n, m); }); broken();
   const opts = () => ({ numbering: computeNumbering(doc), skip: new Set([...skipped.keys()].map((n) => at.get(n)!)), final: layoutOf(doc).markup === 'final' });
-  let t = toLatex(doc, opts()); if (build?.pdf && build.tex === t.tex && !needFig()) return; buildInfo.textContent = 'Building…'; const figs = figKey();
+  const mine = paperNo; let t = toLatex(doc, opts()); if (build?.pdf && build.tex === t.tex && !needFig()) return; buildInfo.textContent = 'Building…'; const figs = figKey();
   try {
-    let r = await engine.compile(t.tex, assets, usedAssets(doc)); if (!r) return; let err = texError(r.log); const first = r;
+    let r = await engine.compile(t.tex, assets, usedAssets(doc)); if (!r || mine !== paperNo) return; let err = texError(r.log); const first = r;
     for (let k = 0; err && k < 8 && !stopSkips; k++) {
       let pos = -1; for (const [n, p] of t.lines) if (n <= err.line) pos = p; const n = pos >= 0 ? doc.nodeAt(pos) : null; if (!n || n.type.name === 'bibliography' || skipped.has(n) || doc.resolve(pos).index(0) < 5) break;
-      skipped.set(n, err.message); t = toLatex(doc, opts()); const again = await engine.compile(t.tex, assets, usedAssets(doc)); if (!again) return; r = again; err = texError(r.log);
+      skipped.set(n, err.message); t = toLatex(doc, opts()); const again = await engine.compile(t.tex, assets, usedAssets(doc)); if (!again || mine !== paperNo) return; r = again; err = texError(r.log);
     }
-    if (err) { skipped.clear(); r = first; err = texError(r.log); }
-    build = r; lines = t.lines; lastFigs = figs; const wide = err ? null : texOverfull(r.log), bad = [...skipped][0], lost = dangling(doc, num().targets).length;
-    buildInfo.classList.toggle('bad', !!err || !r.pdf || !!t.unsupported.length || !!wide || !!bad || !!lost);
+    if (err) { skipped.clear(); broken(); r = first; err = texError(r.log); }
+    build = r; lines = t.lines; lastFigs = figs; const wide = err ? null : texOverfull(r.log), tall = err ? null : texTall(r.log), bad = [...skipped][0], lost = dangling(doc, num().targets).length;
+    buildInfo.classList.toggle('bad', !!err || !r.pdf || !!t.unsupported.length || !!wide || !!tall || !!bad || !!lost);
     if (r.pdf) { pdf ??= new PdfView(pdfHost, locate); if (view$.pdf) await pdf.show(r.pdf); }
     const pages = `${pdf?.count || '?'} page${pdf?.count === 1 ? '' : 's'}`; pageCount = pdf?.count ?? 0;
-    buildInfo.textContent = err ? `LaTeX problem: ${err.message}` : bad ? `LaTeX problem: ${bad[1]}. Left out of the PDF: ${skipped.size} item${skipped.size > 1 ? 's' : ''}. Click to go there` : !r.pdf ? 'LaTeX could not build this version' : lost ? `${lost} reference${lost > 1 ? 's point' : ' points'} at something that was deleted (??). Click to go there` : t.unsupported.length ? `Not available in the PDF font: ${t.unsupported.slice(0, 8).join(' ')}` : wide ? `Too wide for its column by ${Math.round(wide.pt)} pt: click to see it` : `${pages} · built in ${(r.ms / 1000).toFixed(1)} s`;
+    buildInfo.textContent = err ? `LaTeX problem: ${err.message}` : bad ? `LaTeX problem: ${bad[1]}. Left out of the PDF: ${skipped.size} item${skipped.size > 1 ? 's' : ''}. Click to go there` : !r.pdf ? 'LaTeX could not build this version' : lost ? `${lost} reference${lost > 1 ? 's point' : ' points'} at something that was deleted (??). Click to go there` : t.unsupported.length ? `Not available in the PDF font: ${t.unsupported.slice(0, 8).join(' ')}` : tall ? `A figure, table or algorithm is ${Math.round(tall.pt)} pt too tall for the page and is cut off: click to see it` : wide ? `Too wide for its column by ${Math.round(wide.pt)} pt: click to see it` : `${pages} · built in ${(r.ms / 1000).toFixed(1)} s`;
     buildInfo.title = buildInfo.classList.contains('bad') ? 'Click to go to the problem' : 'Click for the LaTeX log'; onBuilt();
   } catch (e) { buildInfo.textContent = `LaTeX engine: ${(e as Error).message}`; buildInfo.classList.add('bad'); }
 }
 let pageCount = 0; const stopSkips = false; const onBuilt = () => { checkInfo(); };
 let lastFigs = ''; const figKey = () => [...usedAssets(view.state.doc)].map((n) => `${n}:${assets.get(n)?.data.length}`).join(); const needFig = () => figKey() !== lastFigs;
-function showProblem() { const bad = [...skipped.keys()][0]; if (bad) { let p = -1; view.state.doc.forEach((n, o) => { if (n === bad) p = o; }); if (p >= 0) return goTo(view, p); } const lost = dangling(view.state.doc, num().targets)[0]; if (lost !== undefined && !texError(build?.log ?? '')) { view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, lost)).scrollIntoView()); (view.nodeDOM(lost) as HTMLElement | null)?.scrollIntoView?.({ block: 'center' }); return view.focus(); } const e = build && (texError(build.log) ?? texOverfull(build.log)); if (e?.line) { let pos = -1; for (const [n, p] of lines) if (n <= e.line) pos = p; if (pos >= 0) { goTo(view, pos); return; } } void logDialog(build?.log ?? 'Not built yet.'); }
+function showProblem() { const bad = [...skipped.keys()][0]; if (bad) { let p = -1; view.state.doc.forEach((n, o) => { if (n === bad) p = o; }); if (p >= 0) return goTo(view, p); } const lost = dangling(view.state.doc, num().targets)[0]; if (lost !== undefined && !texError(build?.log ?? '')) { view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, lost)).scrollIntoView()); (view.nodeDOM(lost) as HTMLElement | null)?.scrollIntoView?.({ block: 'center' }); return view.focus(); } const e = build && (texError(build.log) ?? texTall(build.log) ?? texOverfull(build.log)); if (e?.line) { let pos = -1; for (const [n, p] of lines) if (n <= e.line) pos = p; if (pos >= 0) { goTo(view, pos); return; } } void logDialog(build?.log ?? 'Not built yet.'); }
 /** From a double-clicked PDF line to the same words in the editor. */
 function locate(text: string) {
   const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); const want = text.split(/\s+/).map(flat).filter((w) => w.length > 1); let best = -1, score = 0;

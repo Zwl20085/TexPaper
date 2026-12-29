@@ -91,7 +91,7 @@ export function isContinuation(prev: PMNode | null | undefined, n: PMNode): bool
 
 /** The large first letter. One rule for the editor, the PDF and Word. */
 export function dropCapOf(p: PMNode): { letter: string; rest: string; upper: boolean } | null {
-  const f = p.firstChild; if (p.type.name !== 'paragraph' || !f?.isText || f.marks.some((m) => m.type.name !== 'ins') || p.attrs.align === 'center' || p.attrs.align === 'right') return null;
+  const f = p.firstChild; if (p.type.name !== 'paragraph' || !f?.isText || f.marks.some((m) => m.type.name !== 'ins' && m.type.name !== 'size') || p.attrs.align === 'center' || p.attrs.align === 'right') return null;
   const m = /^([A-Za-zÀ-ÖØ-öø-ž])([A-Za-zÀ-ÖØ-öø-ž]*)/.exec(f.text!); if (!m) return null;
   // GaN, SiC and IoT keep their case; ordinary words continue in capitals.
   return { letter: m[1].toUpperCase(), rest: m[2], upper: !/[A-ZÀ-ÖØ-Þ]/.test(m[2]) && !/^\d/.test(f.text!.slice(m[0].length)) };

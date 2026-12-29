@@ -31,6 +31,9 @@ export function texOverfull(log: string): { pt: number; line: number } | null {
   return worst;
 }
 
+/** A float that is taller than a page is cut off by LaTeX without an error. */
+export function texTall(log: string): { pt: number; line: number } | null { const m = /Float too large for page by ([\d.]+)pt on input line (\d+)/.exec(log.replace(/\n(?=\S)/g, '')); return m && Number(m[1]) > 1 ? { pt: Number(m[1]), line: Number(m[2]) } : null; }
+
 /** First real error in a TeX log, with its line number. */
 export function texError(log: string): { message: string; line: number } | null {
   const m = /^!(?: |(?=pdfTeX error))(?:LaTeX Error: |Package (\w+) Error: |pdfTeX error:? *)?(.+)$/m.exec(log); if (!m) return null;

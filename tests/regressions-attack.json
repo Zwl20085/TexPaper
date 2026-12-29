@@ -130,5 +130,11 @@
 {"id": "a128", "what": "After Find and Escape the cursor is still at the old place, so typing goes there and the view jumps back", "by": "attack", "test": "tests/regress-write.mjs"},
 {"id": "a129", "what": "Find while editing on the finished page does not show the words found", "by": "attack", "test": "tests/regress-book.mjs", "open": true},
 {"id": "a130", "what": "After a table is pasted at the end of the text the cursor is in the reference list or in the biography, and the next words go there", "by": "attack", "test": "tests/regress-write.mjs"},
-{"id": "a131", "what": "Words typed right after an equation is inserted or edited replace the equation, without a word", "by": "attack", "test": "tests/regress-write.mjs"}
+{"id": "a131", "what": "Words typed right after an equation is inserted or edited replace the equation, without a word", "by": "attack", "test": "tests/regress-write.mjs"},
+{"id": "a132", "what": "A figure that takes long to come in lands where the author is typing by then: the rest of the sentence becomes its caption", "by": "attack", "test": "tests/regress-pictures.mjs", "open": true},
+{"id": "a133", "what": "A figure that is still coming in lands in another paper when that one is opened meanwhile", "by": "attack", "test": "tests/regress-pictures.mjs", "open": true},
+{"id": "a134", "what": "A picture added to a figure is lost without a word when the author types above the figure while it comes in", "by": "attack", "test": "tests/regress-pictures.mjs", "open": true},
+{"id": "a135", "what": "Nothing shows that a large picture is on its way, for seconds or minutes", "by": "attack", "test": "tests/regress-pictures.mjs", "open": true},
+{"id": "a136", "what": "A drawing with very many labels or markers takes ten times as long to come in as the browser needs to draw it, and the window stands still; 100 MB of it crashed the page", "by": "attack", "test": "tests/regress-pictures.mjs", "open": true},
+{"id": "a137", "what": "An SVG that holds a PNG photo takes 8 s to come in; with a JPEG it takes less than one", "by": "attack", "test": "tests/regress-pictures.mjs", "open": true}
 ]

@@ -2,10 +2,10 @@ import { Fragment, type Node as PMNode } from 'prosemirror-model';
 import { EditorState, type Transaction } from 'prosemirror-state';
 import { parseLatex } from '../latex/parse';
 import { toLatex } from '../latex/export';
-import { isBook, layoutOf, slim } from '../layout';
-import { schema } from '../schema';
-import { decideAll, tracked } from '../track';
-import { hidden, textInto } from '../worddiff';
+import { isBook, layoutOf, slim } from '../model/layout';
+import { schema } from '../model/schema';
+import { decideAll, tracked } from '../model/track';
+import { hidden, textInto } from '../model/worddiff';
 import { acceptedDoc } from './blocks';
 import { fail } from './fail';
 

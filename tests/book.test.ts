@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Node as PMNode } from 'prosemirror-model';
 import { parseLatex } from '../src/latex/parse';
 import { toLatex } from '../src/latex/export';
-import { computeNumbering, refText, citesAt, citeText } from '../src/numbering';
-import { indexLines, splitTerm, sections, blankBook } from '../src/book';
+import { computeNumbering, refText, citesAt, citeText } from '../src/model/numbering';
+import { indexLines, splitTerm, sections, blankBook } from '../src/model/book';
 
 export const SRC = String.raw`\documentclass{book}
 \begin{document}

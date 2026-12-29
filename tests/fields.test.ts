@@ -1,8 +1,17 @@
 import { Fragment } from 'prosemirror-model';
 import { expect, test } from 'vitest';
-import { formatEntry, parseBibtex } from '../src/bibtex';
-import { buildPeople, buildRef, gradeText, letters, parsePeople, parseRef, valueOf, type Person } from '../src/fields';
-import { schema } from '../src/schema';
+import { formatEntry, parseBibtex } from '../src/import/bibtex';
+import {
+  buildPeople,
+  buildRef,
+  gradeText,
+  letters,
+  parsePeople,
+  parseRef,
+  valueOf,
+  type Person,
+} from '../src/model/fields';
+import { schema } from '../src/model/schema';
 
 /** _italics_ in the text. */
 const line = (s: string) =>

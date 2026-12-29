@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { parseRef } from '../src/fields';
-import { newOnes, readRefs } from '../src/refread';
+import { parseRef } from '../src/model/fields';
+import { newOnes, readRefs } from '../src/import/refread';
 
 const read = (s: string) => readRefs(s).map((x) => x.node.textContent),
   one = (s: string) => {

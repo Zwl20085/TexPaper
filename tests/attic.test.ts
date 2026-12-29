@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { Attic, cuts, shaOf } from '../src/attic';
-import { gather, historyName, proof, sort, stem, type Item } from '../src/tidy';
+import { Attic, cuts, shaOf } from '../src/files/attic';
+import { gather, historyName, proof, sort, stem, type Item } from '../src/files/tidy';
 
 const noise = (n: number, seed: number) => {
   const d = new Uint8Array(n);

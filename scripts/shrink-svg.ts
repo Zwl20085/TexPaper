@@ -3,7 +3,7 @@
 // --width  how wide the drawing is printed; 7.16 is a full IEEE page, 3.5 is one column.
 // --shift  the furthest any line may move on paper; 0.021 mm is half a dot at 600 dpi.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { shrinkSvg } from '../src/shrinksvg.ts';
+import { shrinkSvg } from '../src/files/shrinksvg.ts';
 
 const args = process.argv.slice(2),
   files: string[] = [];

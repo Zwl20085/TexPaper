@@ -1,12 +1,12 @@
-import type { Agent } from '../desktop';
+import type { Agent } from '../files/desktop';
 import type { Node as PMNode } from 'prosemirror-model';
-import type { ParaFormat } from '../layout';
-import type { Numbering } from '../numbering';
-import { refText } from '../numbering';
-import { renderMath } from '../math';
-import { newOnes, readRefs } from '../refread';
+import type { ParaFormat } from '../model/layout';
+import type { Numbering } from '../model/numbering';
+import { refText } from '../model/numbering';
+import { renderMath } from '../model/math';
+import { newOnes, readRefs } from '../import/refread';
 import { polishTyped, wireMathfield } from './mathfield';
-import type { FontFormat } from '../commands';
+import type { FontFormat } from '../editor/commands';
 import { h, modal, plain, primary } from './dom';
 
 const PALETTE: [string, string][][] = [

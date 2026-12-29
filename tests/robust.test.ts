@@ -4,7 +4,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { parseLatex } from '../src/latex/parse';
 import { toLatex } from '../src/latex/export';
 import { toDocx } from '../src/docx/export';
-import { blankDoc, schema, type Change } from '../src/schema';
+import { blankDoc, schema, type Change } from '../src/model/schema';
 
 const N = schema.nodes,
   M = schema.marks;

@@ -1,13 +1,13 @@
 import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
-import { computeNumbering, dropCapOf, dropCapPos, isContinuation, isSpare, type Numbering } from '../numbering';
+import { computeNumbering, dropCapOf, dropCapPos, isContinuation, isSpare, type Numbering } from '../model/numbering';
 import { escapeText, mathToTex } from './chars';
 import { cleanMath, wrapAlign } from './mathsrc';
 import { layoutTable, type Grid } from './tableLayout';
 import { prelude, documentClass } from './prelude';
-import { BOOK, isBook, layoutOf } from '../layout';
+import { BOOK, isBook, layoutOf } from '../model/layout';
 import { printIndex } from './book';
-import { isGroup, symbolLen } from '../nomen';
-import { COPY, type Change, type FigImage } from '../schema';
+import { isGroup, symbolLen } from '../model/nomen';
+import { COPY, type Change, type FigImage } from '../model/schema';
 
 /** Outermost first. Marks that must break across lines come last. */
 const ORDER = [

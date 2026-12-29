@@ -1,11 +1,11 @@
 import type { Node as PMNode } from 'prosemirror-model';
-import { type Known, readName, sameTitle } from '../academic';
-import { Assets, type Asset } from '../assets';
-import { Attic, shaOf } from '../attic';
-import { readBackup, thin, type Point } from '../backup';
-import { desk } from '../desktop';
-import { openFile } from '../storage';
-import { gather, historyName, isHistory, type Item, proof, sort, type Source } from '../tidy';
+import { type Known, readName, sameTitle } from '../files/academic';
+import { Assets, type Asset } from '../files/assets';
+import { Attic, shaOf } from '../files/attic';
+import { readBackup, thin, type Point } from '../files/backup';
+import { desk } from '../files/desktop';
+import { openFile } from '../files/storage';
+import { gather, historyName, isHistory, type Item, proof, sort, type Source } from '../files/tidy';
 import { h, modal, plain, primary, toast } from './dom';
 
 export const mb = (n: number) =>

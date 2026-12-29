@@ -13,7 +13,7 @@ const git = () => {
 const noPictures: Plugin = {
   name: 'no-pictures',
   enforce: 'pre',
-  resolveId: (id) => (id === './pictures' ? '\0pictures' : null),
+  resolveId: (id) => (/(^|\/)pictures$/.test(id) ? '\0pictures' : null),
   load: (id) => (id === '\0pictures' ? 'export const convertPicture = () => { throw new Error("not here"); };' : null),
 };
 // The command for terminals and AI agents: one file for Node, which the installed app runs too.

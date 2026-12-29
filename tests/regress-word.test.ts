@@ -2,10 +2,10 @@
 /** What real Word showed wrong, looked for in the parts of the Word file. it.fails marks a problem that is still open: when it is solved, the test says so; then make it `it`, and take "open" out of regressions.json. */
 import { expect, it } from 'vitest';
 import JSZip from 'jszip';
-import { Assets } from '../src/assets';
+import { Assets } from '../src/files/assets';
 import { toDocx } from '../src/docx/export';
 import { parseLatex } from '../src/latex/parse';
-import { schema } from '../src/schema';
+import { schema } from '../src/model/schema';
 const N = schema.nodes,
   picture = Uint8Array.from(
     atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'),

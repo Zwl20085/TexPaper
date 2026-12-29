@@ -1,10 +1,10 @@
-import { autofix, isFix } from './autofix';
+import { autofix, isFix } from './editor/autofix';
 import 'prosemirror-view/style/prosemirror.css';
 import 'prosemirror-gapcursor/style/gapcursor.css';
 import 'prosemirror-tables/style/tables.css';
 import 'katex/dist/katex.min.css';
 import './style.css';
-import { fitKeyboard, narrow, noPane, pinch, touch } from './phone';
+import { fitKeyboard, narrow, noPane, pinch, touch } from './ui/phone';
 import {
   AllSelection,
   EditorState,
@@ -19,7 +19,7 @@ import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark } from 'prosemirror-commands';
 import { dropCursor } from 'prosemirror-dropcursor';
 import { gapCursor } from 'prosemirror-gapcursor';
-import { rowEnd, rows, cols, span, tableEdges } from './tables';
+import { rowEnd, rows, cols, span, tableEdges } from './model/tables';
 import {
   deleteColumn,
   deleteRow,
@@ -31,13 +31,21 @@ import {
 } from 'prosemirror-tables';
 import { DOMSerializer, Fragment, Slice, type MarkType, type Node as PMNode } from 'prosemirror-model';
 import * as I from 'lucide';
-import { Assets } from './assets';
-import { authorHue, blankDoc, docFromJSON, makeTable, newId, schema, type FigImage } from './schema';
-import { computeNumbering, dangling, refText } from './numbering';
-import { DEFAULT_LAYOUT, layoutOf, pageText, splitJournal, slim, type Layout } from './layout';
-import { Sheets, type Spot } from './sheets';
-import { firstPage } from './firstpage';
-import { checkPaper, headerName, journalLayout, journalOf, journalPaper, JOURNALS, type Journal } from './journals';
+import { Assets } from './files/assets';
+import { authorHue, blankDoc, docFromJSON, makeTable, newId, schema, type FigImage } from './model/schema';
+import { computeNumbering, dangling, refText } from './model/numbering';
+import { DEFAULT_LAYOUT, layoutOf, pageText, splitJournal, slim, type Layout } from './model/layout';
+import { Sheets, type Spot } from './editor/sheets';
+import { firstPage } from './editor/firstpage';
+import {
+  checkPaper,
+  headerName,
+  journalLayout,
+  journalOf,
+  journalPaper,
+  JOURNALS,
+  type Journal,
+} from './model/journals';
 import {
   breakMarks,
   decimals,
@@ -49,17 +57,17 @@ import {
   numbering,
   numberingKey,
   placeholders,
-} from './plugins';
-import { nodeViews } from './nodeviews';
-import * as C from './commands';
-import * as Y from './nomen';
-import { Engine, texError, texLost, texPages, texTall, texOverfull, type BuildResult } from './engine';
-import { PdfView } from './pdfview';
-import { Second } from './second';
-import { PageEditor, type Made } from './pageedit';
+} from './editor/plugins';
+import { nodeViews } from './editor/nodeviews';
+import * as C from './editor/commands';
+import * as Y from './model/nomen';
+import { Engine, texError, texLost, texPages, texTall, texOverfull, type BuildResult } from './pages/engine';
+import { PdfView } from './pages/pdfview';
+import { Second } from './pages/second';
+import { PageEditor, type Made } from './pages/pageedit';
 import { toLatex } from './latex/export';
 import { katexMacros } from './latex/parse';
-import { setMacros } from './math';
+import { setMacros } from './model/math';
 import {
   clearRescue,
   deletePaper,
@@ -79,12 +87,12 @@ import {
   toZip,
   type Paper,
   usedAssets,
-} from './storage';
+} from './files/storage';
 import { type Group, Ribbon, type Tab } from './ui/ribbon';
 import { addRefsBox, authorsBox, bioBox, refBox } from './ui/boxes';
-import { boxAt, boxClicks, editAsText, inText, type Spot as BoxSpot } from './boxclick';
-import { letters, visible } from './fields';
-import { textInto } from './worddiff';
+import { boxAt, boxClicks, editAsText, inText, type Spot as BoxSpot } from './editor/boxclick';
+import { letters, visible } from './model/fields';
+import { textInto } from './model/worddiff';
 import { bigNote } from './ui/bignote';
 import { h, icon, modal, plain, popup, primary, toast, unfinished } from './ui/dom';
 import {
@@ -115,17 +123,17 @@ import {
   rtfPictures,
   splitRefs,
   tableFromGrid,
-} from './paste';
-import * as T from './track';
-import { allLines, readBackup, Recorder, thin, type Backup, type Point } from './backup';
+} from './editor/paste';
+import * as T from './model/track';
+import { allLines, readBackup, Recorder, thin, type Backup, type Point } from './files/backup';
 import { closeMenu, contextMenu, type Entry, type MenuItem } from './ui/menu';
-import * as S from './spell';
-import * as A from './assist';
+import * as S from './editor/spell';
+import * as A from './editor/assist';
 import { escapeText } from './latex/chars';
-import { rawLog, rawPictures } from './rawpics';
+import { rawLog, rawPictures } from './pages/rawpics';
 import { parseLatex } from './latex/parse';
-import { sampleDoc } from './sample';
-import { freshen, notesOf, voicePlugin } from './voice';
+import { sampleDoc } from './model/sample';
+import { freshen, notesOf, voicePlugin } from './editor/voice';
 import { Voice } from './ui/voice';
 import {
   arrange,
@@ -139,12 +147,12 @@ import {
   sameHeight,
   splitPic,
   type Layout as Arrangement,
-} from './figures';
-import { dragging, dropHere } from './drag';
-import { forOthers, plainText } from './copyout';
-import { bringRefs, clipboards, fitPaste, pasteBack, picked, rekeyed } from './clip';
-import { blankBook, isBook, sections } from './book';
-import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
+} from './model/figures';
+import { dragging, dropHere } from './editor/drag';
+import { forOthers, plainText } from './editor/copyout';
+import { bringRefs, clipboards, fitPaste, pasteBack, picked, rekeyed } from './editor/clip';
+import { blankBook, isBook, sections } from './model/book';
+import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './editor/bookview';
 import { bookTab, bookCites } from './ui/booktab';
 import {
   agreed,
@@ -159,15 +167,15 @@ import {
   sumOf,
   take,
   type Swapped,
-} from './desktop';
-import { merge, type Merge } from './merge';
+} from './files/desktop';
+import { merge, type Merge } from './model/merge';
 import { pickMenu, tableGrid, type Kind, type Anchor, type Row } from './ui/pickmenu';
-import { renderMath } from './math';
+import { renderMath } from './model/math';
 import { shortcutsDialog } from './ui/shortcuts';
-import { known, makeName, sameTitle, tidyInitials } from './academic';
-import { isHistory, type Source } from './tidy';
+import { known, makeName, sameTitle, tidyInitials } from './files/academic';
+import { isHistory, type Source } from './files/tidy';
 import { historyDialog, tidyDialog } from './ui/tidy';
-import { Attic, shaOf } from './attic';
+import { Attic, shaOf } from './files/attic';
 import { fileScreen, type Format } from './ui/filescreen';
 
 const SAVED = 'Saved in this browser';
@@ -5520,10 +5528,10 @@ void start()
 /** Loads the parts that are needed later while nobody waits, so that they work without a connection and after an update. */
 async function warm() {
   for (const f of [
-    () => import('./pdfjs'),
+    () => import('./pages/pdfjs'),
     () => import('./docx/export'),
     () => loadMathlive(),
-    () => import('./pictures'),
+    () => import('./files/pictures'),
     () => import('emf-converter'),
     () => import('utif2'),
     () => import('jspdf'),

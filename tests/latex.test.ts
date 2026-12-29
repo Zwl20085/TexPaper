@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseLatex, inlineFromLatex } from '../src/latex/parse';
 import { toLatex } from '../src/latex/export';
-import { computeNumbering, citeText, rawFloats, refText } from '../src/numbering';
-import { formatEntry, parseBibtex } from '../src/bibtex';
+import { computeNumbering, citeText, rawFloats, refText } from '../src/model/numbering';
+import { formatEntry, parseBibtex } from '../src/import/bibtex';
 import { latexToOmml } from '../src/docx/omml';
 import { toDocx } from '../src/docx/export';
-import { blankDoc, schema } from '../src/schema';
+import { blankDoc, schema } from '../src/model/schema';
 
 const src = readFileSync('tests/stress.tex', 'utf8');
 const doc = parseLatex(src);

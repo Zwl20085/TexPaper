@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shrinkSvg } from '../src/shrinksvg';
+import { shrinkSvg } from '../src/files/shrinksvg';
 
 const svg = (body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="500" viewBox="0 0 800 500">${body}</svg>`;

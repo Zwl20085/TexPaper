@@ -1,7 +1,7 @@
 import { EditorState } from 'prosemirror-state';
 import { expect, test } from 'vitest';
-import { numbering } from '../src/plugins';
-import { blankDoc, schema } from '../src/schema';
+import { numbering } from '../src/editor/plugins';
+import { blankDoc, schema } from '../src/model/schema';
 
 const N = schema.nodes;
 test('[UU1] a block that is put in again keeps its number on the page', () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { known, makeName, nextVersion, readName, tidy, tidyInitials } from '../src/academic';
-import { openFile, toZip } from '../src/storage';
-import { Assets } from '../src/assets';
-import { blankDoc } from '../src/schema';
+import { known, makeName, nextVersion, readName, tidy, tidyInitials } from '../src/files/academic';
+import { openFile, toZip } from '../src/files/storage';
+import { Assets } from '../src/files/assets';
+import { blankDoc } from '../src/model/schema';
 
 describe('Academic Save', () => {
   it('makes the name the group uses', () => {

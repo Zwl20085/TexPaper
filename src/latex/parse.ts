@@ -1,9 +1,9 @@
 import { Fragment, type Mark, type Node as PMNode } from 'prosemirror-model';
-import { schema, newId, type Change, type FigImage } from '../schema';
+import { schema, newId, type Change, type FigImage } from '../model/schema';
 import { accents, commandChars, fromGreekKeys, mathChars } from './chars';
-import { citesAt, citeText, computeNumbering, refText } from '../numbering';
-import { groupRow, makeNomen, symbolRow } from '../nomen';
-import { DEFAULT_LAYOUT, slim, splitJournal, type Layout } from '../layout';
+import { citesAt, citeText, computeNumbering, refText } from '../model/numbering';
+import { groupRow, makeNomen, symbolRow } from '../model/nomen';
+import { DEFAULT_LAYOUT, slim, splitJournal, type Layout } from '../model/layout';
 
 const N = schema.nodes,
   M = schema.marks;

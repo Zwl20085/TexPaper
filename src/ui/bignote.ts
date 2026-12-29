@@ -1,4 +1,4 @@
-import type { Shrunk, Tell } from '../large';
+import type { Shrunk, Tell } from '../files/large';
 import { h } from './dom';
 
 const mb = (n: number) => `${n >= 1e7 ? Math.round(n / 1e6) : n >= 1e5 ? (n / 1e6).toFixed(1) : '0.1'} MB`;

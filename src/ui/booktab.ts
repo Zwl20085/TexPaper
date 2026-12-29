@@ -2,11 +2,11 @@ import * as I from 'lucide';
 import type { Command, EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { Tab } from './ribbon';
-import * as C from '../commands';
-import { citesAt, type Numbering } from '../numbering';
-import { isBook } from '../book';
-import { chapterKey, isWhole, setWhole } from '../bookview';
-import { goTo } from '../plugins';
+import * as C from '../editor/commands';
+import { citesAt, type Numbering } from '../model/numbering';
+import { isBook } from '../model/book';
+import { chapterKey, isWhole, setWhole } from '../editor/bookview';
+import { goTo } from '../editor/plugins';
 
 interface Host {
   run: (c: Command) => void;

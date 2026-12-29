@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Fragment } from 'prosemirror-model';
 import { EditorState, TextSelection, type Command } from 'prosemirror-state';
 import { CellSelection, mergeCells, TableMap, tableEditing } from 'prosemirror-tables';
-import { makeTable, schema } from '../src/schema';
-import { cols, lastRow, rows } from '../src/tables';
-import { blankDoc } from '../src/schema';
+import { makeTable, schema } from '../src/model/schema';
+import { cols, lastRow, rows } from '../src/model/tables';
+import { blankDoc } from '../src/model/schema';
 import { toLatex } from '../src/latex/export';
 import { parseLatex } from '../src/latex/parse';
 

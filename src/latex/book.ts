@@ -1,6 +1,6 @@
 import type { Node as PMNode } from 'prosemirror-model';
-import { BOOK, type Layout } from '../layout';
-import { indexLines, initialOf } from '../book';
+import { BOOK, type Layout } from '../model/layout';
+import { indexLines, initialOf } from '../model/book';
 
 const R = String.raw;
 export const bookClass = (

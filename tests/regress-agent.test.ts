@@ -10,8 +10,8 @@ import { blocksOf } from '../src/agent/blocks';
 import { openPaper } from '../src/agent/file';
 import { checkArgs } from '../src/agent/mcp';
 import { OPS } from '../src/agent/ops';
-import { merge } from '../src/merge';
-import { blankDoc, schema } from '../src/schema';
+import { merge } from '../src/model/merge';
+import { blankDoc, schema } from '../src/model/schema';
 
 vi.setConfig({ testTimeout: 30000 });
 const dir = mkdtempSync(path.join(os.tmpdir(), 'texpaper-regress-'));

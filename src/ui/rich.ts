@@ -6,8 +6,8 @@ import { keymap } from 'prosemirror-keymap';
 import { DOMSerializer, type Fragment, type Node as PMNode } from 'prosemirror-model';
 import { EditorState, Selection } from 'prosemirror-state';
 import { EditorView, type NodeViewConstructor } from 'prosemirror-view';
-import { renderMath } from '../math';
-import { schema } from '../schema';
+import { renderMath } from '../model/math';
+import { schema } from '../model/schema';
 import { equationDialog } from './dialogs';
 import { h } from './dom';
 

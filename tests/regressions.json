@@ -179,5 +179,7 @@
 {"id": "SS4", "what": "“A. Bee (Member, IEEE)” becomes two authors in the box", "by": "test", "test": "tests/fields.test.ts"},
 {"id": "SS5", "what": "Changes made in the boxes for references and authors, tracked, accepted, rejected and undone", "by": "test", "test": "tests/regress-boxes-track.mjs", "step": "[SS5]"},
 {"id": "UU1", "what": "The number of a figure, table or equation disappears on the page after its block was put in again unchanged in number, as the assistant does", "by": "code", "test": "tests/regress-numbers.test.ts"},
-{"id": "TT1", "what": "After an update of the app, a paper that was saved may count as changed, because the new version writes the same file in other bytes", "by": "desktop", "test": "desktop/test.mjs"}
+{"id": "TT1", "what": "After an update of the app, a paper that was saved may count as changed, because the new version writes the same file in other bytes", "by": "desktop", "test": "desktop/test.mjs"},
+{"id": "PH1", "what": "On a phone the paper was cut off at the right, and the finished pages could not be reached under 1000 px", "by": "user", "test": "tests/phone.mjs"},
+{"id": "PH2", "what": "With the on-screen keyboard up, the cursor stays in sight and the text keeps most of the room", "by": "user", "test": "tests/phone.mjs"}
 ]

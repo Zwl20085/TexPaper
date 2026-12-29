@@ -142,5 +142,5 @@
 {"id": "T4", "what": "After \"Don't save\" the file opened with the unsaved words", "by": "windows", "test": "desktop/saving.mjs", "step": "async t4button"},
 {"id": "R1", "what": "Words typed in one of two windows with the same paper vanish", "by": "test", "test": "desktop/test.mjs", "step": "two windows, a full store and a read-only file"},
 {"id": "AA1", "what": "In Word, a figure with pictures in several rows breaks between two pages", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[AA1]", "open": true},
-{"id": "AA2", "what": "In Word, a fraction in the list of symbols is centred, the other symbols are at the left", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[AA2]", "open": true}
+{"id": "AA2", "what": "In Word, a fraction in the list of symbols is centred, the other symbols are at the left", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[AA2]"}
 ]

@@ -1,10 +1,11 @@
-# Builds the Windows app when desktop/package.json or whats-new.md changes and that version is not public yet, and leaves it as a draft release.
+# Builds the Windows app when the version in desktop/package.json goes up and that version is not public yet, and leaves it as a draft release.
+# A new line in whats-new.md builds nothing, so a draft that waits for its person stays as it is.
 # Nobody gets it until a person opens the draft and presses "Publish release".
 name: App release
 on:
   push:
     branches: [main]
-    paths: [desktop/package.json, desktop/whats-new.md, .github/workflows/app-release.yml]
+    paths: [desktop/package.json]
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: app-release

@@ -190,5 +190,11 @@
 {"id": "PH1", "what": "On a phone the paper was cut off at the right, and the finished pages could not be reached under 1000 px", "by": "user", "test": "tests/phone.mjs"},
 {"id": "PH2", "what": "With the on-screen keyboard up, the cursor stays in sight and the text keeps most of the room", "by": "user", "test": "tests/phone.mjs"},
 {"id": "WW1", "what": "A selected word that is dragged off quickly is not moved, a new selection begins instead", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[WW1]"},
-{"id": "UU3", "what": "A figure that comes from a PDF gives one of two pictures at random, so the Word file is not the same each time", "by": "code", "test": "tests/regress-pictures.mjs"}
+{"id": "UU3", "what": "A figure that comes from a PDF gives one of two pictures at random, so the Word file is not the same each time", "by": "code", "test": "tests/regress-pictures.mjs"},
+{"id": "AC1", "what": "AutoCorrect takes out a word that belongs there twice, as in “turned on on the rising edge”", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC1]", "open": true},
+{"id": "AC2", "what": "AutoCorrect makes “I” of the symbol i at the start of a sentence", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC2]", "open": true},
+{"id": "AC3", "what": "AutoCorrect writes “5 in. Long”", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC3]", "open": true},
+{"id": "AC4", "what": "AutoCorrect writes “f(.) And” and “A) charge”", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC4]", "open": true},
+{"id": "AC5", "what": "AutoCorrect leaves correct sentences of papers alone", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC5]"},
+{"id": "VV4", "what": "Copied into a Chinese Word, captions of figures and tables stand in the Chinese font", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV4]"}
 ]

@@ -50,7 +50,7 @@ import { freshen, notesOf, voicePlugin } from './voice';
 import { Voice } from './ui/voice';
 import { arrange, arrangedAs, figHere, joinNext, letter, movePic, picsOf, removePic, sameHeight, splitPic, type Layout as Arrangement } from './figures';
 import { dragging, dropHere } from './drag';
-import { bringRefs, clipboard, fitPaste, pasteBack, picked, rekeyed } from './clip';
+import { bringRefs, clipboards, fitPaste, pasteBack, picked, rekeyed } from './clip';
 import { blankBook, isBook, sections } from './book';
 import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
 import { bookTab, bookCites } from './ui/booktab';
@@ -93,6 +93,8 @@ async function editMath(pos: number) {
   else if (r.display === block) tr = tr.setNodeMarkup(pos, null, block ? { ...n.attrs, latex: r.latex, numbered: r.numbered } : { latex: r.latex });
   else if (block) tr = tr.replaceWith(pos, pos + n.nodeSize, N.paragraph.create(null, N.inline_math.create({ latex: r.latex })));
   else { view.dispatch(tr.delete(pos, pos + 1).setSelection(TextSelection.create(tr.doc, pos))); return run(C.insertBlock(N.equation.create({ latex: r.latex, numbered: r.numbered, id: newId('eq') }), true)); }
+  // The cursor waits behind what was edited, so that the next letter doesn't replace it.
+  const done = tr.doc.nodeAt(pos), end = pos + (done?.nodeSize ?? 0), after = tr.doc.nodeAt(end); if (r.latex && done?.isInline) tr = tr.setSelection(TextSelection.create(tr.doc, end)); else if (r.latex && after?.isTextblock && after.type !== N.bibitem) tr = tr.setSelection(TextSelection.create(tr.doc, end + 1));
   view.dispatch(tr); view.focus();
 }
 /** Equations typed as code become equations, so that they are numbered with the others. Anything else stays code. */
@@ -489,9 +491,9 @@ const step = (d: number) => setFind({ index: findKey.getState(view.state)!.index
 function replace(all: boolean) { const f = findKey.getState(view.state)!; if (!f.hits.length) return; let tr = view.state.tr; const like = (t: string) => { const r = fr.value; return f.matchCase || !r || r !== r.toLowerCase() || f.query !== f.query.toLowerCase() || t === t.toLowerCase() ? r : t.length > 1 && t === t.toUpperCase() ? r.toUpperCase() : t[0] !== t[0].toLowerCase() ? r[0].toUpperCase() + r.slice(1) : r; }, doc = view.state.doc, q = f.query.length;
   for (const x of (all ? [...f.hits] : [f.hits[f.index]]).reverse()) {
     if (x.at !== undefined) { const n = tr.doc.nodeAt(x.from)!, t = n.attrs.text as string; tr = tr.replaceWith(x.from, x.to, n.type.create({ ...n.attrs, text: t.slice(0, x.at) + like(t.slice(x.at, x.at + q)) + t.slice(x.at + q) }, null, n.marks)); continue; }
-    const m = view.state.doc.resolve(x.from).marksAcross(view.state.doc.resolve(x.to)) ?? []; tr = fr.value ? tr.replaceWith(x.from, x.to, schema.text(like(doc.textBetween(x.from, x.to)), m)) : tr.delete(x.from, x.to); } view.dispatch(tr); setFind({}); if (all) toast(`${f.hits.length} replaced.`); }
+    const m = view.state.doc.resolve(x.from).marksAcross(view.state.doc.resolve(x.to)) ?? []; tr = fr.value ? tr.replaceWith(x.from, x.to, schema.text(like(doc.textBetween(x.from, x.to)), m)) : tr.delete(x.from, x.to); } view.dispatch(tr); setFind(all ? {} : { index: findKey.getState(view.state)!.hits.length - (f.hits.length - f.index - 1) }); if (all) toast(`${f.hits.length} replaced.`); }
 function openFind() { findBar.hidden = false; const { from, to } = view.state.selection; const s = view.state.doc.textBetween(from, to); if (s && s.length < 80) fq.value = s; fq.focus(); fq.select(); setFind({ query: fq.value, index: 0 }); }
-function closeFind() { findBar.hidden = true; setFind({ query: '' }, false); view.focus(); }
+function closeFind() { const f = findKey.getState(view.state)!, x = f.hits[f.index]; if (x) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, x.at === undefined ? x.from : x.to, x.to))); findBar.hidden = true; setFind({ query: '' }, false); view.focus(); }
 fq.addEventListener('input', () => setFind({ query: fq.value, index: 0 })); fcase.addEventListener('change', () => setFind({ matchCase: fcase.checked })); fq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }); findBar.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFind(); });
 const fb = (t: string, f: () => void) => h('button', { type: 'button', class: 'plain', onclick: f }, t); findBar.append(fq, fb('Previous', () => step(-1)), fb('Next', () => step(1)), fc, h('label', {}, fcase, ' Match case'), fr, fb('Replace', () => replace(false)), fb('Replace all', () => replace(true)), h('span', { class: 'grow' }), h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: closeFind }, '×'));
 
@@ -500,7 +502,7 @@ document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { clas
 // ---------- editor ----------
 function newState(doc: PMNode) {
   const k = C.keys({ inlineMath: () => void equation(false), equation: () => void equation(true), save: () => void save(), open: () => void openPaper(), find: () => openFind(), cite: () => void cite(), xref: () => void xref(), track: toggleTracking, onPage: () => setAlone(!alone), marks: toggleMarks, font: () => void font(), spell: spellNext, plain: () => void pasteFrom('text') });
-  return EditorState.create({ doc, plugins: [numbering, firstPage, clipboard(), C.rules, Y.nomenPlugin(() => S.opts.auto), rowEnd, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapText, gapCursor(), tableEditing(), placeholders, decimals, chapterView(localStorage.getItem('whole') === '1'), breakMarks, S.spelling, T.trackView, voicePlugin(), find, jump] });
+  return EditorState.create({ doc, plugins: [numbering, firstPage, ...clipboards(), C.rules, Y.nomenPlugin(() => S.opts.auto), rowEnd, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapText, gapCursor(), tableEditing(), placeholders, decimals, chapterView(localStorage.getItem('whole') === '1'), breakMarks, S.spelling, T.trackView, voicePlugin(), find, jump] });
 }
 const isField = (s: EditorState) => { const p = s.selection.$from.parent; return p.isTextblock && p.type !== N.paragraph; };
 let inner = false;
@@ -575,7 +577,7 @@ function mount() {
       // An automatic change is one step of its own for Ctrl+Z, apart from the typing before and after it.
       const auto = !!tr0.getMeta(C.rules), tr = T.tracked(tr0, view.state); if (auto || autoWas && tr.docChanged) closeHistory(tr); if (tr.docChanged) autoWas = auto; const was = nowAt(view.state)?.from ?? -1, wide = isWhole(view.state); const r = view.state.applyTransaction(tr); view.updateState(r.state); if (!tr.docChanged && (was !== (nowAt(view.state)?.from ?? -1) || wide !== isWhole(view.state))) turned(); if (tr.getMeta('unrecorded') && Date.now() - toldAt > 6e5) { toldAt = Date.now(); toast('This change is applied, but Track Changes does not record formatting. Your co-authors will not see it marked.', 7000); } if (tr.docChanged) { recorder.record(r.transactions, r.state.doc); if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } pages?.update(tr); lazyUi(); },
     handleScrollToSelection: () => alone,
-    handlePaste(v, e, slice) { return !inner && !plainPaste && !T.isTracking(v.state) && pasteBack(v, e.clipboardData) || paste(e) || fitPaste(v, slice); },
+    handlePaste(v, e, slice) { return !inner && !plainPaste && pasteBack(v, e.clipboardData) || paste(e) || fitPaste(v, slice); },
     handleClickOn(v, _p, n, pos, e) { if (n.type !== N.figure || !(e.target as HTMLElement).closest('.pics')) return false; v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos))); return true; },
     handleDrop(v, e, slice, moved) { const all = [...(e.dataTransfer?.files ?? [])]; if (v.dragging || !all.length) return dropped(v, e, !!moved, slice); const p = all.find((x) => isPaperFile(x.name) || /\.paperbackup$/i.test(x.name)); if (p) { void (async () => { const g = desk && await desk.dropped(p); if (g) { if (g.error || await makeRoom(g.id)) await take(g); } else await openPaper(p); })(); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
   });

@@ -70,15 +70,17 @@ export const bibPos = (doc: PMNode) => { let p = 0; doc.forEach((n, pos) => { if
 
 export function insertBlock(node: PMNode, splitText = false): Command {
   return (state, dispatch) => {
-    if (!dispatch) return true; const { $from } = state.selection; let tr = state.tr; let at: number;
+    if (!dispatch) return true; const { $from } = state.selection; let tr = state.tr; let at: number, split = false;
     if (!inBody(state)) { at = bibPos(tr.doc); tr = tr.insert(at, node); }
     else {
       const top = $from.depth ? $from.node(1) : null; const start = $from.depth ? $from.before(1) : $from.pos, end = $from.depth ? $from.after(1) : $from.pos + (state.selection instanceof NodeSelection ? state.selection.node.nodeSize : 0);
       if (top?.type === N.paragraph && !top.content.size) { at = start; tr = tr.replaceWith(start, end, node); }
-      else if (splitText && $from.depth === 1 && top?.type === N.paragraph && $from.parentOffset > 0 && $from.parentOffset < top.content.size) { tr = tr.split($from.pos); at = $from.pos + 1; tr = tr.insert(at, node); }
-      else { at = $from.parentOffset === 0 && $from.depth === 1 && splitText ? start : end; tr = tr.insert(at, node); }
+      else if (splitText && $from.depth === 1 && top?.type === N.paragraph && $from.parentOffset > 0 && $from.parentOffset < top.content.size) { tr = tr.split($from.pos); at = $from.pos + 1; split = true; tr = tr.insert(at, node); }
+      else { split = $from.parentOffset === 0 && $from.depth === 1 && splitText; at = split ? start : end; tr = tr.insert(at, node); }
     }
     const next = tr.doc.nodeAt(at + node.nodeSize); if (!next || next.type === N.bibliography || next.type === N.biography) tr = tr.insert(at + node.nodeSize, N.paragraph.create());
+    // Typing goes on behind an equation, in the rest of the paragraph or in a new one.
+    if (node.type === N.equation) { const p = at + node.nodeSize, after = tr.doc.nodeAt(p); if (!after?.isTextblock || !split && !(after.type === N.paragraph && !after.content.size)) tr = tr.insert(p, N.paragraph.create()); dispatch(tr.setSelection(TextSelection.create(tr.doc, p + 1)).scrollIntoView()); return true; }
     tr = tr.setSelection(node.isAtom ? NodeSelection.create(tr.doc, at) : TextSelection.near(tr.doc.resolve(at + 1)));
     dispatch(tr.scrollIntoView()); return true;
   };

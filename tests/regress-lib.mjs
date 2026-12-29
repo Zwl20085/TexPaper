@@ -39,8 +39,11 @@ export const select = (a, b = a) => ev(([a, b]) => { const v = __app.view; let f
 export const type = (x, delay = 0) => page.keyboard.type(x, { delay }), K = async (...k) => { for (const x of k) await page.keyboard.press(x); await W(40); };
 export const tab = (x) => page.click(`.tab:text-is("${x}")`), btn = async (x) => { await page.click(`.pane:not([hidden]) button[aria-label="${x}"]`); await W(80); }, choose = async (l, v) => { await page.selectOption(`.pane:not([hidden]) select[aria-label="${l}"]`, v); await W(150); }, menu = async (x) => { await tab('File'); await page.locator('.menu button', { hasText: x }).first().click(); await W(300); };
 export const tex = () => ev(() => { const x = __app.toLatex(__app.view.state.doc).tex; return x.slice(x.indexOf('\\maketitle')); });
-/** Waits for the PDF of the newest text and gives the status line and the log. */
-export async function build(want = /built in/) { await W(550); let last = '', k = 0; for (let i = 0; i < 200 && k < 5; i++) { const x = await page.textContent('.build'); k = x === last && !/Building/.test(x) ? k + 1 : 0; last = x; await W(100); } if (want && !want.test(last)) throw new Error(`status: ${last}`); return { status: last, log: await ev(() => __app.build?.log ?? '') }; }
+/** Waits for the PDF of the newest text and gives the status line and the log. The PDF is there when it was made from the LaTeX of this moment. A book or a paper with a fault has other LaTeX; then the page's own clock counts: a build that is due begins within 1.2 s of the page's time, however busy the computer is. */
+export async function build(want = /built in/) {
+  const last = await ev(async () => { let last = '', still = 0; for (let i = 0; i < 1200; i++) { const x = document.querySelector('.build').textContent, busy = /Building|Updating/.test(x); still = x === last && !busy ? still + 1 : 0; last = x; if (still > 28 || still > 2 && __app.build?.pdf && __app.build.tex === __app.toLatex(__app.view.state.doc).tex) return x; await new Promise((ok) => setTimeout(ok, 50)); } return `still at it: ${last}`; });
+  if (want && !want.test(last)) throw new Error(`status: ${last}`); return { status: last, log: await ev(() => __app.build?.log ?? '') };
+}
 /** Saves and opens again. An open that fails leaves the old paper in place, which must not look like a good one. A .zip, so that old versions can read it too. */
 export const openAgain = async () => { const ok = await ev(async () => { const was = __app.view.state.doc, z = await __app.toZip(); await __app.open(new File([z], 'again.zip')); return __app.view.state.doc !== was; }); await W(60); if (!ok) throw new Error('the saved paper did not open'); };
 /** Saves and opens again; throws when the LaTeX or, unless told otherwise, the paper differs. */

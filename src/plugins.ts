@@ -62,7 +62,7 @@ export const numbering = new Plugin<NumState>({
     const a = numberingKey.getState(old)!.num, b = numberingKey.getState(state)!.num;
     const empty = leftover(trs, old, state); if (a.sig === b.sig && empty < 0) return null;
     const at = new Map<string, number>(); for (const [id, t] of a.targets) at.set(id, trs.reduce((p, t2) => t2.mapping.map(p), t.pos));
-    return tidy(state, empty, at, a.order.join() !== b.order.join() || bibKeys(old.doc) !== bibKeys(state.doc));
+    return tidy(state, empty, at, !trs.some((t) => t.getMeta('history$')) && (a.order.join() !== b.order.join() || bibKeys(old.doc) !== bibKeys(state.doc)));
   },
 });
 const bibOf = (doc: PMNode) => { let r = { node: null as unknown as PMNode, pos: 0 }; doc.forEach((n, pos) => { if (n.type.name === 'bibliography') r = { node: n, pos }; }); return r; };
@@ -128,7 +128,7 @@ function search(doc: PMNode, q: string, cs: boolean) {
   doc.descendants((n, pos) => {
     if (!n.isTextblock) return true;
     // Text that is only there as a tracked deletion is passed over.
-    let s = ''; const notes: [number, string][] = []; n.forEach((c, o) => { const gone = c.marks.some((m) => m.type.name === 'del'); if (c.type.name === 'footnote' && !gone) notes.push([o, c.attrs.text]); s += c.isText && !gone ? low(c.text!) : (gone ? '\0' : '\ufffc').repeat(c.nodeSize); });
+    let s = ''; const notes: [number, string][] = []; n.forEach((c, o) => { const gone = c.marks.some((m) => m.type.name === 'del'); if (c.type.name === 'footnote' && !gone) notes.push([o, c.attrs.text.replace(/(?<!\\)\$(?:\\.|[^$\\])*\$|\\[a-zA-Z]+/g, (x: string) => '\0'.repeat(x.length))]); s += c.isText && !gone ? low(c.text!) : (gone ? '\0' : '\ufffc').repeat(c.nodeSize); });
     const mine: Hit[] = []; each(s, (i) => mine.push({ from: pos + 1 + i, to: pos + 1 + i + needle.length })); for (const [o, t] of notes) each(low(t), (at) => mine.push({ from: pos + 1 + o, to: pos + 2 + o, at }));
     hits.push(...mine.sort((a, b) => a.from - b.from || (a.at ?? 0) - (b.at ?? 0))); return false;
   });
@@ -173,7 +173,10 @@ export const gapText = new Plugin({
   },
 });
 function gapPara(v: EditorView): boolean {
-  const s = v.state, g = s.selection; if (!(g instanceof GapCursor)) return false; const p = g.from, $p = s.doc.resolve(p), n = schema.nodes.paragraph; if (!$p.parent.canReplaceWith($p.index(), $p.index(), n)) return false;
+  const s = v.state, g = s.selection;
+  // Letters never replace a selected equation, figure or table. They go behind it.
+  if (g instanceof NodeSelection && g.node.isBlock && g.$from.depth === 0) { const p = g.to, next = s.doc.nodeAt(p), tr = s.tr; if (!(next?.type === schema.nodes.paragraph && !next.content.size)) tr.insert(p, schema.nodes.paragraph.create()); v.dispatch(tr.setSelection(TextSelection.create(tr.doc, p + 1))); return true; }
+  if (!(g instanceof GapCursor)) return false; const p = g.from, $p = s.doc.resolve(p), n = schema.nodes.paragraph; if (!$p.parent.canReplaceWith($p.index(), $p.index(), n)) return false;
   const tr = s.tr.insert(p, n.create()); v.dispatch(tr.setSelection(TextSelection.create(tr.doc, p + 1))); return v.state.selection instanceof TextSelection;
 }
 

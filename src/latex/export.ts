@@ -197,7 +197,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   function nomen(n: PMNode): string {
     const rows = n.child(0).children.filter((r) => !(opts.final && r.attrs.tc?.kind === 'del')), wide: [number, string][] = []; const out = rows.map((r) => {
       const tc = opts.final ? '' : change(r), pre = tc ? `\\tcitem${tc}\n` : '', one = (c: PMNode) => c.children.map((p) => inline(p)).filter(Boolean).join(' '); if (isGroup(r)) return `${pre}\\nomgroup{${one(r.child(0))}}`;
-      const sym = one(r.child(0)), text = lines(r.child(1)).map((s) => s || '~'); if (sym) {
+      const sym = one(r.child(0)), text = lines(r.child(1)).map((s) => (!s || s.startsWith('\\tcpar{') ? `~${s}` : s)); if (sym) {
         const bare = r.child(0).children.map((p) => { const k: PMNode[] = []; p.forEach((c) => { if (!/^(footnote|index_mark|hard_break)$/.test(c.type.name)) k.push(c.mark(c.marks.filter((m) => m.type.name !== 'ins' && m.type.name !== 'del'))); }); return p.type.create(null, k); });
         const len = symbolLen(bare); if (len <= 22) wide.push([len, bare.map((p) => inline(p)).join(' ')]);
       }

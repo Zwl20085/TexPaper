@@ -73,6 +73,11 @@ if (want.test('all')) {
   for (const [a, b] of [['cellX', 'Last'], ['Alpha', 'cellX'], ['Pic caption', 'Second source'], ['Heading', 'One two']]) { await make(); was = await json(); await select(a, 2, b, 3); await K('Control+x'); await K('Control+v'); ok(`all: ${a} to ${b}, cut and pasted`, (await json()) === was, await kinds()); }
   for (const w of ['Heading', 'Pic caption', 'cellY', 'Second source']) { await make(); await select('Refs', 0, 'After', 5); const n0 = (await kinds()).join(''); await K('Control+c'); await select(w, 3, w, 3); await K('Control+v'); const n = await shape(); ok(`all: text and an equation into ${w}`, n.filter((x) => x === 'E:').length === 2 && (await kinds()).join('').length > n0.length + 5, n); }
 }
+// References that move while changes are tracked.
+if (want.test('tracked refs')) for (const how of ['Reject', 'Accept']) {
+  await make(); const refs = () => page.evaluate(() => __app.view.state.doc.children.find((n) => n.type.name === 'bibliography').children.map((n) => n.attrs.id + ':' + n.textContent)), was = await refs(); await page.click('.top .pill:has-text("Track Changes")'); await select('First source', 0, 'First source', 0); await K('Home', 'Shift+End', 'Control+x'); ok(`tracked refs: the cut is recorded (${how})`, (await refs()).join() === was.join(), await refs()); await select('Second source', 0, 'Second source', 0); await K('End', 'Control+v');
+  await page.click('.tab:has-text("Review")'); await page.click(`button[aria-label="${how} all"]`); await wait(); const d = page.locator('dialog .primary'); if (await d.count()) await d.click(); await wait(); ok(`tracked refs: ${how} all`, (await refs()).slice().sort().join() === was.slice().sort().join(), await refs()); await page.click('.top .pill:has-text("Track Changes")');
+}
 // Replace all.
 if (want.test('replace')) {
   await make(); await page.evaluate(() => { const v = __app.view, S = __app.schema, at = (() => { let a = 0; v.state.doc.descendants((n, q) => { if (n.isTextblock && n.textContent.startsWith('Alpha')) a = q + 1; }); return a; })(); v.dispatch(v.state.tr.insert(at, [S.nodes.footnote.create({ text: 'alpha note' }), S.text('alpha', [S.marks.del.create({ author: 'A', date: '' })]), S.text(' x ')])); });

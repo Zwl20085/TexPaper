@@ -79,7 +79,7 @@ export function wasCut(v: EditorView, t: DataTransfer | null) { const before = p
 export function pasteBack(v: EditorView, t: DataTransfer | null): boolean {
   const l = lately, s = v.state; if (!l || !t || s.doc !== l.after || !s.selection.empty || s.selection.from !== l.caret || !/data-pm-slice/.test(t.getData('text/html')) || t.getData('text/plain').replace(/\r/g, '') !== l.text.replace(/\r/g, '')) return false; lately = null; const now = s.doc.content, was = l.before.doc.content, start = now.findDiffStart(was); if (start === null) return false;
   let { a, b } = now.findDiffEnd(was as never)!; const over = start - Math.min(a, b); if (over > 0) { a += over; b += over; } let tr = s.tr; try { tr.step(new ReplaceStep(start, a, l.before.doc.slice(start, b))); if (!tr.doc.eq(l.before.doc)) throw 0; } catch { tr = s.tr.replaceWith(0, now.size, was); }
-  if (!tr.doc.eq(l.before.doc)) return false; tr.setSelection(TextSelection.near(tr.doc.resolve(l.before.selection.to), -1)); v.dispatch(closeHistory(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView())); return true;
+  if (!tr.doc.eq(l.before.doc)) return false; tr.setSelection(TextSelection.near(tr.doc.resolve(l.before.selection.to), -1)); v.dispatch(closeHistory(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').setMeta('untracked', true).scrollIntoView())); return true;
 }
 /** A passage with the title, the abstract or the references in it: each goes to its own place when that is empty, and comes in as text otherwise. */
 function place(v: EditorView, kids: readonly PMNode[]): boolean {
@@ -99,17 +99,22 @@ function place(v: EditorView, kids: readonly PMNode[]): boolean {
 
 const $in = (s: EditorState, t: PMNode['type']) => { const { $from } = s.selection; for (let d = $from.depth; d; d--) if ($from.node(d).type === t) return true; return false; };
 /** What a cut or copy takes when it is more, or less, than the selection itself. */
-function special(s: EditorState, triple: boolean, cut: boolean): { slice: Slice; cut: () => Transaction | null } | null {
+function special(s: EditorState, triple: boolean, cut: boolean, clip = false): { slice: Slice; cut: () => Transaction | null } | null {
   const p = picked(s); if (p) { const f = figHere(s)!, im = picsOf(f.node)[p.i]; let tr: Transaction | null = null; return { slice: new Slice(Fragment.from(N.figure.create({ id: '', wide: f.node.attrs.wide, images: [{ ...im, width: 1, sub: '' }] }, N.caption.create(null, im.sub ? schema.text(im.sub) : null))), 0, 0), cut: () => { removePic(p.i)(s, (t) => { tr = t; }); return tr; } }; }
   const w = across(s); if (w) return w;
-  const b = blocksOf(s); if (!b || !(b.list?.type === N.bibliography || triple && cut)) return null; const [from, to] = b.range;
-  return { slice: b.slice, cut: () => { const $p = s.doc.resolve(from), all = $p.start() === from && $p.end() === to; return $p.depth && all && $p.parent.type !== N.bibliography ? s.tr.delete(from - 1, to + 1) : s.tr.delete(from, to); } };
+  const b = blocksOf(s); if (!b || !(b.list?.type === N.bibliography || triple && cut || clip && !b.list && b.slice.content.childCount > 1 && b.slice.content.firstChild!.type === N.heading)) return null; const [from, to] = b.range;
+  return { slice: b.slice, cut: () => { const $p = s.doc.resolve(from); if ($p.parent.type === N.bibliography && $p.start() === from && $p.end() === to) { const tr = s.tr.replaceWith(from, to, N.bibitem.create({ id: newId('ref') })); return tr.setSelection(TextSelection.create(tr.doc, from + 1)); } const all = $p.start() === from && $p.end() === to; return $p.depth && all && $p.parent.type !== N.bibliography ? s.tr.delete(from - 1, to + 1) : s.tr.delete(from, to); } };
 }
 /** The last paragraph taken by three clicks. As in Word it includes the end of the paragraph. */
 let three: { doc: PMNode; from: number; to: number } | null = null;
 const tripled = (s: EditorState) => !!three && three.doc === s.doc && three.from === s.selection.from && three.to === s.selection.to;
 
-export const clipboard = () => new Plugin<Pick | null>({
+/** A table or figure pasted at the end of the text leaves the cursor in the references. It gets a paragraph of its own there. */
+const behind = new Plugin({ appendTransaction(trs, old, s) { if (!trs.some((t) => t.docChanged && (t.getMeta('paste') || t.getMeta('uiEvent') === 'paste'))) return null; const past = (d: PMNode, k: number) => { let b = -1; d.forEach((n, _p, i) => { if (n.type === N.bibliography) b = i; }); return b >= 0 && k >= b ? b : -1; }, a = old.selection.$from, b = s.selection.$from; if (trs.some((t) => t.getMeta('untracked') || t.getMeta('history$'))) return null;
+  if (b.depth > 1 && b.node(1).type === N.table_block && !$in(old, N.table) && a.node(1)?.type !== N.table_block && !old.doc.children.includes(b.node(1))) { const p = b.after(1), next = s.doc.nodeAt(p), tr = s.tr; if (!next?.isTextblock) tr.insert(p, N.paragraph.create()); return tr.setSelection(TextSelection.create(tr.doc, p + 1)); }
+  if (past(old.doc, a.index(0)) >= 0 || past(s.doc, b.index(0)) < 0) return null; const { at } = bibOf(s.doc), n = s.doc.resolve(at).nodeBefore, tr = s.tr; if (!n || n.type === N.paragraph && n.content.size) return null; if (n.type !== N.paragraph) tr.insert(at, N.paragraph.create()); return tr.setSelection(TextSelection.create(tr.doc, n.type === N.paragraph ? at - 1 : at + 1)); } });
+export const clipboards = () => [clipboard(), behind];
+const clipboard = () => new Plugin<Pick | null>({
   key: pickKey,
   state: { init: () => null, apply: (tr, v) => { const m = tr.getMeta(pickKey) as Pick | undefined; return m ?? (tr.docChanged || tr.selectionSet ? null : v); } },
   appendTransaction(trs, _o, s) { if (!brought?.add.length || !trs.some((t) => t.getMeta('paste') || t.getMeta('uiEvent') === 'paste' || t.getMeta('uiEvent') === 'drop')) return null; const cited = citesIn(s.doc), add = brought.add.filter((b) => cited.has(b.attrs.id)); brought = null; if (!add.length) return null; const { at, node } = bibOf(s.doc); return s.tr.insert(at + node.nodeSize - 1, add); },
@@ -132,7 +137,7 @@ function take(v: EditorView, e: ClipboardEvent, cut: boolean): boolean {
   lately = null; prior = cut ? v.state : null;
   // After cells are cut the cursor waits in the first of them, so that they come back where they were.
   const cells = v.state.selection; if (cut && cells instanceof CellSelection) { const first = Math.min(...cells.ranges.map((r) => r.$from.pos)); setTimeout(() => { if (v.state.selection instanceof CellSelection || $in(v.state, N.table)) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(Math.min(first, v.state.doc.content.size))))); }); return false; }
-  const x = v.hasFocus() || v.dom.contains(document.activeElement) ? special(v.state, tripled(v.state), cut) : null; if (!e.clipboardData) return false; if (!x) { const s = v.state, w = takeWords(s); if (!w || !cut || w[1] - w[0] === s.selection.to - s.selection.from) return false; const { dom, text } = v.serializeForClipboard(s.selection.content()); e.preventDefault(); e.clipboardData.clearData(); e.clipboardData.setData('text/html', dom.innerHTML); e.clipboardData.setData('text/plain', text); v.dispatch(closeHistory(s.tr.delete(...w).setMeta('uiEvent', 'cut').scrollIntoView())); return true; } const { dom, text } = v.serializeForClipboard(x.slice); e.preventDefault(); e.clipboardData.clearData(); e.clipboardData.setData('text/html', dom.innerHTML); e.clipboardData.setData('text/plain', text);
+  const x = v.hasFocus() || v.dom.contains(document.activeElement) ? special(v.state, tripled(v.state), cut, true) : null; if (!e.clipboardData) return false; if (!x) { const s = v.state, w = takeWords(s); if (!w || !cut || w[1] - w[0] === s.selection.to - s.selection.from) return false; const { dom, text } = v.serializeForClipboard(s.selection.content()); e.preventDefault(); e.clipboardData.clearData(); e.clipboardData.setData('text/html', dom.innerHTML); e.clipboardData.setData('text/plain', text); v.dispatch(closeHistory(s.tr.delete(...w).setMeta('uiEvent', 'cut').scrollIntoView())); return true; } const { dom, text } = v.serializeForClipboard(x.slice); e.preventDefault(); e.clipboardData.clearData(); e.clipboardData.setData('text/html', dom.innerHTML); e.clipboardData.setData('text/plain', text);
   if (cut) { const tr = x.cut(); if (tr) v.dispatch(closeHistory(tr.setMeta('uiEvent', 'cut').scrollIntoView())); } return true;
 }
 
@@ -146,6 +151,8 @@ export function fitPaste(v: EditorView, slice: Slice): boolean {
     if ($from.parent.type === N.bibitem && $from.sameParent($to)) { const empty = !$from.parent.content.size, a = empty || !$from.parentOffset && !$to.parentOffset ? $from.before() : $from.after(), tr = empty ? s.tr.replaceWith($from.before(), $from.after(), items) : s.tr.insert(a, items); return done(tr.setSelection(TextSelection.near(tr.doc.resolve(a + items.reduce((t, n) => t + n.nodeSize, 0)), -1))); }
     return v.pasteText(items.map((n) => n.textContent).join('\n\n')), true;
   }
+  // Whole blocks at the edge of a paragraph or heading stand beside it and leave it as it is.
+  if (!slice.openStart && !slice.openEnd && s.selection.empty && $from.depth === 1 && $from.parent.content.size && kids.every(isBody) && $from.parent.type.isInGroup('block')) { const at = !$from.parentOffset ? $from.before() : $from.parentOffset === $from.parent.content.size ? $from.after() : -1; if (at >= 0) { const tr = s.tr.insert(at, slice.content); return done(tr.setSelection(TextSelection.near(tr.doc.resolve(at + slice.content.size), -1))); } }
   let blocks = false, rows = false; slice.content.descendants((n) => { if ([N.figure, N.table_block, N.nomenclature, N.equation, N.raw_block].includes(n.type)) blocks = true; if (!blocks && (n.type === N.table || n.type === N.table_row)) rows = true; return !blocks && !n.isTextblock; }); if (rows && !blocks) return false;
   // The first-page footnote can't run on to the next page, so a long passage belongs in the text.
   if ($from.node(1)?.type === N.thanks && kids.length > 8) blocks = true;

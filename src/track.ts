@@ -3,7 +3,7 @@ import { type Command, type EditorState, NodeSelection, Plugin, PluginKey, TextS
 import { Mapping, ReplaceAroundStep, ReplaceStep, type Step, StepMap, Transform } from 'prosemirror-transform';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { layoutOf, slim } from './layout';
-import { authorHue, schema, type Change } from './schema';
+import { authorHue, COPY, newId, schema, type Change } from './schema';
 
 const M = schema.marks, BLOCKS = new Set(['equation', 'figure', 'table_block', 'nomenclature', 'raw_block']), ENDS = new Set(['paragraph', 'heading']);
 export const author = { get name() { return localStorage.getItem('author') || ''; }, set name(v: string) { localStorage.setItem('author', v.trim()); } };
@@ -67,12 +67,39 @@ function markNew(tr: Transform, from: number, to: number) {
 export function tracked(tr: Transaction, state: EditorState): Transaction {
   if (!tr.docChanged || tr.getMeta('untracked') || tr.getMeta('history$') || tr.getMeta('addToHistory') === false) return tr;
   if (!isTracking(state)) { keepEnds(tr); return tr; } if (quiet(tr)) return tr;
-  const count = tr.steps.length; keepEnds(tr); const steps = tr.steps.slice(0, count); if (inOne(tr)) return record(tr, state, steps);
+  const count = tr.steps.length; keepEnds(tr); const steps = tr.steps.slice(0, count); if (inOne(tr)) return record(tr, state, steps); const refs = inRefs(tr, state); if (refs) return refs;
   // Everything beyond one paragraph is checked: undoing the record has to give back the old paper, keeping it the new one.
   const oldText = flat(state.doc), newText = flat(tr.doc); if (oldText === newText && !steps.some((s, i) => s instanceof ReplaceStep && itemJoin(tr.docs[i], s) >= 0) && flat(settled(tr.doc, false)) === flat(settled(state.doc, false))) { tr.setMeta('unrecorded', true); return tr; }
   let out: Transaction | null = null; try { out = record(tr, state, steps); out.doc.check(); } catch { out = null; }
   if (out && (oldText === newText && flat(settled(out.doc, false)) === flat(settled(state.doc, false)) || shape(settled(out.doc, false)) === shape(settled(state.doc, false)) && flat(settled(out.doc, true)) === flat(settled(tr.doc, true)))) return out;
   return whole(tr, state) ?? out ?? tr;
+}
+/** An edit of several references: each one is compared with what it was. Entries that go are struck and stay in the list, new ones stand where they were put. */
+function inRefs(tr: Transaction, state: EditorState): Transaction | null {
+  const O = state.doc, R = tr.doc, find = (d: PMNode) => { let k = -1, at = 0; d.forEach((n, o, i) => { if (n.type.name === 'bibliography') { k = i; at = o; } }); return [k, at]; }; const [k, at] = find(O), [kR, atR] = find(R); if (k < 0 || kR < 0 || O.child(k).eq(R.child(kR))) return null;
+  const olds = O.child(k).content.content, news = [...R.child(kR).content.content]; if (news.length === 1 && !news[0].content.size && olds.length && !olds.some((o) => o.attrs.id === news[0].attrs.id)) news.length = 0;
+  // The text in front changed as well: that part is recorded on its own. A citation that brings its reference along only adds one.
+  let body = state.tr; const rest = (d: PMNode, p: number, i: number) => d.slice(p + d.child(i).nodeSize).content; if (!rest(O, at, k).eq(rest(R, atR, kR))) return null;
+  if (!O.slice(0, at).content.eq(R.slice(0, atR).content)) { if (olds.every((o) => news.some((n) => n.eq(o)))) return null; const t = state.tr.replaceWith(0, at, R.slice(0, atR).content); if (tr.selection.head < atR) t.setSelection(TextSelection.near(t.doc.resolve(tr.selection.head), -1)); const w = whole(t, state); if (!w) return null; body = w; } if (olds.length === news.length && olds.every((x) => news.some((y) => y.eq(x)))) return null; // Only their order.
+  const del = markOf(stamp(O, at, 'del')), ins = markOf(stamp(O, at, 'ins')), isDel = (n: PMNode) => n.marks.some((m) => m.type === M.del), each = (f: Fragment, g: (n: PMNode) => PMNode | null) => { const o: PMNode[] = []; f.forEach((n) => { const x = g(n); if (x) o.push(x); }); return Fragment.from(o); };
+  const struck = (f: Fragment) => each(f, (n) => (isDel(n) ? n : mine(n.marks) ? null : n.mark(del.addToSet(n.marks)))), fresh = (f: Fragment) => each(f, (n) => (isDel(n) ? null : n.mark(ins.addToSet(n.marks.filter((m) => m.type !== M.ins)))));
+  const pair = new Map<PMNode, PMNode>(), used = new Set<number>(); olds.forEach((o) => { let j = news.findIndex((n, i) => !used.has(i) && n.eq(o)); if (j < 0) j = news.findIndex((n, i) => !used.has(i) && n.attrs.id === o.attrs.id && !olds.some((q) => q !== o && q.eq(n))); if (j >= 0) { used.add(j); pair.set(o, news[j]); } });
+  const items: PMNode[] = [], place = new Map<PMNode, number>(), { $head } = tr.selection, here = $head.depth >= 2 && $head.node(1).type.name === 'bibliography' ? $head.index(1) : -1; let caret: [number, number] | null = null;
+  news.forEach((n, i) => {
+    const o = [...pair].find(([, y]) => y === n)?.[0], off = i === here ? $head.parentOffset : -1; let out: PMNode, c = off;
+    if (o && o.eq(n)) out = n; else if (o) {
+      const A = o.content, B = n.content, s = A.findDiffStart(B) ?? Math.min(A.size, B.size); let { a, b } = A.findDiffEnd(B as never) ?? { a: A.size, b: B.size }; const d = s - Math.min(a, b); if (d > 0) { a += d; b += d; }
+      const was = struck(A.cut(s, a)), now = fresh(B.cut(s, b)); out = n.copy(A.cut(0, s).append(was).append(now).append(B.cut(b))); if (off > s) c = off <= b ? s + was.size + fresh(B.cut(s, off)).size : out.content.size - (B.size - off);
+    } else {
+      // A copy of an entry that is struck takes its place once that one has gone for good.
+      const twin = olds.find((q) => q.attrs.id === n.attrs.id), id = !twin ? n.attrs.id : pair.has(twin) && !twin.children.every(isDel) ? newId('ref') : `${String(twin.attrs.id).replace(COPY, '')}-mv${newId('').slice(1)}`; out = n.type.create({ ...n.attrs, id }, fresh(n.content)); if (off > 0) c = fresh(n.content.cut(0, off)).size; }
+    if (o) place.set(o, items.length); if (c >= 0) caret = [items.length, c]; items.push(out);
+  });
+  // What went stays after the entry that it followed.
+  olds.forEach((o, i) => { if (pair.has(o)) return; const c = struck(o.content); if (!c.size) return; const after = i && place.has(olds[i - 1]) ? place.get(olds[i - 1])! + 1 : 0; items.splice(after, 0, o.copy(c)); for (const [q, x] of place) if (x >= after) place.set(q, x + 1); if (caret && caret[0] >= after) caret[0]++; place.set(o, after); });
+  const moved = body.docChanged, kept = body.selection, base = find(body.doc)[1], out = body.replaceWith(base + 1, base + O.child(k).nodeSize - 1, Fragment.from(items)); try { out.doc.check(); } catch { return null; } if (shape(settled(out.doc, false)) !== shape(settled(O, false)) && news.every((n) => n.content.size)) return null;
+  let pos = -1; if (caret) { pos = base + 1; for (let i = 0; i < caret[0]; i++) pos += items[i].nodeSize; pos += 1 + (caret as [number, number])[1]; } else { const q = state.selection.$to, i = q.depth >= 2 && q.node(1) === O.child(k) ? place.get(q.node(2)) : undefined; if (i !== undefined && !moved) { pos = base + 1; for (let j = 0; j <= i; j++) pos += items[j].nodeSize; pos--; } }
+  out.setSelection(TextSelection.near(out.doc.resolve(pos >= 0 ? pos : Math.min(moved ? kept.head : tr.selection.head, out.doc.content.size)), -1)); if (tr.scrolledIntoView) out.scrollIntoView(); out.setTime(tr.time); for (const m of ['paste', 'uiEvent']) if (tr.getMeta(m) !== undefined) out.setMeta(m, tr.getMeta(m)); return out;
 }
 const inOne = (tr: Transaction) => tr.steps.every((s, i) => { if (!(s instanceof ReplaceStep) || s.slice.openStart || s.slice.openEnd || s.slice.content.firstChild?.isBlock) return false; const $a = tr.docs[i].resolve(s.from); return $a.parent.isTextblock && $a.sameParent(tr.docs[i].resolve(s.to)); });
 /** Splitting a paragraph copies its attributes. A struck paragraph end belongs to the second half only. A new style must not drop the change on a paragraph end. */
@@ -213,7 +240,7 @@ function resolve<T extends Transform>(tr: T, from: number, to: number, accept: b
     // A paragraph that goes as a whole leaves the next one as it is.
     if (c && ENDS.has(n.type.name) && p + 1 >= from && end <= to && out(c) && n.content.size) { let every = true; n.forEach((x) => { every &&= drops(x); }); if (every && !/^table_/.test(parent?.type.name ?? '')) { ops.push([end - 1, () => { tr.delete(p + 1, end - 1); dropEnd(tr, p); }]); return false; } }
     if (c && ENDS.has(n.type.name) && end - 1 >= from && end <= to) ops.push([end - 1, () => { if (out(c)) dropEnd(tr, p); else tr.setNodeAttribute(p, 'tc', left(c)); }]);
-    if (n.type.name === 'bibitem') ops.push([p, () => { const x = tr.doc.nodeAt(p); if (x && !x.content.size && n.content.size) tr.delete(p, p + x.nodeSize); }]);
+    if (n.type.name === 'bibitem') ops.push([p, () => { const x = tr.doc.nodeAt(p); if (x && !x.content.size && (n.content.size || all && tr.doc.resolve(p).parent.childCount > 1)) tr.delete(p, p + x.nodeSize); }]);
     return true;
   });
   ops.sort((a, b) => b[0] - a[0]).forEach(([, f]) => f()); return tr;

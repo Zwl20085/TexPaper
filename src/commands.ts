@@ -2,7 +2,8 @@ import { chainCommands, baseKeymap, setBlockType, toggleMark, selectAll } from '
 import { redo, undo } from 'prosemirror-history';
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from 'prosemirror-schema-list';
 import { type Command, NodeSelection, TextSelection, type EditorState } from 'prosemirror-state';
-import { addRowAfter, goToNextCell, isInTable } from 'prosemirror-tables';
+import { goToNextCell, isInTable } from 'prosemirror-tables';
+import { lastRow } from './tables';
 import type { Mark, MarkType, Node as PMNode, NodeType } from 'prosemirror-model';
 import { InputRule, inputRules, wrappingInputRule } from 'prosemirror-inputrules';
 import { schema, newId } from './schema';
@@ -134,14 +135,13 @@ const joinItem: Command = (state, dispatch) => {
   while (n && !n.isTextblock && n.lastChild) { p--; n = n.lastChild; } if (n?.type !== N.paragraph) return false; if (!dispatch) return true; const full = $from.parent.content.size > 0, tr = full ? state.tr.delete(p - 1, $from.pos) : state.tr.delete($from.before(), $from.after()); dispatch((full ? tr : tr.setSelection(TextSelection.create(tr.doc, p - 1))).scrollIntoView()); return true;
 };
 /** Tab in the last cell adds a row, as in Word. */
-const newRow: Command = (state, dispatch, view) => { if (!isInTable(state)) return false; addRowAfter(state, dispatch); if (view && dispatch) goToNextCell(1)(view.state, dispatch); return true; };
 export const keys = (ui: Record<string, () => void>): Record<string, Command> => {
   const call = (n: string): Command => () => { ui[n](); return true; };
   return {
     'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo, 'Mod-b': toggleMark(M.strong), 'Mod-i': toggleMark(M.em), 'Mod-u': toggleMark(M.underline), 'Mod-=': toggleMark(M.sub), 'Mod-Shift-=': toggleMark(M.sup), 'Mod-Shift-+': toggleMark(M.sup), 'Mod-Space': clearFormat, 'Mod-]': growSize(1), 'Mod-[': growSize(-1), 'Mod-Shift->': growSize(1), 'Mod-Shift-<': growSize(-1), 'Mod-Shift-.': growSize(1), 'Mod-Shift-,': growSize(-1), 'Mod-l': alignText('left'), 'Mod-e': alignText('center'), 'Mod-r': alignText('right'), 'Mod-j': alignText('justify'),
     'Mod-Alt-1': setStyle('h1'), 'Mod-Alt-2': setStyle('h2'), 'Mod-Alt-3': setStyle('h3'), 'Mod-Alt-0': setStyle('body'), 'Mod-Shift-n': setStyle('body'), 'Mod-Shift-l': toggleList(N.bullet_list),
     'Alt-=': call('inlineMath'), 'Mod-Shift-e': call('equation'), 'Mod-s': call('save'), 'Mod-o': call('open'), 'Mod-f': call('find'), 'Mod-h': call('find'), 'Mod-Shift-c': call('cite'), 'Mod-Shift-r': call('xref'), 'Mod-Alt-t': call('track'), 'Mod-Alt-p': call('onPage'),
-    Home: home(false), 'Shift-Home': home(true), Tab: chainCommands(goToNextCell(1), newRow, headingLevel(1), (s, d) => { let k = 0; for (let i = s.selection.$from.depth; i > 0; i--) if (s.selection.$from.node(i).type === N.list_item) k++; return k >= 4 || sinkListItem(N.list_item)(s, d); }, (s, d) => { if (s.selection.$from.parent.type.name.match(/title|authors|abstract|keywords|bio_name/)) return nextField(s, d); return insert('\u2003')(s, d) || true; }), 'Shift-Tab': chainCommands(goToNextCell(-1), liftListItem(N.list_item), headingLevel(-1), () => true),
+    Home: home(false), 'Shift-Home': home(true), Tab: chainCommands(goToNextCell(1), lastRow, headingLevel(1), (s, d) => { let k = 0; for (let i = s.selection.$from.depth; i > 0; i--) if (s.selection.$from.node(i).type === N.list_item) k++; return k >= 4 || sinkListItem(N.list_item)(s, d); }, (s, d) => { if (s.selection.$from.parent.type.name.match(/title|authors|abstract|keywords|bio_name/)) return nextField(s, d); return insert('\u2003')(s, d) || true; }), 'Shift-Tab': chainCommands(goToNextCell(-1), liftListItem(N.list_item), headingLevel(-1), () => true),
     Delete: joinList, Backspace: chainCommands(unmade, joinItem), 'Mod-Enter': breakHere('\\clearpage'), 'Mod-Shift-Enter': breakHere('\\newpage'), 'Mod-Shift- ': insert('\u00a0'), 'Shift-F3': cycleCase, 'Mod-Shift-k': toggleCaps(M.smallcaps), 'Mod-Shift-a': toggleCaps(M.allcaps), 'Mod-Shift-8': call('marks'), 'Mod-Shift-*': call('marks'), 'Mod-d': call('font'), F7: call('spell'), 'Mod-Shift-v': call('plain'), Enter: chainCommands(nextField, splitBib, headingEnter, splitListItem(N.list_item), liftListItem(N.list_item), baseKeymap.Enter), 'Shift-Enter': (s, d) => { if (!s.selection.$from.parent.inlineContent) return false; d?.(s.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView()); return true; }, 'Mod-a': selectAll,
   };
 };

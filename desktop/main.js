@@ -191,7 +191,9 @@ async function begin() {
   const mac = process.platform === 'darwin'; Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([{ role: 'appMenu' }, { label: 'Edit', submenu: [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }] }, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'close' }] }]) : null);
   files = new Files(path.join(app.getPath('userData'), 'files.json')); protocol.handle('app', serve);
   const ours = (u) => String(u ?? '').startsWith(ORIGIN), allowed = new Set(['fileSystem', 'clipboard-read', 'clipboard-sanitized-write', 'local-fonts', 'persistent-storage']), ses = session.defaultSession; ses.setSpellCheckerEnabled(false);
-  ses.setPermissionRequestHandler((_w, p, ok, d) => ok(allowed.has(p) && ours(d.requestingUrl))); ses.setPermissionCheckHandler((_w, p, origin) => allowed.has(p) && ours(origin));
+  // The microphone is for spoken comments; the camera is never given.
+  const sound = (t) => t.length > 0 && t.every((x) => x === 'audio');
+  ses.setPermissionRequestHandler((_w, p, ok, d) => ok((p === 'media' ? sound(d.mediaTypes ?? []) : allowed.has(p)) && ours(d.requestingUrl))); ses.setPermissionCheckHandler((_w, p, origin, d) => (p === 'media' ? d?.mediaType === 'audio' : allowed.has(p)) && ours(origin));
   user = await authorName(); const first = early || named(process.argv, process.cwd()); early = null; let again = []; try { again = JSON.parse(readFileSync(reopenFile(), 'utf8')); unlinkSync(reopenFile()); } catch { /* no update before this start */ }
   if (first || !again.length) void openWindow(first); for (const id of new Set(again)) void openWindow('', String(id));
   void (async () => { for (;;) { await new Promise((r) => setTimeout(r, 1500)); await look().catch(() => {}); } })();

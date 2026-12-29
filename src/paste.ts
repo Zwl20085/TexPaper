@@ -107,8 +107,8 @@ export function reflow(t: string, single: boolean): string {
   t = t.replace(/\r\n?/g, '\n'); const lines = t.split('\n'); const full = lines.filter((l) => l.trim()); if (full.length < 2) return t;
   const len = full.map((l) => l.trim().length).sort((a, b) => a - b), mid = len[len.length >> 1]; const wrapped = full.length > 2 && mid >= 28 && mid <= 140 && full.filter((l) => !/[.:;?!]["”)]?\s*$/.test(l)).length > full.length * 0.45;
   if (!wrapped && !single) return t; let out = '';
-  lines.forEach((l, i) => { const s = l.trim(); if (!s) { if (!single && !/\n$/.test(out)) out += '\n'; return; } out += s; const next = lines[i + 1]?.trim(); if (next === undefined || !next) return; if (/[a-z]-$/.test(s) && /^[a-z]/.test(next)) { if (!keepHyphen(s, next, t)) out = out.slice(0, -1); } else if (!single && /[.?!]["”)]?$/.test(s) && s.length < mid * 0.8) out += '\n'; else out += /[-–/]$/.test(s) ? '' : ' '; });
-  return single ? out.replace(/\s*\n\s*/g, ' ') : out;
+  lines.forEach((l, i) => { const s = l.trim(); if (!s) { if (single && out && !out.endsWith(' ')) out += ' '; else if (!single && !/\n$/.test(out)) out += '\n'; return; } out += s; const next = lines[i + 1]?.trim(); if (next === undefined || !next) return; if (/[a-z]-$/.test(s) && /^[a-z]/.test(next)) { if (!keepHyphen(s, next, t)) out = out.slice(0, -1); } else if (!single && /[.?!]["”)]?$/.test(s) && s.length < mid * 0.8) out += '\n'; else out += /[-–/]$/.test(s) ? '' : ' '; });
+  return single ? out.replace(/\s*\n\s*/g, ' ').trim() : out;
 }
 
 /** Plain references, one string each. Lines a PDF viewer wrapped are joined again. */

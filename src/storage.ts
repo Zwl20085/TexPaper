@@ -5,6 +5,7 @@ import { toLatex } from './latex/export';
 import { parseLatex } from './latex/parse';
 import { formatEntry, parseBibtex } from './bibtex';
 import { schema } from './schema';
+import { notesOf, readNotes, soundMime, VOICE_FILE, voiceAssets } from './voice';
 
 /** Pictures live in their own store, so saving text never rewrites them. `rev` spots a second window on the same paper. */
 export interface Paper { id: string; name: string; time: number; rev?: string; doc: unknown; names?: string[]; /** Before version 2. */ assets?: Asset[] }
@@ -14,15 +15,15 @@ async function tx<T>(mode: IDBTransactionMode, store: 'papers' | 'files' | 'hist
   const d = await (db ??= open().catch((e) => { db = null; throw e; })); return new Promise((ok, no) => { const t = d.transaction(store, mode, { durability: 'strict' }); const r = f(t.objectStore(store)); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
 }
 const written = new Map<string, Uint8Array>(); const key = (id: string, n: string) => `${id}/${n}`; const range = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
-/** Writes the text always, and only the pictures that are new. */
-export async function savePaper(p: Paper, assets: Asset[]) {
+/** Writes the text always, and only the pictures that are new. False, and nothing written, when another window has saved the paper since `was`:
+ * looking and writing are one step, so of two windows that save at the same moment the second one knows. */
+export async function savePaper(p: Paper, assets: Asset[], was = ''): Promise<boolean> {
   for (const a of assets) if (written.get(key(p.id, a.name)) !== a.data) { await tx('readwrite', 'files', (s) => s.put(a, key(p.id, a.name))); written.set(key(p.id, a.name), a.data); }
-  await tx('readwrite', 'papers', (s) => s.put({ ...p, names: assets.map((a) => a.name) }));
+  let mine = true; await tx('readwrite', 'papers', (s) => { const r = s.get(p.id); r.onsuccess = () => { const there = (r.result as Paper | undefined)?.rev; if (was && there && there !== was) mine = false; else s.put({ ...p, names: assets.map((a) => a.name) }); }; return r; }); return mine;
 }
 export async function loadPaper(id: string): Promise<(Paper & { assets: Asset[] }) | undefined> {
   const p = await tx<Paper | undefined>('readonly', 'papers', (s) => s.get(id)); if (!p) return; const got = p.assets ?? await tx<Asset[]>('readonly', 'files', (s) => s.getAll(range(id))); if (!p.assets) for (const a of got) written.set(key(id, a.name), a.data); return { ...p, assets: got };
 }
-export const paperRev = async (id: string) => (await tx<Paper | undefined>('readonly', 'papers', (s) => s.get(id)))?.rev;
 export const listPapers = async () => (await tx<Paper[]>('readonly', 'papers', (s) => s.getAll())).sort((a, b) => b.time - a.time);
 export const deletePaper = async (id: string) => { await tx('readwrite', 'papers', (s) => s.delete(id)); await tx('readwrite', 'files', (s) => s.delete(range(id))); await tx('readwrite', 'history', (s) => s.delete(range(id))); };
 /** The running record of edits; see backup.ts. */
@@ -47,10 +48,14 @@ export function usedAssets(doc: PMNode): Set<string> {
   const u = new Set<string>(); doc.forEach((n) => { if (n.type.name === 'figure') for (const i of n.attrs.images) u.add(i.asset); if (n.type.name === 'biography' && n.attrs.photo) u.add(n.attrs.photo); }); return u;
 }
 
-/** The saved file is an ordinary LaTeX project: main.tex plus figures. */
-export async function toZip(doc: PMNode, assets: Assets): Promise<Blob> {
+/** Everything that is stored with a paper: its pictures, and the sound of spoken comments. */
+export const heldAssets = (doc: PMNode) => new Set([...usedAssets(doc), ...voiceAssets(doc)]);
+
+/** The saved file is an ordinary LaTeX project: main.tex plus figures. Spoken comments lie beside it; a project that goes to a journal is made without them. */
+export async function toZip(doc: PMNode, assets: Assets, voice = true): Promise<Blob> {
   const z = new JSZip(); const date = new Date(Date.UTC(1980, 0, 1)); z.file('main.tex', toLatex(doc).tex, { date });
   for (const n of usedAssets(doc)) { const a = assets.get(n); if (a) { z.file(`figures/${n}`, a.data, { date, createFolders: false }); if (a.orig) z.file(`figures/originals/${a.orig.name}`, a.orig.data, { date, createFolders: false }); } }
+  if (voice && notesOf(doc).length) { z.file(VOICE_FILE, JSON.stringify({ v: 1, notes: notesOf(doc) }), { date, createFolders: false }); for (const n of voiceAssets(doc)) { const a = assets.get(n); if (a) z.file(`review/${n}`, a.data, { date, createFolders: false }); } }
   return z.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
@@ -78,5 +83,10 @@ export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNod
   await Promise.all(jobs);
   // A converted picture (SVG, TIFF) got another extension.
   if (renamed.size) { const j = JSON.stringify(doc.toJSON(), (k, v) => ((k === 'asset' || k === 'photo') && renamed.has(v) ? renamed.get(v) : v)); doc = schema.nodeFromJSON(JSON.parse(j)); }
+  const said = [...files.keys()].find((p) => p === VOICE_FILE || p.endsWith('/' + VOICE_FILE));
+  if (said) {
+    const voice = readNotes(await files.get(said)!.async('string')), dir = said.slice(0, -'voice.json'.length); if (voice.length) doc = doc.type.create({ ...doc.attrs, voice }, doc.content);
+    for (const n of voiceAssets(doc)) { const f = files.get(dir + n); if (f) assets.put({ name: n, mime: soundMime(n), data: await f.async('uint8array'), w: 0, h: 0 }); }
+  }
   doc.check(); return { doc, missing };
 }

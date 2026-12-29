@@ -89,10 +89,12 @@ export class PageEditor {
   private partAt(pos: number) { return this.parts.find((p) => pos >= p.from && pos < p.to) ?? this.parts.find((p) => pos === p.to); }
   private toNew(p: Part, x: number) { const g = p.gap; return p.from + (!g || x <= g.from ? x : x >= g.to ? x + g.newTo - g.to : g.from); }
   private toOld(p: Part, pos: number) { const g = p.gap, x = Math.max(0, Math.min(pos, p.to) - p.from); return !g || x <= g.from ? x : x >= g.newTo ? x + g.to - g.newTo : g.from; }
-  private at(e: MouseEvent): { pos: number; node: boolean } | null {
+  private at(e: Pick<MouseEvent, 'target' | 'clientX' | 'clientY'>): { pos: number; node: boolean } | null {
     let i = this.pdf.indexOf(e.target as Node); if (i < 0) for (let k = 0; k < this.pdf.count; k++) { const r = this.pdf.page(k)!.getBoundingClientRect(); if (e.clientY >= r.top && e.clientY <= r.bottom) { i = k; break; } } const p = this.partOf(i), el = this.pdf.page(i), z = this.pdf.size(i); if (!p?.map || !el || !z) return null;
     const r = el.getBoundingClientRect(), k = z.width / r.width, hit = p.map.hit(i - p.page, (e.clientX - r.left) * k, (e.clientY - r.top) * k); return hit && { pos: this.toNew(p, hit.pos), node: hit.node };
   }
+  /** The place in the text that is printed at a point of the window. */
+  posAt(x: number, y: number) { const target = document.elementFromPoint(x, y); return target ? this.at({ target, clientX: x, clientY: y })?.pos ?? null : null; }
   /** The cursor on the page, with the letters typed since the last build. */
   private spot(pos: number): Spot | null {
     const p = this.partAt(pos), g = p?.gap; if (!p?.map) return null; const own = p.map.caret(this.toOld(p, pos)), up = (s: Spot | null) => s && { ...s, page: s.page + p.page }; if (!own || !g) return up(own); const e = this.echo(p, g), x = pos - p.from; if (!e) return up(own);

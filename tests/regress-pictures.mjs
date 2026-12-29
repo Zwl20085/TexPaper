@@ -1,4 +1,5 @@
 // Pictures that take long to come in: the author goes on working meanwhile. Run after `npm run build`.
+import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { start, step, done, put, p, W, ev, caret, body, type, tab, toast, fig, picture, json, openAgain, word } from './regress-lib.mjs';
 const { page } = await start();
@@ -58,5 +59,8 @@ await step('[UU2] files saved before keep their drawing, and it never goes to an
   const one = async (name) => { await ev(() => { window.slow = 0; }); const a = await ev((name) => __app.assets.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="200" height="90" fill="#aa1111"/></svg>'], name), name), name); await put([p('Alpha'), fig('fig:a', 'Waves.', [a])]); };
   await one('my circuit (1).svg'); let d = await again((z, k) => z.file('figures/originals/my circuit (1).svg', k)); if (d !== '#aa1111') throw new Error(`one figure: ${d}`);
   await put([p('Alpha')]); await twoDrawings(); d = await again((z, k) => z.file('figures/originals/circuit.svg', k)); if (d !== 'none none') throw new Error(`two figures: ${d}`);
+});
+await step('[UU3] a PDF figure becomes the same picture every time, so the Word file is the same too', async () => {
+  const b = readFileSync(new URL('./cases/waveforms.pdf', import.meta.url)).toString('base64'), seen = await ev(async (b) => { window.slow = 0; const seen = new Set(); for (let i = 0; i < 16; i++) { if (i % 2) setTimeout(() => { const e = performance.now() + 40; while (performance.now() < e); }, i % 7); const a = __app.assets.get(await __app.assets.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], 'w.pdf'), 'w.pdf')); seen.add([...new Uint8Array(await crypto.subtle.digest('SHA-1', a.preview))].join()); } return seen.size; }, b); if (seen !== 1) throw new Error(`${seen} different pictures`);
 });
 await done();

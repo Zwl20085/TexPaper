@@ -177,5 +177,6 @@ async function alike(pdf: Uint8Array, c: HTMLCanvasElement, areas: [number, numb
 }
 export async function rasterPdf(data: Uint8Array, width: number) {
   const { pdfjs } = await import('./pdfjs'); const task = pdfjs.getDocument({ data }); const doc = await task.promise; const page = await doc.getPage(1); const v1 = page.getViewport({ scale: 1 }), v = page.getViewport({ scale: Math.min(12, width / v1.width) });
-  const [c] = canvasOf(v.width, v.height); await page.render({ canvas: c, viewport: v }).promise; await task.destroy(); return { c };
+  const [c] = canvasOf(v.width, v.height); // Drawn as for print, in one go: between two frames of the screen a few points come out differently from time to time.
+  const [on, seen] = await Promise.all((['print', 'display'] as const).map((intent) => doc.getOptionalContentConfig({ intent }))); for (const [id, g] of seen) on.setVisibility(id, g.visible, false); await page.render({ canvas: c, viewport: v, intent: 'print', optionalContentConfigPromise: Promise.resolve(on) }).promise; await task.destroy(); return { c };
 }

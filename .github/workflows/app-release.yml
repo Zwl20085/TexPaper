@@ -45,9 +45,21 @@ jobs:
       - run: npm ci && npm run build
       - run: cd desktop && npm ci && sh build-win.sh
       - name: Drive the app on Windows
-        continue-on-error: true
         timeout-minutes: 5
         run: cd desktop && node test.mjs
+      - name: Use the command that comes with the built app
+        timeout-minutes: 5
+        shell: cmd
+        run: |
+          mkdir "%RUNNER_TEMP%\a paper" && cd /d "%RUNNER_TEMP%\a paper"
+          set T="%GITHUB_WORKSPACE%\desktop\out\win-unpacked\bin\texpaper.cmd"
+          call %T% help || exit /b 1
+          call %T% new test.texpaper --title "Test" || exit /b 1
+          call %T% check test.texpaper || exit /b 1
+          call %T% export test.texpaper test.docx || exit /b 1
+          call %T% export test.texpaper test.pdf || exit /b 1
+          dir & if not exist test.docx exit /b 1
+          if not exist test.pdf exit /b 1
       - name: Leave a draft release
         env: { GH_TOKEN: "${{ github.token }}", V: "${{ needs.test.outputs.version }}" }
         run: |

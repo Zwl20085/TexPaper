@@ -103,7 +103,7 @@ The app ships one pdfTeX build and one fixed set of TeX files, and dates are lef
 
 `npm test` runs the unit tests, and `npm run build && npm run test:e2e` drives the built app in Chrome. `node scripts/build-tex-bundle.mjs` rebuilds the TeX files and needs a local TeX Live.
 
-The installed app is in `desktop/`: `npm start` there runs it, `npm test` drives it, and `release.sh` publishes a new version.
+The installed app is in `desktop/`: `npm start` there runs it, `npm test` drives it, and `whats-new.md` holds the text of the next release. When `version` in `desktop/package.json` goes up on main, GitHub Actions builds the installer and leaves a draft release. Installed copies update after someone presses “Publish release” there.
 
 ## How it was made
 

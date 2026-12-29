@@ -1,0 +1,57 @@
+# Builds the Windows app when the version in desktop/package.json goes up, and leaves it as a draft release.
+# Nobody gets it until a person opens the draft and presses "Publish release".
+name: App release
+on:
+  push:
+    branches: [main]
+    paths: [desktop/package.json, .github/workflows/app-release.yml]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: app-release
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs: { version: "${{ steps.v.outputs.version }}" }
+    permissions: { contents: write } # Drafts are shown only to those who may write.
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - id: v
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=$(node -p "require('./desktop/package.json').version")
+          out=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[] | select(.tag_name == \"v$v\" and .draft == false)] | length")
+          if [ "$out" = 0 ]; then echo "version=$v" >> "$GITHUB_OUTPUT"; else echo "Version $v is already published." >> "$GITHUB_STEP_SUMMARY"; fi
+      - if: steps.v.outputs.version
+        uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - if: steps.v.outputs.version
+        run: npm ci && npm test && npm run build
+      - if: steps.v.outputs.version
+        run: cd desktop && npm ci && xvfb-run -a node test.mjs
+  build:
+    needs: test
+    if: needs.test.outputs.version
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions: { contents: write }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
+      - run: cd desktop && npm ci && sh build-win.sh
+      - name: Drive the app on Windows
+        continue-on-error: true
+        timeout-minutes: 5
+        run: cd desktop && node test.mjs
+      - name: Leave a draft release
+        env: { GH_TOKEN: "${{ github.token }}", V: "${{ needs.test.outputs.version }}" }
+        run: |
+          cd desktop && grep -q "^version: $V" out/latest.yml && sh release-notes.sh > notes.md
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"v$V\" and .draft) | .id"); do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          gh release create "v$V" out/TexPaper-Setup.exe out/TexPaper-Setup.exe.blockmap out/latest.yml --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "TexPaper $V" --notes-file notes.md
+          echo "TexPaper $V is ready as a draft: https://github.com/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"

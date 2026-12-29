@@ -133,7 +133,7 @@
 {"id": "E4", "what": "A drawing was a coarse picture in Word", "by": "test", "test": "manual", "look": "A simple SVG in Word stays sharp at 400%"},
 {"id": "E12", "what": "A photo from a phone stands on its side", "by": "test", "test": "manual", "look": "Paste a photo taken upright with a phone"},
 {"id": "E14", "what": "Real Word, Excel, PowerPoint and Visio on the clipboard", "by": "windows", "test": "manual", "look": "Copy a table, a chart and a paragraph from each and paste them"},
-{"id": "J8", "what": "The first-page notes stand in two columns in Word", "by": "windows", "test": "manual", "look": "Page 1 of the sample paper in Word", "open": true},
+{"id": "J8", "what": "The first-page notes stand in two columns in Word", "by": "windows", "test": "manual", "look": "Page 1 of the sample paper in Word"},
 {"id": "V4", "what": "The two paragraphs of the first-page footnote stand in two columns in Word", "by": "windows", "test": "manual", "look": "Page 1 of a paper with two footnote paragraphs in Word"},
 {"id": "V5", "what": "Reject all in Word leaves empty rows", "by": "windows", "test": "manual", "look": "A table with tracked rows and a tracked column change, Reject all in Word"},
 {"id": "U7", "what": "A figure with several rows breaks between its rows in Word", "by": "test", "test": "manual", "look": "A 3 by 2 figure at the foot of a column in Word"},

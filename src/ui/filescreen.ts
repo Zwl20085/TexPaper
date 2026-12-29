@@ -2,15 +2,17 @@ import * as I from 'lucide';
 import type { Paper } from '../storage';
 import type { Journal } from '../journals';
 import { WORDMARK } from '../data/wordmark';
+import { type Known, day, makeName, nextVersion, tidy, tidyInitials } from '../academic';
 import { h, icon, keys } from './dom';
 
 /** A place for a file on this computer: what it is good for, and what it does not hold. */
 export type Format = 'texpaper' | 'docx' | 'pdf' | 'zip' | 'tex';
-export type Section = 'home' | 'new' | 'open' | 'info' | 'saveas' | 'about';
+export type Section = 'home' | 'new' | 'open' | 'info' | 'academic' | 'saveas' | 'about';
 export interface FileActions {
   desk: boolean; name(): string; /** Where the open paper is stored now. */ where(): string; facts(): [string, string][];
   journals: Journal[]; papers(): Promise<Paper[]>; called(p: Paper): string; /** What the file of a paper does not have yet. With `quick`, only whether there is a file. */ note(p: Paper, quick: boolean): Promise<string>;
   blank(j?: Journal): void; book(): void; sample(): void; browse(): void; open(p: Paper): void; /** Asks first. True when the paper is gone. */ remove(p: Paper): Promise<boolean>;
+  /** The last short title and version of this paper, the initials used on this computer, and the folder of its file. */ academic(): Promise<{ last: Known | null; initials: string; folder: string }>; /** Writes the next version. `elsewhere` asks for a folder. */ academicSave(title: string, v: number, initials: string, elsewhere: boolean): void;
   save(): void; saveAs(f: Format, name: string): void; details(): void; versions(): void; backup(): void; check: (() => void) | null; agent: (() => void) | null; about(): HTMLElement;
 }
 
@@ -22,7 +24,7 @@ function svg(tag: string, props: Record<string, string | number>, ...kids: Eleme
 const LINES = [[41, 12, 12], [41, 22, 12], [41, 32.5, 12], [11, 44, 42], [11, 52, 28]];
 const T = 'M11 12H37V21H33.5L31.5 17H27.5V33L31 34.5V37H17V34.5L20.5 33V17H16.5L14.5 21H11Z';
 /** How long each line is in each place, as a part of its own length. The last page of text looks different everywhere. */
-const SHAPES: Record<string, number[]> = { home: [1, 1, 1, 1, 1], new: [1, .45, 0, 0, 0], open: [1, .7, 1, .62, 1.5], info: [.5, 1, .5, .8, .8], texpaper: [1, 1, 1, 1, 1], docx: [1, 1, .6, 1, 1.5], pdf: [1, 1, 1, 1, 1.5], zip: [.6, .6, .6, .45, .67], tex: [.7, 1, .4, .55, 1.2], about: [1, 1, 1, 1, 1] };
+const SHAPES: Record<string, number[]> = { home: [1, 1, 1, 1, 1], new: [1, .45, 0, 0, 0], open: [1, .7, 1, .62, 1.5], info: [.5, 1, .5, .8, .8], academic: [.5, .8, .35, 1, .45], texpaper: [1, 1, 1, 1, 1], docx: [1, 1, .6, 1, 1.5], pdf: [1, 1, 1, 1, 1.5], zip: [.6, .6, .6, .45, .67], tex: [.7, 1, .4, .55, 1.2], about: [1, 1, 1, 1, 1] };
 const mark = (cls: string, box = '0 0 64 64') => svg('svg', { viewBox: box, class: cls, 'aria-hidden': 'true' },
   svg('defs', {}, svg('linearGradient', { id: 'fmark-ink', gradientUnits: 'userSpaceOnUse', x1: 8, y1: 10, x2: 56, y2: 58 }, svg('stop', { offset: 0, class: 's0' }), svg('stop', { offset: 1, class: 's1' }))), svg('path', { d: T, class: 'g' }), ...LINES.map(([x, y, w]) => svg('rect', { x, y, width: w, height: 4, rx: 1, class: 'l' })));
 
@@ -107,6 +109,22 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
       body.append(head('Info'), h('p', { class: 'flead' }, h('b', {}, a.name()), h('br'), a.where()), h('dl', { class: 'ffacts' }, ...a.facts().map(([k, v]) => h('div', {}, h('dd', {}, v), h('dt', {}, k)))));
       if (a.check) body.append(row(I.ListChecks, 'Check against the journal…', 'Pages, abstract, references and captions', a.check, 'check')); body.append(row(I.History, 'Version history…', 'Go back to an earlier state of this paper', () => a.versions(), 'versions'), row(I.HardDriveDownload, 'Backup file…', 'A second copy of every edit, in a folder you choose', () => a.backup(), 'backup'), row(I.Settings2, 'Paper details…', 'Journal name, page header and LaTeX preamble', () => a.details(), 'details')); if (a.agent) body.append(row(I.Bot, 'Connect an AI agent…', 'Lets an agent on this computer read and edit papers', a.agent, 'agent'));
     },
+    academic: () => {
+      let last: Known | null = null, own = false; const field = (cls: string, label: string, o: Record<string, unknown>) => h('input', { class: cls, 'aria-label': label, spellcheck: false, autocomplete: 'off', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); write(false); } }, ...o });
+      const title = field('at', 'Short title', { placeholder: 'e.g. PMSM loss model', maxLength: 80, oninput: () => { if (!own) ver.value = String(nextVersion(last, title.value)); draw(); } }), ver = field('av', 'Version', { inputMode: 'numeric', maxLength: 4, value: '0', oninput: () => { own = true; ver.value = ver.value.replace(/\D/g, ''); draw(); } }), who = field('aw', 'Your initials', { placeholder: 'e.g. ZWT', maxLength: 12, oninput: () => draw() });
+      const part = (label: string, note: Node | string, ...x: Node[]) => h('label', { class: 'apart' }, h('small', {}, label), h('span', {}, ...x), h('em', {}, note)), dash = () => h('b', { class: 'adash', 'aria-hidden': 'true' }, '-'), vnote = h('span', {}), full = h('output', { class: 'afull' }), where = h('p', { class: 'hint' }), miss = h('p', { class: 'err', role: 'alert' });
+      const got = () => ({ t: tidy(title.value), v: Number(ver.value || 0), w: tidyInitials(who.value) });
+      const draw = () => { const g = got(); full.textContent = `${makeName(new Date(), g.t || '…', g.v, g.w || '…')}.texpaper`; vnote.textContent = own ? 'set by you' : !last ? 'first version' : nextVersion(last, title.value) ? `the last one was v${last.v}` : 'new title, starts at 0'; miss.textContent = ''; };
+      const write = (elsewhere: boolean) => { const g = got(), no = !g.t ? title : !g.w ? who : null; if (no) { miss.textContent = no === title ? 'Give the paper a short title first. Two to four words are enough.' : 'Type your initials first. They are remembered on this computer.'; return no.focus(); } done(); a.academicSave(g.t, g.v, g.w, elsewhere); };
+      const go = h('button', { type: 'button', class: 'primary fsave', onclick: () => write(false) }, 'Save'), other = h('button', { type: 'button', class: 'flink', hidden: true, onclick: () => write(true) }, 'Save in another folder…'); go.dataset.act = 'academic'; other.dataset.act = 'academic-other';
+      body.append(head('Academic Save'), h('p', { class: 'flead' }, h('mark', { class: 'atag' }, 'Academic naming pattern'), ' Each save is a new file with the next version number. The text of the paper is not changed, and earlier versions stay.'),
+        h('div', { class: 'aname' }, part('Date', 'today', h('b', { class: 'ad' }, day(new Date()))), dash(), part('Short title', 'goes with the paper', title), dash(), part('Version', vnote, h('b', {}, 'v'), ver), dash(), part('Your initials', 'kept on this computer', who)), full, miss, h('div', { class: 'ago' }, go, other), where,
+        h('ul', { class: 'anotes' }, h('li', {}, 'A co-author who opens the file finds the title and the version filled in, and only gives their own initials, once.'), h('li', {}, 'Another short title is another paper, so its version starts again at 0.'), h('li', {}, 'Save and Save As work as before. They do not change the version.')));
+      draw(); void a.academic().then((k) => {
+        if (!title.isConnected) return; last = k.last; if (!title.value) title.value = last?.title ?? ''; if (!who.value) who.value = k.initials; if (!own) ver.value = String(nextVersion(last, title.value)); draw(); other.hidden = !k.folder;
+        where.textContent = k.folder ? `Goes into ${k.folder}` : a.desk || 'showSaveFilePicker' in window ? 'You choose the folder next.' : 'The file goes to your downloads folder.'; if (document.activeElement?.closest('.fbody')) return; const f = !title.value ? title : !who.value ? who : go; f.focus();
+      });
+    },
     saveas: () => {
       let now = KINDS[0]; const name = h('input', { class: 'fname', value: a.name(), spellcheck: false, 'aria-label': 'File name', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save.click(); } } }), ext = h('span', {}), facts = h('div', { class: 'fdetail', 'aria-live': 'polite' }), save = h('button', { type: 'button', class: 'primary fsave', onclick: () => { const n = name.value.trim() || a.name(), k = now.id; done(); a.saveAs(k, n); } }); save.dataset.act = 'write';
       const pick = (k: Kind) => { now = k; tone(k.id); ext.textContent = `.${k.id}`; save.textContent = 'Save'; facts.replaceChildren(h('h2', {}, k.name), h('ul', {}, ...k.good.map((t) => h('li', {}, t))), ...(k.not ? [h('p', {}, k.not)] : [])); };
@@ -118,8 +136,8 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
   };
   const tabs = new Map<string, HTMLElement>(); function show(s: Section) { body.textContent = ''; body.parentElement!.scrollTop = 0; body.className = `fbody f-${s}`; for (const [k, b] of tabs) { b.classList.toggle('on', k === s); if (k === s) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); } if (s !== 'saveas') tone(s); pages[s](); }
   const item = (id: Section | 'save', ic: I.IconNode, label: string, f: () => void, key = '') => { const b = h('button', { type: 'button', onclick: f, title: key ? `${label} (${key})` : label }, icon(ic, 18), h('span', {}, label)); b.dataset.go = id; tabs.set(id, b); return b; };
-  const to = (s: Section) => () => show(s);
-  nav.append(h('button', { type: 'button', class: 'fback', title: 'Back to the paper (Esc)', 'aria-label': 'Back to the paper', onclick: leave }, icon(I.ArrowLeft, 20)), item('home', I.House, 'Home', to('home')), item('new', I.FilePlus, 'New', to('new')), item('open', I.FolderOpen, 'Open', to('open')), h('hr'), item('info', I.FileText, 'Info', to('info')), item('save', I.Save, 'Save', go(() => a.save()), keys('Ctrl+S')), item('saveas', I.SaveAll, 'Save As', to('saveas')), h('span', { class: 'grow' }), item('about', I.Info, 'About', to('about')));
+  const to = (s: Section) => () => show(s), academicItem = item('academic', I.GraduationCap, 'Academic Save', to('academic')); academicItem.classList.add('acad'); academicItem.title = 'Academic naming pattern: date, short title, version, initials'; academicItem.lastElementChild!.append(h('small', {}, 'Academic naming pattern'));
+  nav.append(h('button', { type: 'button', class: 'fback', title: 'Back to the paper (Esc)', 'aria-label': 'Back to the paper', onclick: leave }, icon(I.ArrowLeft, 20)), item('home', I.House, 'Home', to('home')), item('new', I.FilePlus, 'New', to('new')), item('open', I.FolderOpen, 'Open', to('open')), h('hr'), item('info', I.FileText, 'Info', to('info')), academicItem, item('save', I.Save, 'Save', go(() => a.save()), keys('Ctrl+S')), item('saveas', I.SaveAll, 'Save As', to('saveas')), h('span', { class: 'grow' }), item('about', I.Info, 'About', to('about')));
   const key = (e: KeyboardEvent) => {
     if (document.querySelector('dialog[open]')) return; const mod = (e.ctrlKey || e.metaKey) && !e.altKey, k = e.key.toLowerCase();
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); return leave(); } if (mod && k === 'f') { e.preventDefault(); e.stopPropagation(); return; } if (mod && (k === 'o' || k === 's')) return done();

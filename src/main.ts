@@ -32,7 +32,7 @@ import { PageEditor, type Made } from './pageedit';
 import { toLatex } from './latex/export';
 import { katexMacros } from './latex/parse';
 import { setMacros } from './math';
-import { type Paper, clearRescue, deletePaper, findAsset, listPapers, loadPaper, openFile, putRescue, savePaper, takeRescue, toZip, heldAssets, usedAssets } from './storage';
+import { type Paper, clearRescue, deletePaper, findAsset, getSetting, listPapers, loadPaper, openFile, putRescue, savePaper, setSetting, takeRescue, toZip, heldAssets, usedAssets } from './storage';
 import { type Group, Ribbon, type Tab } from './ui/ribbon';
 import { h, icon, modal, plain, popup, primary, toast, unfinished } from './ui/dom';
 import { aboutText, agentDialog, citeDialog, COLORS, confirmDialog, equationDialog, FACES, fontDialog, infoDialog, listDialog, loadMathlive, logDialog, paraDialog, symbolDialog, textDialog, xrefDialog } from './ui/dialogs';
@@ -57,6 +57,7 @@ import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
 import { bookTab, bookCites } from './ui/booktab';
 import { agreed, catchUp, desk, exportTo, isPaperFile, newest, PAPER, reopened, startDesk, sumOf, take, type Swapped } from './desktop';
 import { merge, type Merge } from './merge';
+import { known, makeName, tidyInitials } from './academic';
 import { fileScreen, type Format } from './ui/filescreen';
 
 const SAVED = 'Saved in this browser';
@@ -196,27 +197,39 @@ async function info() { const a = view.state.doc.attrs; const r = await infoDial
 function download(b: Blob, name: string) { if (desk) return void exportTo(b, name); const a = h('a', { href: URL.createObjectURL(b), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
 const fileName = (ext: string, name = paperName) => `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'paper'}.${ext}`;
 /** In the installed app: straight back into the file the paper came from. */
-function saveDesk(as: boolean, name?: string): Promise<boolean> { const r = saves.then(() => writeDesk(as, false, name)); saves = r.catch(() => {}); return r; }
+function saveDesk(as: boolean | 'beside', name?: string): Promise<boolean> { const r = saves.then(() => writeDesk(as, false, name)); saves = r.catch(() => {}); return r; }
 /** One save after the other: a save during "Save as" belongs in the new file. */
 let saves: Promise<unknown> = Promise.resolve();
-async function writeDesk(as: boolean, joined = false, name?: string): Promise<boolean> {
+async function writeDesk(as: boolean | 'beside', joined = false, name?: string): Promise<boolean> {
   await voice.finish();
   // What an agent has just written comes in first, so that saving does not have to choose.
   if (!as) joined = await catchUp() || joined; const id = paperId, blob = await zipped();
-  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER, name), as); if (!f) return false; if (f.changed) return writeDesk(as, joined, name); if (!f.error) { agreed(id, blob); fileInfo(0); } if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${f.again ? '. The file was gone from its folder, so it is written again' : ''}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER, name), as); if (!f) return false; if (f.changed) return writeDesk(as, joined, name); if (!f.error) { agreed(id, blob); fileInfo(0); } if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId) { fileOf = null; rename(n); } toast(`Saved to ${f.name}${f.again ? '. The file was gone from its folder, so it is written again' : ''}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
 }
-async function save(as = false, name?: string) {
-  if (desk) return void await saveDesk(as, name); await voice.finish(); const blob = await zipped(); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
+/** The paper is called like its file. */
+const rename = (n: string) => { if (n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } };
+/** True when the paper was handed over to a file. */
+async function save(as = false, name?: string): Promise<boolean> {
+  if (desk) return saveDesk(as, name); await voice.finish(); const blob = await zipped(); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
   const copy = () => { const n = fileName(PAPER, name); download(blob, n); handed(blob, n, 'Paper'); };
-  if (!picker) return copy();
+  if (!picker) { copy(); return true; }
   let to = as ? null : handle;
-  if (!to) try { to = await picker({ suggestedName: fileName(PAPER, name), types: [{ description: 'Paper', accept: { 'application/zip': [`.${PAPER}`] } }] }); } catch (e) { if ((e as Error).name !== 'AbortError') copy(); return; }
+  if (!to) try { to = await picker({ suggestedName: fileName(PAPER, name), ...(handle ? { startIn: handle } : {}), types: [{ description: 'Paper', accept: { 'application/zip': [`.${PAPER}`] } }] }); } catch (e) { if ((e as Error).name === 'AbortError') return false; copy(); return true; }
   // The file stays the paper's file when it cannot be written just now: the next save tries it again.
-  const id = paperId, write = async (to: FileSystemFileHandle): Promise<void> => { if (id !== paperId) return; const blob = await zipped(); try { const w = await to.createWritable(); await w.write(blob); await w.close(); handle = to; toast(`Saved to ${to.name}`); } catch (e) {
+  const id = paperId, write = async (to: FileSystemFileHandle): Promise<boolean> => { if (id !== paperId) return false; const blob = await zipped(); try { const w = await to.createWritable(); await w.write(blob); await w.close(); handle = to; toast(`Saved to ${to.name}`); return true; } catch (e) {
     const n = (e as Error).name, why = n === 'NoModificationAllowedError' || n === 'InvalidStateError' ? 'Another program is using it' : n === 'NotAllowedError' ? 'The browser was not allowed to write to it' : n === 'NotFoundError' ? 'It is no longer in its folder' : n === 'QuotaExceededError' ? 'The disk is full' : 'It could not be written';
-    toast(`Not saved: ${to.name} still holds the older version. ${why}.`, 60000, ['Try again', () => void write(to)], ['Save as…', () => void save(true)], ['Download a copy', copy]);
+    toast(`Not saved: ${to.name} still holds the older version. ${why}.`, 60000, ['Try again', () => void write(to)], ['Save as…', () => void save(true)], ['Download a copy', copy]); return false;
   } };
-  await write(to);
+  return write(to);
+}
+const INITIALS = 'initials';
+/** A new file under the next name of the group's pattern. The version goes into the file, and back again when nothing was written. */
+async function academicSave(title: string, v: number, who: string, elsewhere: boolean): Promise<void> {
+  const id = paperId, was = layoutOf(view.state.doc).named, now = makeName(new Date(), title, v), name = makeName(new Date(), title, v, who), put = (named: string) => view.dispatch(T.setLayout(view.state, { named }));
+  await setSetting(INITIALS, who).catch(() => {});
+  const job = saves.then(async () => {
+    if (id !== paperId) return; put(now); let ok = false; try { ok = desk ? await writeDesk(elsewhere || 'beside', false, name) : await save(true, name); } finally { if (id === paperId) { if (!ok && layoutOf(view.state.doc).named === now) put(was); else if (ok && !desk) rename(name); } }
+  }); saves = job.catch(() => {}); await job; view.focus();
 }
 type Saver = (o: object) => Promise<FileSystemFileHandle>;
 /** Says where a file went, and offers another place for it. */
@@ -293,12 +306,12 @@ function fileMenu() {
     blank: (x) => void newPaper(x), book: () => void newBook(), browse: () => void openPaper(), open: (p) => void leave().then((y) => y && restore(p.id)),
     sample: () => void (async () => { if (!await leave()) return; wipe(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })(),
     remove: async (p) => { const f = await desk?.filed(p.id) ?? null; if (!await confirmDialog('Delete paper', `Delete “${called(p)}” from this ${desk ? 'app' : 'browser'}? ${!desk ? 'Files you saved elsewhere stay.' : f ? `The file ${f.name} stays. Changes that are not in it are gone.` : 'It is in no file that the app knows, so it is gone for good.'}`, 'Delete')) return false; await deletePaper(p.id); return true; },
-    save: () => void save(), saveAs: (f, name) => void saveAs(f, name), details: () => void info(), versions: () => void versions(), backup: () => void backupDialog(), check: j && !isBook(d) ? () => void checkList() : null, agent: desk ? () => void desk!.agent().then(agentDialog) : null, about: () => h('div', {}, ...aboutText(__BUILD__, !desktop, desk?.version)),
+    save: () => void save(), academic: async () => ({ last: known(paperName, layoutOf(view.state.doc).named), initials: tidyInitials(await getSetting<string>(INITIALS).catch(() => '') ?? ''), folder: await desk?.current(paperId).then((f) => f?.folder ?? '', () => '') ?? '' }), academicSave: (t, v, who, elsewhere) => void academicSave(t, v, who, elsewhere), saveAs: (f, name) => void saveAs(f, name), details: () => void info(), versions: () => void versions(), backup: () => void backupDialog(), check: j && !isBook(d) ? () => void checkList() : null, agent: desk ? () => void desk!.agent().then(agentDialog) : null, about: () => h('div', {}, ...aboutText(__BUILD__, !desktop, desk?.version)),
   }, document.getElementById('app')!, () => view.focus());
 }
 /** Another place, name or type for the open paper. */
 async function saveAs(f: Format, name: string): Promise<void> {
-  if (f === 'texpaper') return save(true, name); if (f === 'docx') return exportWord(name); if (f === 'pdf') return exportPdf(name); const n = fileName(f, name), b = f === 'zip' ? await toZip(view.state.doc, assets, false) : new Blob([toLatex(view.state.doc).tex], { type: 'text/x-tex' }); download(b, n); handed(b, n, f === 'zip' ? 'LaTeX project' : 'LaTeX text');
+  if (f === 'texpaper') return void await save(true, name); if (f === 'docx') return exportWord(name); if (f === 'pdf') return exportPdf(name); const n = fileName(f, name), b = f === 'zip' ? await toZip(view.state.doc, assets, false) : new Blob([toLatex(view.state.doc).tex], { type: 'text/x-tex' }); download(b, n); handed(b, n, f === 'zip' ? 'LaTeX project' : 'LaTeX text');
 }
 async function restore(id: string): Promise<boolean> {
   const last = takeRescue(id), /* A paper that could never be stored has only this. */ p = await loadPaper(id) ?? (last && { id, name: last.name ?? 'Untitled paper', time: 0, rev: last.rev, doc: last.doc, assets: [] }); if (!p) return false; const newer = last && last.rev === (p.rev ?? ''); const doc = docFromJSON(newer ? last.doc : p.doc); const top = id === paperId ? canvas.scrollTop : 0; wipe(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name, p.rev ?? '-'); canvas.scrollTop = top; if (newer) dirty(); return true; }

@@ -143,7 +143,7 @@ handle('filed', async (_w, id) => { const f = files.get(id); return f && await s
 const ours = new Set();
 handle('save', async (w, ...a) => { const r = await save(w, ...a); if (r?.error) tell.soon(w, 'notSaved', r.error); return r; });
 async function save(w, id, data, sum, name, as) {
-  const buf = Buffer.from(data); let f = files.get(id), p = as ? '' : f?.path ?? '', there = null; const now = () => readFile(p).then(hash, (e) => (e.code === 'ENOENT' ? '' : 'unreadable'));
+  const buf = Buffer.from(data); let f = files.get(id), p = as ? '' : f?.path ?? '', there = null, whole = ''; const now = () => readFile(p).then(hash, (e) => (e.code === 'ENOENT' ? '' : 'unreadable'));
   if (p) {
     there = await now();
     // Held by a virus scanner or a sync program, mostly for a moment. That is no change by somebody else.
@@ -155,6 +155,8 @@ async function save(w, id, data, sum, name, as) {
     }
     if (there && there !== f.disk && there !== hash(buf)) { const { response } = await dialog.showMessageBox(w, { type: 'warning', message: ours.has(there) ? `${path.basename(p)} holds another version of this paper, which you saved here.` : `${path.basename(p)} was changed by someone else or another program.`, detail: ours.has(there) ? 'Saving replaces that version.' : 'Saving here replaces those changes.', buttons: ['Save as a new file…', 'Replace the file', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true }); if (response === 2) return null; if (response === 0) { p = ''; there = null; } }
   }
+  // Academic Save: the new version lies beside the old one. An existing file is never replaced without the usual question.
+  if (as === 'beside' && f && path.basename(name) === name && paperIn(name)) { const q = path.join(path.dirname(f.path), name); if (await stat(path.dirname(q)).then((s) => s.isDirectory(), () => false) && await stat(q).then(() => false, (e) => e.code === 'ENOENT')) { p = q; there = ''; whole = q; } }
   if (!p) {
     const dir = f && (await stat(path.dirname(f.path)).catch(() => null)) ? path.dirname(f.path) : app.getPath('documents');
     const r = await dialog.showSaveDialog(w, { defaultPath: path.join(dir, name), filters: [{ name: 'Paper', extensions: ['texpaper'] }] }); if (r.canceled || !r.filePath) return null; p = paperIn(r.filePath) ? r.filePath : `${r.filePath}.texpaper`;
@@ -166,7 +168,7 @@ async function save(w, id, data, sum, name, as) {
   const fresh = p !== f?.path; saving.add(id);
   // An agent may have written since the look above. Then the question comes first.
   try { if (await oneAtATime(p, async () => { if (there !== null && await now() !== there) return true; await writeWhole(p, buf); ours.add(hash(buf)); await files.set(id, { path: p, sum, disk: hash(buf) }); return false; }, 15000)) return { changed: true }; } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; } finally { saving.delete(id); }
-  app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh, again: there === '' };
+  app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh, again: there === '' && !whole };
 }
 // An AI agent, a colleague or a sync program may write the file while the paper is open.
 const looked = new Map(), saving = new Set();

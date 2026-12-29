@@ -6,7 +6,7 @@ interface Desk {
   user: string; version: string;
   first(): Promise<Given | null>; open(): Promise<Given | null>; dropped(f: File): Promise<Given | null>;
   adopt(id: string, path: string, sum: string): Promise<void>; current(id: string): Promise<FileInfo | null>; /** Asks when the file does not have the newest words. False: the person stays with this paper. */ leave(): Promise<boolean>; /** The name of the file of any paper, when it is still there. */ filed(id: string): Promise<{ name: string; sum: string } | null>;
-  save(id: string, data: Uint8Array, sum: string, name: string, as: boolean): Promise<FileInfo | null>;
+  save(id: string, data: Uint8Array, sum: string, name: string, /** “beside”: under the new name in the folder of its present file. It asks only when that is not possible. */ as: boolean | 'beside'): Promise<FileInfo | null>;
   /** The file was written by another program. */ onChanged(f: () => void): void; reread(id: string): Promise<Given | null>; agent(): Promise<Agent>;
   onAsk(f: (what: string) => unknown): void; /** Asks where to put it, and says how it went; nothing when the person cancels. */ export(data: Uint8Array, name: string): Promise<string>; update(): Promise<Update>; onUpdate(f: (u: Update) => void): void; restart(): Promise<void>; /** Brings this window in front of the others. */ front(): Promise<void>; /** A notification of the system, when the person is in another program. */ tell(kind: 'came' | 'clash' | 'exportFailed', name: string): Promise<void>;
 }

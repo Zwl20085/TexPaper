@@ -7,7 +7,8 @@ import { authorHue, schema, type Change } from './schema';
 
 const M = schema.marks, BLOCKS = new Set(['equation', 'figure', 'table_block', 'raw_block']), ENDS = new Set(['paragraph', 'heading']);
 export const author = { get name() { return localStorage.getItem('author') || ''; }, set name(v: string) { localStorage.setItem('author', v.trim()); } };
-const me = () => author.name || 'Author';
+/** Nobody is asked for a name: the desktop app knows it, and elsewhere it is “Author” until it is changed in Review. */
+export const me = () => author.name || (window as unknown as { desktop?: { user?: string } }).desktop?.user || 'Author';
 export const isTracking = (s: EditorState) => layoutOf(s.doc).track;
 export const setLayout = (s: EditorState, l: object) => s.tr.setDocAttribute('layout', slim({ ...layoutOf(s.doc), ...l })).setMeta('addToHistory', false).setMeta('untracked', true);
 

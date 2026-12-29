@@ -1,5 +1,5 @@
 import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
-import { computeNumbering, dropCapOf, dropCapPos, isContinuation, type Numbering } from '../numbering';
+import { computeNumbering, dropCapOf, dropCapPos, isContinuation, isSpare, type Numbering } from '../numbering';
 import { escapeText, mathToTex } from './chars';
 import { cleanMath, wrapAlign } from './mathsrc';
 import { layoutTable, type Grid } from './tableLayout';
@@ -9,8 +9,8 @@ import type { Change, FigImage } from '../schema';
 
 const COLUMN = 252, PAGE = 516;
 /** Outermost first. Marks that must break across lines come last. */
-const ORDER = ['strong', 'em', 'sup', 'sub', 'code', 'revised', 'size', 'ins', 'del', 'underline'];
-const LEAF = new Set(['ins', 'del', 'underline']);
+const ORDER = ['strong', 'em', 'sup', 'sub', 'code', 'sans', 'smallcaps', 'color', 'revised', 'size', 'ins', 'del', 'underline', 'strike', 'allcaps'];
+const LEAF = new Set(['ins', 'del', 'underline', 'strike', 'allcaps']);
 
 /** Characters that LaTeX would act on cannot stay in a key. */
 const citeKey = (k: string) => k.replace(/[\\{}%#~^$&,\s]+/g, '-');
@@ -33,6 +33,9 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       case 'sup': return `\\textsuperscript{${s}}`;
       case 'sub': return `\\textsubscript{${s}}`;
       case 'code': return `\\texttt{${s}}`;
+      case 'sans': return `\\textsf{${s}}`;
+      case 'smallcaps': return `\\textsc{${s}}`;
+      case 'color': return `\\textcolor[HTML]{${m.attrs.hex}}{${s}}`;
       case 'revised': return `\\textcolor{blue}{${s}}`;
       case 'size': return `\\fsize{${m.attrs.pt}}{${s}}`;
     }
@@ -63,13 +66,15 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     let s = atom(n, first); if (!s || n.type.name === 'hard_break') return s;
     const own = n.marks.filter((m) => LEAF.has(m.type.name)).sort((a, b) => ORDER.indexOf(b.type.name) - ORDER.indexOf(a.type.name)); const x = n.isText ? '' : 'x';
     for (const m of own) {
-      if (m.type.name === 'underline') { if (n.type.name !== 'footnote') s = `\\ul${x}{${s}}`; }
+      if (m.type.name === 'allcaps') { if (n.isText) s = `\\MakeUppercase{${s}}`; }
+      else if (m.type.name === 'strike') { if (n.type.name !== 'footnote') s = `\\strike${x}{${s}}`; }
+      else if (m.type.name === 'underline') { if (n.type.name !== 'footnote') s = `\\ul${x}{${s}}`; }
       else s = `\\tc${m.type.name}${m.type.name === 'ins' && /^(citation|crossref)$/.test(n.type.name) ? 'c' : x}${who(m.attrs as Change)}{${s}}`;
     }
     return s;
   }
   // Nested marks are opened once per run, so "**a *b* c**" stays one \textbf.
-  function inline(n: PMNode, authors = false): string {
+  function inline(n: PMNode, authors = false, lead = false): string {
     const kids: { n: PMNode; m: Mark[] }[] = [];
     n.forEach((c) => { if (!(opts.final && c.marks.some((m) => m.type.name === 'del'))) kids.push({ n: c, m: c.marks.filter((m) => !LEAF.has(m.type.name)).sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name)) }); });
     let started = false;
@@ -80,11 +85,12 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
         if (!m) { const s = leaf(list[i++].n, !started); if (s.trim()) started = true; out += s; continue; }
         let j = i; while (j < list.length && list[j].m[depth]?.eq(m)) j++;
         // \color swallows a leading space, so the space goes before the command.
-        const in1 = go(list.slice(i, j), depth + 1), sp = m.type.name === 'revised' ? /^ */.exec(in1)![0] : ''; out += sp + (in1.length > sp.length ? wrap(in1.slice(sp.length), m, authors) : ''); i = j;
+        const in1 = go(list.slice(i, j), depth + 1), sp = m.type.name === 'revised' || m.type.name === 'color' ? /^ */.exec(in1)![0] : ''; out += sp + (in1.length > sp.length ? wrap(in1.slice(sp.length), m, authors) : ''); i = j;
       }
       return out;
     };
-    return go(kids, 0).trim();
+    // Typed spaces at the start of a paragraph show, as in Word; those at its end cannot be seen.
+    const s = go(kids, 0).replace(/(?:(?<!\\)\\ |\s)+$/, ''); return lead ? s.replace(/^ /, '\\ ') : s.replace(/^(?:\\ |\s)+/, '');
   }
   const change = (n: PMNode) => { const c = n.attrs.tc as Change | null; return c ? `{${c.kind}}${c.was ? who(c).replace(/\}$/, `;${esc(c.was.author)};${who(c.was).replace(/^[\s\S]*\{/, '')}`) : who(c)}` : ''; };
 
@@ -187,7 +193,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   function list(n: PMNode, depth = 1): string {
     const env = n.type.name === 'bullet_list' ? 'itemize' : 'enumerate';
     // LaTeX stops at four levels; anything deeper joins the fourth.
-    const items = (l: PMNode): string[] => { const out: string[] = []; l.forEach((li) => { const parts: string[] = [], more: string[] = []; li.forEach((c) => { if (/_list$/.test(c.type.name)) { if (depth >= 4) more.push(...items(c)); else parts.push(list(c, depth + 1)); } else parts.push(block(c)); }); const s = parts.join('\n\n'); out.push('\\item ' + (s.startsWith('[') ? '{}' : '') + s, ...more); }); return out; };
+    const items = (l: PMNode): string[] => { const out: string[] = []; l.forEach((li) => { const parts: string[] = [], more: string[] = []; li.forEach((c) => { if (/_list$/.test(c.type.name)) { if (depth >= 4) more.push(...items(c)); else parts.push(list(c, depth + 1)); } else if (parts.length || c.type.name !== 'paragraph' || c.content.size) parts.push(block(c)); else parts.push(''); }); const s = parts.join('\n\n'); out.push('\\item ' + (s.startsWith('[') ? '{}' : '') + s, ...more); }); return out; };
     return `\\begin{${env}}\n${items(n).join('\n')}\n\\end{${env}}`;
   }
   let appendix = false;
@@ -198,7 +204,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   }
   const capAt = dropCapPos(doc);
   function paragraph(n: PMNode, pos = -1): string {
-    let s = inline(n); const a = n.attrs; const cap = pos >= 0 && pos === capAt ? dropCapOf(n) : null;
+    let s = inline(n, false, true); const a = n.attrs; if (!s) { if (opts.final && a.tc?.kind === 'del') return ''; s = '\\emptyline'; } const cap = pos >= 0 && pos === capAt ? dropCapOf(n) : null;
     if (cap && n.firstChild!.marks.every((m) => m.type.name === 'size')) {
       const word = esc(n.firstChild!.text!.slice(0, 1 + cap.rest.length));
       const sized = /^\\fsize\{[\d.]+\}\{/.exec(s)?.[0] ?? ''; if (sized && s.startsWith(sized + word)) s = `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${cap.upper ? esc(cap.rest) : ''}}${sized}${s.slice(sized.length + (cap.upper ? word : esc(n.firstChild!.text![0])).length)}`; else if (s.startsWith(word)) s = cap.upper && cap.rest ? `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${esc(cap.rest)}}${s.slice(word.length)}` : `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{}${s.slice(esc(n.firstChild!.text![0]).length)}`;
@@ -250,7 +256,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       const opt = n.attrs.photo ? `[{\\includegraphics[width=1in,height=1.25in,clip,keepaspectratio]{figures/${n.attrs.photo}}}]` : '';
       push(`\\begin{${env}}${opt}{${inline(n.child(0))}}\n${inline(n.child(1))}\n\\end{${env}}\n`, o);
     } else {
-      const s = block(n, o); if (!s) return;
+      if (isSpare(doc, i)) return; const s = block(n, o); if (!s) return;
       // No blank line around a display equation that sits inside a sentence.
       const next = i + 1 < doc.childCount ? doc.child(i + 1) : null; const plain = !s.startsWith('\\begin{parfmt}');
       push(s + (next && plain && (next.type.name === 'equation' && !next.attrs.tc && n.type.name === 'paragraph' || isContinuation(n, next)) ? '' : '\n'), o);

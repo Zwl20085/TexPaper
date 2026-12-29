@@ -167,6 +167,12 @@ function gapPara(v: EditorView): boolean {
   const tr = s.tr.insert(p, n.create()); v.dispatch(tr.setSelection(TextSelection.create(tr.doc, p + 1))); return v.state.selection instanceof TextSelection;
 }
 
+/** The sign for a line break. The other marks are drawn by the style sheet and by a font, at no cost to typing. */
+const breakKey = new PluginKey<DecorationSet>('breaks');
+const breakSign = () => { const e = document.createElement('span'); e.className = 'nl'; e.textContent = '↵'; return e; };
+const breaks = (doc: PMNode) => { const d: Decoration[] = []; doc.descendants((n, p) => { if (n.type.name === 'hard_break') d.push(Decoration.widget(p, breakSign, { side: -1, key: 'nl', ignoreSelection: true })); return !n.isAtom; }); return DecorationSet.create(doc, d); };
+export const breakMarks = new Plugin<DecorationSet>({ key: breakKey, state: { init: (_c, s) => breaks(s.doc), apply: (tr, old) => (tr.docChanged ? breaks(tr.doc) : old) }, props: { decorations: (s) => breakKey.getState(s) } });
+
 /** Invisible digits before and after a number, so a column lines up on the decimal point here as in the PDF. */
 const padded = new WeakMap<PMNode, [number, string, string][]>();
 function padsOf(table: PMNode): [number, string, string][] {

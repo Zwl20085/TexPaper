@@ -100,6 +100,9 @@ export function isContinuation(prev: PMNode | null | undefined, n: PMNode): bool
   return prev?.type.name === 'equation' && (n.type.name === 'equation' || (n.type.name === 'paragraph' && n.attrs.indent == null && /^[a-z]/.test(n.textContent)));
 }
 
+/** The empty paragraph right before the reference list is the place to go on typing. It is not printed; every other empty line is. */
+export const isSpare = (doc: PMNode, i: number): boolean => { const n = doc.child(i); return n.type.name === 'paragraph' && !n.content.size && !n.attrs.tc && doc.maybeChild(i + 1)?.type.name === 'bibliography'; };
+
 /** The large first letter. One rule for the editor, the PDF and Word. */
 export function dropCapOf(p: PMNode): { letter: string; rest: string; upper: boolean } | null {
   const f = p.firstChild; if (p.type.name !== 'paragraph' || !f?.isText || f.marks.some((m) => m.type.name !== 'ins' && m.type.name !== 'size') || p.attrs.align === 'center' || p.attrs.align === 'right') return null;

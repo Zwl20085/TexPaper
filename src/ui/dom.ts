@@ -1,13 +1,18 @@
 import { createElement, type IconNode } from 'lucide';
 
+/** Tooltips are written with Ctrl; on a Mac they show the Mac's own signs. */
+export const MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform);
+export const keys = (s: string) => (MAC ? s.replace(/Ctrl\+((?:(?:Shift|Alt)\+)*)(\S)/g, (_, m: string, k: string) => (m.includes('Alt') ? '⌥' : '') + (m.includes('Shift') ? '⇧' : '') + (k === 'Y' && !m ? '⇧⌘Z' : '⌘' + k)) : s);
+
 type Child = Node | string | null | undefined | false;
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Child[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
+  for (let [k, v] of Object.entries(props)) {
+    if (MAC && typeof v === 'string' && /^(title|aria-label|data-tip)$/.test(k)) v = keys(v);
     if (v === undefined || v === false || v === null) continue;
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v as EventListener); else if (k === 'class') e.className = v as string; else if (k in e && k !== 'list' && k !== 'style') (e as unknown as Record<string, unknown>)[k] = v; else e.setAttribute(k, v === true ? '' : String(v));
   }
-  e.append(...kids.filter((x): x is Node | string => !!x)); return e;
+  e.append(...kids.filter((x): x is Node | string => !!x).map((x) => (typeof x === 'string' ? keys(x) : x))); return e;
 }
 export const icon = (n: IconNode, size = 18) => { const s = createElement(n, { width: size, height: size, 'stroke-width': 1.6 }); s.setAttribute('aria-hidden', 'true'); return s; };
 
@@ -29,4 +34,4 @@ export function popup(anchor: HTMLElement, body: HTMLElement) {
   setTimeout(() => { addEventListener('pointerdown', off, true); addEventListener('keydown', off, true); }); return done;
 }
 let toastT: ReturnType<typeof setTimeout>;
-export function toast(msg: string, ms = 4500) { document.querySelector('.toast')?.remove(); const t = h('div', { class: 'toast', role: 'status' }, msg); document.body.append(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), ms); }
+export function toast(msg: string, ms = 4500, ...acts: [string, () => void][]) { document.querySelector('.toast')?.remove(); const t = h('div', { class: 'toast', role: 'status' }, msg, ...acts.map(([l, f]) => h('button', { type: 'button', onclick: () => { t.remove(); f(); } }, l))); document.body.append(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), ms); }

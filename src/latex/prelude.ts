@@ -1,4 +1,5 @@
 import type { Node as PMNode } from 'prosemirror-model';
+import { GLYPHS } from './chars';
 import { pageText, slim, type Layout } from '../layout';
 
 const R = String.raw;
@@ -20,9 +21,11 @@ const BASE = R`\usepackage[T1]{fontenc}
 const FEATURES: [RegExp, string][] = [
   [/\\rowcolor/, R`\usepackage{colortbl}`],
   [/\\[bx]?cancel(?![a-z])|\\cancelto/, R`\usepackage{cancel}`],
-  [/\\ulx?\{|\\tc(ins|del|par|block|row)/, R`\usepackage[normalem]{ulem}`],
+  [/\\(ul|strike)x?\{|\\tc(ins|del|par|block|row)/, R`\usepackage[normalem]{ulem}`],
   [/\\ulx?\{/, R`\DeclareRobustCommand{\ul}[1]{\uline{#1}}
 \DeclareRobustCommand{\ulx}[1]{\uline{\mbox{#1}}}`],
+  [/\\strikex?\{/, R`\DeclareRobustCommand{\strike}[1]{\sout{#1}}
+\DeclareRobustCommand{\strikex}[1]{\sout{\mbox{#1}}}`],
   [/\\textgk/, R`% Greek letters in running text, in a Times face.
 \DeclareFontEncoding{LGR}{}{}
 \DeclareFontSubstitution{LGR}{Tempora-TLF}{m}{n}
@@ -32,6 +35,8 @@ const FEATURES: [RegExp, string][] = [
   [/\\textascii(grave|acute|dieresis|macron)/, R`% Loose accents from the text font itself.
 \def\textasciigrave{{\fontencoding{T1}\selectfont\char0}}\def\textasciiacute{{\fontencoding{T1}\selectfont\char1}}
 \def\textasciidieresis{{\fontencoding{T1}\selectfont\char4}}\def\textasciimacron{{\fontencoding{T1}\selectfont\char9}}`],
+  [/\\emptyline/, R`% An empty line between paragraphs, typed with Enter.
+\providecommand{\emptyline}{\par\leavevmode}`],
   [/\\shortstart/, R`% Room for the large first letter while its paragraph is a single line.
 \providecommand{\shortstart}{\par\ifnum\prevgraf<2 \vskip\baselineskip\fi}`],
   [/\\lost(ref|cite)/, R`\DeclareRobustCommand{\lostref}[1]{\textbf{??}}
@@ -88,6 +93,17 @@ ${color ? R`\definecolor{paperblue}{rgb}{0,0.263,0.576}` : ''}
 \def\IEEEbiography{\def\familydefault{\sfdefault}\paperbio}\def\IEEEbiographynophoto{\def\familydefault{\sfdefault}\paperbionp}
 \makeatother`.replace(/\n\n/g, '\n'); };
 
+/** Symbols without a TeX font, drawn from their outline in the size and colour of the text. Only those the paper uses. */
+function symbols(all: string): string {
+  const used = [...new Set([...all.matchAll(/\\usym\{([0-9A-F]+)\}/g)].map((m) => m[1]))].filter((k) => Object.hasOwn(GLYPHS, k)).sort(); if (!used.length) return '';
+  return R`% \usym{code point}: symbols drawn from an outline (DejaVu Sans), because the text fonts lack them.
+\makeatletter
+\DeclareRobustCommand{\usym}[1]{\csname usym@#1\endcsname}
+\def\usymdef#1#2#3{\expandafter\gdef\csname usym@#1\endcsname{\leavevmode\hbox to #2em{\dimen@=.0099626em\pdfliteral{q \strip@pt\dimen@\space 0 0 \strip@pt\dimen@\space 0 0 cm #3 f Q}\vrule width 0pt height .76em depth .12em\hfil}}}
+\makeatother
+` + used.map((k) => `\\usymdef{${k}}{${GLYPHS[k][0]}}{${GLYPHS[k][1].replace(/(.{1,900}?[mlch]) /g, '$1\n')}}\n`).join('');
+}
+
 function headers(doc: PMNode, l: Layout, esc: (s: string) => string): string {
   const p = pageText(doc), low = /\p{Ll}/u.test(p.odd + p.even); const keep = low ? R`% Headers as typed, not in capitals.
 \def\markboth#1#2{\def\leftmark{#1}\def\rightmark{#2}}
@@ -110,7 +126,7 @@ export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) =
   const extra = slim(l), pre = (doc.attrs.preamble as string).trim(); const all = body + pre + headers(doc, l, esc);
   const alg = [/\\begin\{algorithm\*?\}/.test(body) && !/\{[^}]*\balgorithm(2e)?\b[^}]*\}/.test(pre) && 'algorithm', /\\begin\{algorithmic\}/.test(body) && !/algorithmic|algpseudocode|algcompatible|algorithm2e/.test(pre) && (/\\(State|If|For|While|Function|Procedure|Require|Ensure)\b/.test(body) ? 'algpseudocode' : 'algorithmic')].filter(Boolean).map((p) => `\\usepackage{${p}}\n`).join('');
   const compat = Object.entries(COMPAT).filter(([k, v]) => v && new RegExp(`\\\\${k}(?![a-zA-Z])`).test(body)).map(([k, v]) => `\\providecommand{\\${k}}{${v}}\n`).join('');
-  return BASE + FEATURES.filter(([re]) => re.test(all)).map(([, t]) => t + '\n').join('')
+  return BASE + FEATURES.filter(([re]) => re.test(all)).map(([, t]) => t + '\n').join('') + symbols(all)
     + alg + (/\\label\{/.test(body) && many(doc) ? R`% Lettered headings past Z: AA, BB, ...
 \makeatletter\let\p@Alph\@Alph\def\@Alph#1{\ifnum#1>26 \p@Alph{\numexpr#1-26\relax}\p@Alph{\numexpr#1-26\relax}\else\p@Alph{#1}\fi}\makeatother
 ` : '') + (l.look === 'ieee' ? '' : `% ${l.look === 'tie' ? 'The look of IEEE Transactions on Industrial Electronics (IEEEtranTIE).' : 'The look of IEEE Transactions on Industrial Informatics.'}\n${SANS(l.look === 'tii')}\n`)

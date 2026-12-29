@@ -1,8 +1,8 @@
 import JSZip from 'jszip';
 import type { Node as PMNode, Mark } from 'prosemirror-model';
-import { computeNumbering, dropCapOf, dropCapPos, isContinuation, refText } from '../numbering';
+import { computeNumbering, dropCapOf, dropCapPos, isContinuation, isSpare, refText } from '../numbering';
 import { hasFormat, layoutOf, pageText, PAPER } from '../layout';
-import { wordText } from '../latex/chars';
+import { glyphOf, wordText } from '../latex/chars';
 import { layoutTable } from '../latex/tableLayout';
 import { katexMacros } from '../latex/parse';
 import { latexToOmml } from './omml';
@@ -12,6 +12,10 @@ import type { RawPicture } from '../rawpics';
 import type { Change, FigImage } from '../schema';
 
 const X = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+const RPR = ['rStyle', 'rFonts', 'b', 'i', 'caps', 'smallCaps', 'strike', 'vanish', 'color', 'position', 'sz', 'szCs', 'highlight', 'u', 'vertAlign'];
+/** Run properties in the order of the schema, each of them once. */
+const sorted = (s: string) => { const m = new Map<string, string>(); for (const x of s.matchAll(/<w:(\w+)[^>]*\/>/g)) if (!m.has(x[1])) m.set(x[1], x[0]); return [...m].sort((a, b) => RPR.indexOf(a[0]) - RPR.indexOf(b[0])).map((x) => x[1]).join(''); };
+const SYMFONT = '<w:rFonts w:ascii="Segoe UI Symbol" w:hAnsi="Segoe UI Symbol" w:eastAsia="Segoe UI Symbol" w:cs="Segoe UI Symbol"/>';
 const COL = 5040, FULL = 10368, EMU = 635; // twips; EMU per twip
 const PARA = (style: string, inner: string, ppr = '') => `<w:p><w:pPr><w:pStyle w:val="${style}"/>${ppr}</w:pPr>${inner}</w:p>`;
 const NOBORDER = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="nil"/>`).join('') + '</w:tblBorders>';
@@ -47,10 +51,13 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   function rpr(marks: readonly Mark[], extra = ''): string {
     // Element order follows the schema; Word rejects some files that ignore it.
     const has = (m: string) => marks.some((x) => x.type.name === m); const size = marks.find((x) => x.type.name === 'size')?.attrs.pt as number | undefined;
-    return (has('code') ? '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/>' : '') + (has('strong') ? '<w:b/>' : '') + (has('em') ? '<w:i/>' : '') + extra
-      + (has('revised') ? '<w:color w:val="0000FF"/>' : '') + (size ? `<w:sz w:val="${Math.round(size * 2)}"/><w:szCs w:val="${Math.round(size * 2)}"/>` : '') + (has('underline') ? '<w:u w:val="single"/>' : '') + (has('sup') ? '<w:vertAlign w:val="superscript"/>' : has('sub') ? '<w:vertAlign w:val="subscript"/>' : '');
+    const face = has('code') ? 'Courier New' : has('sans') ? 'Arial' : '', hex = marks.find((x) => x.type.name === 'color')?.attrs.hex as string | undefined; const caps = !/caps\/>/i.test(extra);
+    return sorted((face ? `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:cs="${face}"/>` : '') + (caps && has('allcaps') ? '<w:caps/>' : '') + (caps && has('smallcaps') ? '<w:smallCaps/>' : '') + (has('strike') ? '<w:strike/>' : '') + (hex ? `<w:color w:val="${hex}"/>` : '') + (has('strong') ? '<w:b/>' : '') + (has('em') ? '<w:i/>' : '') + extra
+      + (has('revised') ? '<w:color w:val="0000FF"/>' : '') + (size ? `<w:sz w:val="${Math.round(size * 2)}"/><w:szCs w:val="${Math.round(size * 2)}"/>` : '') + (has('underline') ? '<w:u w:val="single"/>' : '') + (has('sup') ? '<w:vertAlign w:val="superscript"/>' : has('sub') ? '<w:vertAlign w:val="subscript"/>' : ''));
   }
-  const run = (t: string, p = '') => (t ? `<w:r>${p ? `<w:rPr>${p}</w:rPr>` : ''}<w:t xml:space="preserve">${X(wordText(t))}</w:t></w:r>` : '');
+  const run1 = (t: string, p: string) => (t ? `<w:r>${p ? `<w:rPr>${p}</w:rPr>` : ''}<w:t xml:space="preserve">${X(wordText(t))}</w:t></w:r>` : '');
+  // Symbols name a font that has them, so Word never shows an empty box.
+  const run = (t: string, p = ''): string => { if (![...t].some(glyphOf)) return run1(t, p); let out = '', buf = '', on = false; const put = () => { out += run1(buf, on ? SYMFONT + p.replace(/<w:rFonts[^>]*\/>/, '') : p); buf = ''; }; for (const c of t) { const s = !!glyphOf(c); if (s !== on) { put(); on = s; } buf += c; } put(); return out; };
   function math(latex: string, display: boolean): string {
     if (!latex.trim()) return '';
     try { return latexToOmml(latex, display, macros); } catch (e) {
@@ -247,7 +254,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         body.push(markChange(PARA(`Heading${lv}`, (st === 'appendix' ? '<w:r><w:br/></w:r>' : '') + inner, ppr), n.attrs.tc)); break;
       }
       case 'paragraph': {
-        if (!n.content.size) break;
+        if (isSpare(doc, i)) break;
         const cap = pos === capAt ? dropCapOf(n) : null; const f = n.attrs; let xml: string;
         const spacing = [f.before != null && `w:before="${tw(f.before)}"`, f.after != null && `w:after="${tw(f.after)}"`, f.line && (/pt$/.test(f.line) ? `w:line="${tw(parseFloat(f.line))}" w:lineRule="exact"` : `w:line="${Math.round(252 * Number(f.line))}" w:lineRule="auto"`)].filter(Boolean).join(' ');
         const flush = isContinuation(prev, n) || cap || f.align === 'center' || f.align === 'right'; const ind = f.indent != null ? tw(f.indent) : flush ? 0 : null;

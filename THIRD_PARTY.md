@@ -13,6 +13,7 @@ The built app contains the parts below. Each keeps its own licence. The licence 
 | `public/tex/texmf.bin`: Times, Helvetica and Courier clones | URW base fonts | GPL, with an exception for documents that embed them |
 | `public/tex/texmf.bin`: Tempora (Greek; two letter slots remapped in its metrics) | [CTAN](https://ctan.org/pkg/tempora) | GPL-2.0 |
 | `public/fonts`: fonts used when a drawing with text becomes a PDF, cut down and renamed PaperSans and PaperSerif | [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts). Digitized data copyright 2010 Google Corporation; copyright 2012 Red Hat, Inc. | OFL-1.1 |
+| `src/data/glyphs.json`, `src/data/marks.ttf`: outlines of symbols and the signs for spaces. Taken from DejaVu Sans, partly changed; the font is renamed | [DejaVu Fonts](https://dejavu-fonts.github.io/). Copyright 2003 Bitstream, Inc. DejaVu changes are in the public domain | Bitstream Vera licence, full text in `src/data/DEJAVU-LICENSE.txt` |
 
 `scripts/build-tex-bundle.mjs` lists the files in `texmf.bin` and builds it.
 
@@ -27,6 +28,8 @@ The built app contains the parts below. Each keeps its own licence. The licence 
 | DOMPurify | Apache-2.0, chosen from Apache-2.0 or MPL-2.0 |
 | PDF.js, emf-converter | Apache-2.0 |
 | Lucide icons, some from Feather | ISC and MIT |
+| nspell (spelling checker) | MIT |
+| dictionary-en, dictionary-en-gb (English word lists from [SCOWL](http://wordlist.sourceforge.net) and Hunspell) | MIT and BSD |
 
 Smaller libraries that these bring in are listed in the notices file.
 

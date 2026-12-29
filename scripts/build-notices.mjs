@@ -16,6 +16,8 @@ for (const [dir, p] of Object.entries(lock)) {
   const text = files.map((f) => readFileSync(path.join(at, f), 'utf8').replace(/\r\n/g, '\n').trim()).join('\n\n');
   parts.push([`${name} ${p.version}`, `Licence: ${p.license ?? 'see below'}\n\n${text || 'The package contains no licence file.'}`]);
 }
+const vera = readFileSync(path.join(root, 'src/data/DEJAVU-LICENSE.txt'), 'utf8').trim();
+parts.push(['Symbol outlines from DejaVu Sans', vera]);
 parts.sort(([a], [b]) => (a < b ? -1 : 1));
 const line = '='.repeat(78);
 const head = `Third-party notices

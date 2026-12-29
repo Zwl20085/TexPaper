@@ -7,6 +7,7 @@ import { formatEntry, parseBibtex, parseRis } from '../bibtex';
 import { splitRefs } from '../paste';
 import { polishTyped, wireMathfield } from './mathfield';
 import { newId, schema } from '../schema';
+import type { FontFormat } from '../commands';
 import { h, modal, plain, primary } from './dom';
 
 const PALETTE: [string, string][][] = [
@@ -113,3 +114,57 @@ export async function textDialog(title: string, value: string, o: { hint?: strin
 export async function confirmDialog(title: string, text: string, ok: string): Promise<boolean> { let r = false; await modal(title, (close) => ({ body: [h('p', {}, text)], actions: [plain('Cancel', close), primary(ok, () => { r = true; close(); })] })); return r; }
 export const listDialog = (title: string, intro: string, items: string[]) => modal(title, (close) => ({ body: [h('p', {}, intro), h('ul', { class: 'issues' }, ...items.map((i) => h('li', {}, i)))], actions: [primary('OK', close)] }));
 export const logDialog = (log: string) => modal('LaTeX log', (close) => ({ body: [h('pre', { class: 'log' }, log)], actions: [primary('Close', close)] }), 'widedlg');
+
+/** Word's Font dialog. Returns only what was changed. */
+export async function fontDialog(f: FontFormat, sizes: number[], sample: string): Promise<Partial<FontFormat> | null> {
+  let out: Partial<FontFormat> | null = null;
+  await modal('Font', (close) => {
+    const sel = (label: string, v: string, o: [string, string][]) => { const s = h('select', { 'aria-label': label, size: undefined }, ...o.map(([k, l]) => h('option', { value: k }, l))); if (![...s.options].some((x) => x.value === v)) s.append(h('option', { value: v }, v)); s.value = v; s.onchange = () => draw(); return { s, row: h('label', { class: 'field' }, label, s) }; };
+    const chk = (label: string, on: boolean) => { const i = h('input', { type: 'checkbox', checked: on, onchange: () => draw() }); return { i, row: h('label', {}, i, ` ${label}`) }; };
+    const face = sel('Font', f.face, FACES), style = sel('Font style', `${+f.bold}${+f.italic}`, [['00', 'Regular'], ['01', 'Italic'], ['10', 'Bold'], ['11', 'Bold italic']]), size = sel('Size', String(f.size), sizes.map((x) => [String(x), String(x)])), color = sel('Font color', f.color, COLORS);
+    const under = chk('Underline', f.underline), strike = chk('Strikethrough', f.strike), sup = chk('Superscript', f.script === 'sup'), sub = chk('Subscript', f.script === 'sub'), small = chk('Small capitals', f.caps === 'small'), all = chk('All capitals', f.caps === 'all');
+    for (const [a, b] of [[sup, sub], [sub, sup], [small, all], [all, small]]) a.i.addEventListener('change', () => { if (a.i.checked) b.i.checked = false; draw(); });
+    const pv = h('div', { class: 'fontprev' }, sample || 'Sample text AaBbCc 123');
+    const now = (): FontFormat => ({ face: face.s.value as FontFormat['face'], size: Number(size.s.value), bold: style.s.value[0] === '1', italic: style.s.value[1] === '1', underline: under.i.checked, strike: strike.i.checked, caps: all.i.checked ? 'all' : small.i.checked ? 'small' : '', script: sup.i.checked ? 'sup' : sub.i.checked ? 'sub' : '', color: color.s.value });
+    const draw = () => { const n = now(); pv.style.cssText = `font-family:${{ serif: '"Times New Roman",serif', sans: 'Arial,sans-serif', mono: '"Courier New",monospace' }[n.face]};font-size:${n.size * (n.script ? 0.7 : 1) * 1.4}pt;font-weight:${n.bold ? 700 : 400};font-style:${n.italic ? 'italic' : 'normal'};text-decoration:${[n.underline && 'underline', n.strike && 'line-through'].filter(Boolean).join(' ') || 'none'};color:#${n.color || '000'};font-variant:${n.caps === 'small' ? 'small-caps' : 'normal'};text-transform:${n.caps === 'all' ? 'uppercase' : 'none'}`; }; draw();
+    return { body: [h('div', { class: 'cols4' }, face.row, style.row, size.row, color.row), h('h3', {}, 'Effects'), h('div', { class: 'cols3' }, under.row, sup.row, small.row, strike.row, sub.row, all.row), h('h3', {}, 'Preview'), pv, h('p', { class: 'hint' }, 'IEEE papers are set in Times New Roman, 10 pt. Arial prints as Helvetica in the PDF.')],
+      actions: [plain('Cancel', close), primary('OK', () => { const n = now(); out = Object.fromEntries(Object.entries(n).filter(([k, v]) => v !== f[k as keyof FontFormat])) as Partial<FontFormat>; close(); })], onOpen: () => face.s.focus() };
+  }, 'fontdlg');
+  return out;
+}
+export const FACES: [string, string][] = [['serif', 'Times New Roman'], ['sans', 'Arial'], ['mono', 'Courier New']];
+export const COLORS: [string, string][] = [['', 'Automatic (black)'], ['FF0000', 'Red'], ['C00000', 'Dark red'], ['0000FF', 'Blue (revised text)'], ['1F4E9E', 'Dark blue'], ['00803C', 'Green'], ['C55A11', 'Orange'], ['7030A0', 'Purple'], ['808080', 'Gray']];
+
+const GROUPS: [string, string][] = [
+  ['Common', '±×÷·°µ≤≥≠≈∞→←↔⇒√∑∫∂∇Δαβγδηθλπφω−–—…½¼¾²³™®©€'],
+  ['Greek', 'αβγδεζηθικλμνξοπρςστυφχψωΓΔΘΛΞΠΣΥΦΨΩϵϑ'],
+  ['Mathematics', '+−±∓×÷·∗∘∙=≠≈≡≅≃∼∝≜<>≤≥≪≫≲≳∑∏∫∮√∂∇∞∈∉∋⊂⊃⊆⊇∩∪∖∅∀∃∧∨¬⊕⊗⊙∠⊥∥⟨⟩⌈⌉⌊⌋′″ℓℏℜℑ∴∵⋯⋮⋱¹²³⁴⁵⁶⁷⁸⁹⁰⁺⁻ⁿ₀₁₂₃₄₅₆₇₈₉'],
+  ['Circled numbers', '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳⓪❶❷❸❹❺❻❼❽❾❿➀➁➂➃➄➅➆➇➈➉'],
+  ['Arrows', '←→↑↓↔↕↖↗↘↙⇐⇒⇑⇓⇔⇕⟵⟶⟹↦⇄⇆⇌↺↻⟲⟳➔➜➤➡⬅⬆⬇➥➨➲⏎'],
+  ['Units and engineering', '°℃℉‰%µΩ℧Å∿⚡⌀⌁⚙⚛⚠☢☣♻⌂⌘№℗™®©℠½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞♂♀'],
+  ['Shapes and ticks', '■□▪▫▬▲△▼▽▶►◀◁◄◆◇◊○●◎◉◐◑◌◯◦★☆✦✧✩✪✶✱✲✳✴✵✷✸✹❖❏❐❑❒☐☑☒✓✗✘✚✝✠'],
+  ['Punctuation', '–—…‘’“”„«»‹›•·§¶†‡¡¿‽©®™€£¥¢¤ªº\u00a0\u2009'],
+  ['Letters', 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿāăąćčďđēęěğīłńňőœřśšşťůűźžż'],
+  ['For fun', '☺☹☻😀😁😂😃😉😊😍😎😐😢😭😮♥♡❤❥❣♠♤♣♧♦♢♩♪♫♬♭♮♯☀☼☁☂☃☄☾☽❄❅❆☕☘✿❀❉❋☎☏✆✈✉✂✍✌☝☚☛☜☞✎✏✐✒⚀⚁⚂⚃⚄⚅♔♕♖♗♘♙♚♛♜♝♞♟☮☯⚐⚑⚒⚓⚔⚖⚗⚜☠♨❦❧'],
+];
+/** Every symbol of the Insert Symbol window that both outputs can print. */
+export const SYMBOLS = GROUPS.map(([n, s]) => [n, [...new Set([...s])]] as [string, string[]]);
+const nameOf = (c: string) => `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
+/** Stays open, so that several symbols can go in one after the other. */
+export async function symbolDialog(put: (c: string) => void, ok: (c: string) => boolean): Promise<void> {
+  const recent = (JSON.parse(localStorage.getItem('symbols') || '[]') as string[]).filter((c) => typeof c === 'string');
+  await modal('Symbol', (close) => {
+    const grid = h('div', { class: 'symgrid', role: 'listbox', 'aria-label': 'Symbols' }), used = h('div', { class: 'symrow' }), tabs = h('div', { class: 'symtabs', role: 'tablist' }), big = h('div', { class: 'symbig' }), info = h('div', { class: 'hint' }); let cur = '';
+    const show = (c: string) => { cur = c; big.textContent = c === '\u00a0' ? '␣' : c; info.textContent = c === '\u00a0' ? 'Space that never breaks a line (Ctrl+Shift+Space)' : c === '\u2009' ? 'Thin space, for a number and its unit' : `${nameOf(c)}${ok(c) ? '' : '. The PDF has no such character.'}`; };
+    const insert = (c: string) => { put(c); const i = recent.indexOf(c); if (i >= 0) recent.splice(i, 1); recent.unshift(c); recent.length = Math.min(recent.length, 18); localStorage.setItem('symbols', JSON.stringify(recent)); last(); };
+    const cell = (c: string) => h('button', { type: 'button', title: 'Double-click to insert', 'aria-label': nameOf(c), onclick: (e: Event) => { grid.querySelector('.on')?.classList.remove('on'); (e.currentTarget as HTMLElement).classList.add('on'); show(c); }, ondblclick: () => insert(c) }, c === '\u00a0' ? '␣' : c === '\u2009' ? '' : c);
+    const last = () => used.replaceChildren(...(recent.length ? recent.map((c) => h('button', { type: 'button', title: 'Insert again', 'aria-label': nameOf(c), onclick: () => insert(c) }, c)) : [h('span', { class: 'hint' }, 'Symbols you use are kept here.')]));
+    const open = (i: number) => { [...tabs.children].forEach((b, k) => { b.classList.toggle('on', k === i); b.setAttribute('aria-selected', String(k === i)); }); grid.replaceChildren(...SYMBOLS[i][1].map(cell)); localStorage.setItem('symbolPage', String(i)); grid.scrollTop = 0; (grid.firstElementChild as HTMLElement).click(); };
+    SYMBOLS.forEach(([n], i) => tabs.append(h('button', { type: 'button', role: 'tab', onclick: () => open(i) }, n))); last();
+    grid.addEventListener('keydown', (e) => { const b = [...grid.children] as HTMLElement[], k = b.indexOf(document.activeElement as HTMLElement); if (k < 0) return; const per = Math.max(1, Math.floor(grid.clientWidth / b[0].offsetWidth)), to = { ArrowRight: k + 1, ArrowLeft: k - 1, ArrowDown: k + per, ArrowUp: k - per }[e.key]; if (to !== undefined) { e.preventDefault(); if (b[to]) { b[to].focus(); b[to].click(); } } else if (e.key === 'Enter') { e.preventDefault(); insert(cur); } });
+    return { body: [tabs, h('div', { class: 'symwrap' }, grid, h('div', { class: 'symside' }, big, info)), h('div', { class: 'lab' }, 'Recently used'), used], actions: [plain('Close', close), primary('Insert', () => insert(cur))], onOpen: () => open(Math.min(SYMBOLS.length - 1, Number(localStorage.getItem('symbolPage')) || 0)) };
+  }, 'symdlg');
+}
+export const aboutDialog = (build: string, web: boolean) => modal('About TexPaper', (close) => { const a = (t: string, u: string) => h('a', { href: u, target: '_blank', rel: 'noopener' }, t); const src = 'https://github.com/Zwl20085/ieee-paper-editor'; return {
+  body: [h('div', { class: 'about' }, h('img', { src: './icons/icon.svg', width: 64, height: 64, alt: '' }), h('div', {}, h('b', {}, 'TexPaper'), h('p', {}, 'Editor for IEEE Transactions papers'), h('p', { class: 'hint' }, `Version ${build}`))), h('p', {}, 'Your papers stay on this computer. Nothing you write is sent anywhere.'), h('p', {}, 'Free software under the ', a('GNU AGPL, version 3 or later', `${src}/blob/main/LICENSE`), '. The ', a('source code', /^[0-9a-f]{7,}$/.test(build) ? `${src}/tree/${build}` : src), ' and the ', a('notices of the parts it uses', web ? './THIRD_PARTY_NOTICES.txt' : `${src}/blob/main/THIRD_PARTY.md`), ' are open to everybody. So are the ', a('sources of LaTeX and its engine', `${src}/tree/tex-sources`), '.'), h('p', { class: 'hint' }, 'Not affiliated with or endorsed by IEEE or Microsoft.')],
+  actions: [primary('Close', close)] }; });

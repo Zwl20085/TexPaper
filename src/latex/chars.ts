@@ -1,3 +1,8 @@
+import glyphs from '../data/glyphs.json';
+export const GLYPHS = glyphs as unknown as Record<string, [number, string]>;
+/** Symbols the TeX fonts lack are drawn from an outline. */
+export const glyphOf = (c: string): string => { const k = c.codePointAt(0)!.toString(16).toUpperCase(); return Object.hasOwn(GLYPHS, k) ? k : ''; };
+
 /** Unicode ↔ LaTeX for characters people type in running text and in equations. */
 const math: Record<string, string> = {
   '≤': 'leq', '≥': 'geq', '≠': 'neq', '≈': 'approx', '≡': 'equiv', '∝': 'propto', '∞': 'infty', '→': 'rightarrow', '←': 'leftarrow',
@@ -22,7 +27,7 @@ const script = (c: string): [string, string] | null => { const a = SUP.indexOf(c
 const text: Record<string, string> = {
   '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', $: '\\$', '&': '\\&', '#': '\\#', '%': '\\%', _: '\\_',
   '^': '\\textasciicircum{}', '~': '\\textasciitilde{}', '<': '\\textless{}', '>': '\\textgreater{}', '|': '\\textbar{}',
-  '“': '``', '”': "''", '‘': '`', '’': "'", '`': '\\textasciigrave{}', '–': '--', '—': '---', '…': '\\ldots{}', '\u00a0': '~', '\u202f': '\\,', '\u2009': '\\,', '\u00ad': '\\-', '\u200b': '',
+  '“': '``', '”': "''", '‘': '`', '’': "'", '`': '\\textasciigrave{}', '–': '--', '—': '---', '…': '\\ldots{}', '\u00a0': '~', '\u202f': '\\,', '\u2003': '\\quad{}', '\u2009': '\\,', '\u00ad': '\\-', '\u200b': '',
   '°': '\\textdegree{}', '±': '\\textpm{}', '×': '\\texttimes{}', '÷': '\\textdiv{}', µ: '\\textmu{}', '·': '\\textperiodcentered{}', '•': '\\textbullet{}',
   '©': '\\textcopyright{}', '®': '\\textregistered{}', '™': '\\texttrademark{}', '€': '\\texteuro{}', '§': '\\S{}', '¶': '\\P{}', '†': '\\dag{}', '‡': '\\ddag{}', '‰': '\\textperthousand{}',
   '½': '\\textonehalf{}', '¼': '\\textonequarter{}', '¾': '\\textthreequarters{}', '²': '\\textsuperscript{2}', '³': '\\textsuperscript{3}', '¹': '\\textsuperscript{1}', '″': '\\ensuremath{^{\\prime\\prime}}',
@@ -60,16 +65,18 @@ export function escapeText(s: string, unsupported?: Set<string>): string {
     if (Object.hasOwn(text, c)) { out = add(out, text[c]); continue; }
     if (known(c)) { out = add(out, c); continue; }
     if (/\s/.test(c)) { out += ' '; continue; }
+    const gl = glyphOf(c); if (gl) { out += `\\usym{${gl}}`; if (cs[i + 1] === '\ufe0e' || cs[i + 1] === '\ufe0f') i++; continue; }
     const sc = script(c); if (sc) { out += `\\typed[\\text${sc[0]}{${sc[1] === '-' ? '\\ensuremath{-}' : sc[1]}}]{${c}}`; continue; }
     const sub = substitute(c); if (sub !== null) { out += `\\typed[{${escapeText(sub)}}]{${c}}`; continue; }
     // The file keeps characters the PDF font lacks, so saving never loses them.
     let run = c; unsupported?.add(c); while (cs[i + 1] && cs[i + 1] > '\u017f' && !known(cs[i + 1]) && !(cs[i + 1] in GREEK) && !/\s/.test(cs[i + 1]) && !script(cs[i + 1]) && substitute(cs[i + 1]) === null) { run += cs[++i]; unsupported?.add(cs[i]); }
     out += `\\typed{${run}}`;
   }
-  return breakable(out.replace(/ {2,}/g, ' '));
+  // Several typed spaces stay several: the first is an ordinary space, the others are control spaces.
+  return breakable(out.replace(/ {2,}/g, (x) => ' ' + '\\ '.repeat(x.length - 1)));
 }
 /** Lets long addresses and part numbers wrap inside a narrow column. */
-const breakable = (s: string) => s.replace(/[^\s~]{24,}/g, (w) => (/\\(ensuremath|typed|text(gk|super|sub))/.test(w) ? w : w.replace(/(\\_|[/@.?=]|\\&)(?=[A-Za-z0-9])/g, '$1\\allowbreak ')));
+const breakable = (s: string) => s.replace(/[^\s~]{24,}/g, (w) => (/\\(ensuremath|typed|usym|text(gk|super|sub))/.test(w) ? w : w.replace(/(\\_|[/@.?=]|\\&)(?=[A-Za-z0-9])/g, '$1\\allowbreak ')));
 
 const IN_TEXT = /\\(?:text|mbox|hbox|textrm|textbf|textit|textnormal|textsf)\s*\{/y;
 /** Equation source with Unicode replaced by commands pdfTeX knows. */
@@ -100,7 +107,7 @@ export const commandChars: Record<string, string> = {
   textdegree: '°', degree: '°', textpm: '±', texttimes: '×', textdiv: '÷', textmu: 'µ', textperiodcentered: '·', textbullet: '•', textcopyright: '©', copyright: '©', textperthousand: '‰', textasciidieresis: '¨', textasciimacron: '¯', textasciiacute: '´',
   textregistered: '®', texttrademark: '™', texteuro: '€', S: '§', P: '¶', dag: '†', ddag: '‡', textonehalf: '½', textonequarter: '¼', textthreequarters: '¾', textohm: 'Ω',
   textendash: '–', textemdash: '—', textquotedblleft: '“', textquotedblright: '”', textquoteleft: '‘', textquoteright: '’', textquotesingle: "'", textunderscore: '_',
-  aa: 'å', AA: 'Å', ae: 'æ', AE: 'Æ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', ss: 'ß', oe: 'œ', OE: 'Œ', i: 'ı', j: 'ȷ', LaTeX: 'LaTeX', TeX: 'TeX',
+  quad: '\u2003', aa: 'å', AA: 'Å', ae: 'æ', AE: 'Æ', o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', ss: 'ß', oe: 'œ', OE: 'Œ', i: 'ı', j: 'ȷ', LaTeX: 'LaTeX', TeX: 'TeX',
 };
 export const mathChars: Record<string, string> = {
   ...Object.fromEntries(Object.entries(math).filter(([, m]) => m !== '-').reverse().map(([c, m]) => [m, c])),

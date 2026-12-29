@@ -47,7 +47,7 @@ export function nodeViews(assets: Assets, onEditMath: (pos: number) => void, onE
   }
   class RawView implements NodeView {
     dom: HTMLElement; constructor(public node: PMNode, _v: EditorView, getPos: () => number | undefined) {
-      this.dom = el(node.isInline ? 'code' : 'pre', 'raw'); this.dom.textContent = node.attrs.latex; this.dom.title = 'LaTeX code. Double-click to edit.';
+      this.dom = el(node.isInline ? 'code' : 'pre', 'raw'); this.dom.textContent = node.attrs.latex; this.dom.title = 'LaTeX code. Double-click to edit.'; const br = /^\s*\\(clearpage|cleardoublepage|newpage)\s*$/.exec(node.attrs.latex)?.[1]; if (br && !node.isInline) { this.dom.classList.add('brk'); this.dom.dataset.brk = br === 'newpage' ? 'Column break' : 'Page break'; this.dom.title = ''; }
       this.dom.addEventListener('dblclick', (e) => { e.preventDefault(); const p = getPos(); if (p !== undefined) onEditRaw(p); });
     }
     update(n: PMNode) { if (n.type !== this.node.type) return false; this.node = n; if (this.dom.textContent !== n.attrs.latex) this.dom.textContent = n.attrs.latex; return true; }

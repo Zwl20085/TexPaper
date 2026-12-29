@@ -33,8 +33,16 @@ export function stripComments(s: string): string {
   }).join('\n').replace(/\u0000\n?/g, '').replace(/\u0001(?=\n[ \t]*\n)/g, '').replace(/\u0001\n[ \t]*/g, '').replace(/\u0001/g, '');
 }
 
+const NAMED: Record<string, string> = { red: 'FF0000', green: '00FF00', cyan: '00FFFF', magenta: 'FF00FF', yellow: 'FFFF00', orange: 'FF8000', purple: 'BF0040', brown: 'BF8040', teal: '008080', violet: '800080', gray: '808080', darkgray: '404040', lightgray: 'BFBFBF', olive: '808000', pink: 'FFBFBF', lime: 'BFFF00' };
+/** The mark for a colour, or null for black. Blue is the mark for revised text. */
+function colorMark(mode: string | null, col: string): Mark | null {
+  let hex = NAMED[col.trim()] ?? ''; const v = col.split(',').map(Number);
+  if (mode === 'HTML' && /^[0-9a-f]{6}$/i.test(col.trim())) hex = col.trim().toUpperCase(); else if (mode === 'rgb' || mode === 'RGB') hex = v.map((x) => Math.round(x * (mode === 'rgb' ? 255 : 1)).toString(16).padStart(2, '0')).join('').toUpperCase(); else if (mode === 'gray') hex = Math.round(v[0] * 255).toString(16).padStart(2, '0').repeat(3).toUpperCase();
+  if (hex === '000000' || col.trim() === 'black') return null; return /^[0-9A-F]{6}$/.test(hex) ? M.color.create({ hex }) : M.revised.create();
+}
 const STYLE: Record<string, () => Mark> = {
   textbf: () => M.strong.create(), textit: () => M.em.create(), emph: () => M.em.create(), textsl: () => M.em.create(), IEEEmembership: () => M.em.create(),
+  textsf: () => M.sans.create(), textsc: () => M.smallcaps.create(), uppercase: () => M.allcaps.create(), MakeUppercase: () => M.allcaps.create(), strike: () => M.strike.create(), strikex: () => M.strike.create(), sout: () => M.strike.create(), st: () => M.strike.create(),
   underline: () => M.underline.create(), uline: () => M.underline.create(), ul: () => M.underline.create(), ulx: () => M.underline.create(), textsuperscript: () => M.sup.create(), textsubscript: () => M.sub.create(), texttt: () => M.code.create(),
 };
 /** Equation source as the editor keeps it: without the wrappers our own export adds. */
@@ -45,7 +53,7 @@ const LAYOUT = /^\s*(?:\\(?:(?:clearpage|cleardoublepage|newpage|vfill|smallskip
 const PAD = String.raw`(?:\\phantom\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})+`, LEADPAD = new RegExp(`^(\\\\textbf\\{)?${PAD}`), TAILPAD = new RegExp(`${PAD}(\\}?)$`);
 export const safeKey = (k: string) => k.trim().replace(/[\\{}%#~^$&,\s]+/g, '-').replace(/^-+|-+$/g, '') || 'ref';
 const SWITCH: Record<string, () => Mark> = { bf: STYLE.textbf, bfseries: STYLE.textbf, it: STYLE.textit, itshape: STYLE.textit, em: STYLE.textit, tt: STYLE.texttt, ttfamily: STYLE.texttt };
-const TRANSPARENT = new Set(['mbox', 'hbox', 'textrm', 'textnormal', 'textsc', 'textsf', 'text', 'uppercase', 'MakeUppercase', 'protect', 'centerline']);
+const TRANSPARENT = new Set(['mbox', 'hbox', 'textrm', 'textnormal', 'text', 'protect', 'centerline']);
 const IGNORED = new Set(['centering', 'noindent', 'indent', 'small', 'footnotesize', 'scriptsize', 'normalsize', 'large', 'Large', 'tiny', 'maketitle', 'newpage', 'clearpage', 'IEEEpeerreviewmaketitle',
   'hfill', 'hfil', 'vfill', 'smallskip', 'medskip', 'bigskip', 'balance', 'relax', 'leavevmode', 'par', 'rm', 'normalfont', 'upshape', 'mdseries', 'raggedright', 'raggedleft', 'arraybackslash', 'allowbreak', 'unskip', 'ignorespaces', 'selectfont', 'sloppy', 'IEEEQED', 'suppressfloats', 'break', 'nobreak', '/']);
 const IGNORED_ARG = new Set(['vspace', 'hspace', 'vskip', 'pagestyle', 'thispagestyle', 'bibliographystyle', 'label', 'pagenumbering', 'IEEEoverridecommandlockouts', 'enlargethispage', 'hyphenation']);
@@ -78,7 +86,7 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
     if (cmd === '(') { const e = s.indexOf('\\)', i); const end = e < 0 ? s.length : e; push(N.inline_math.create({ latex: mathSrc(s.slice(i, end)) })); i = end + 2; continue; }
     if ('{}$&#%_'.includes(cmd)) { buf += cmd; continue; }
     if (cmd === ',' || cmd === ';' || cmd === ':') { buf += '\u2009'; continue; }
-    if (cmd === ' ' || cmd === '\n') { buf += ' '; continue; }
+    if (cmd === ' ' || cmd === '\n') { buf += SPACE; continue; }
     if (cmd === '-' || cmd === '/' || cmd === '!' || cmd === '@') continue;
     if (cmd in accents && (!word || s[i] === '{' || spaced)) {
       const [g, e] = arg(s, i); const base = { '\\i': 'i', '\\j': 'j' }[g] ?? plainFromLatex(g); buf += ((base[0] ?? '') + accents[cmd]).normalize('NFC') + base.slice(1); i = e; continue;
@@ -93,8 +101,9 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
     if (cmd in commandChars) { buf += commandChars[cmd]; if (s.startsWith('{}', i)) i += 2; continue; }
     if (cmd in STYLE) { const [g, e] = arg(s, i); sub(g, STYLE[cmd]().addToSet(cur)); i = e; continue; }
     if (cmd in SWITCH) { flush(); cur = SWITCH[cmd]().addToSet(cur); continue; }
-    if (cmd === 'textcolor') { const [, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, M.revised.create().addToSet(cur)); i = e; continue; }
-    if (cmd === 'color') { const [col, e] = arg(s, i); flush(); if (col !== 'black') cur = M.revised.create().addToSet(cur); i = e; continue; }
+    if (cmd === 'usym') { const [g, e] = arg(s, i); const p = parseInt(g, 16); buf += p > 31 && p < 0x110000 ? String.fromCodePoint(p) : ''; i = e; continue; }
+    if (cmd === 'textcolor') { const [mode, e0] = opt(s, i); const [col, e1] = arg(s, e0); const [g, e] = arg(s, e1); const k = colorMark(mode, col); sub(g, k ? k.addToSet(cur) : cur); i = e; continue; }
+    if (cmd === 'color') { const [mode, e0] = opt(s, i); const [col, e] = arg(s, e0); flush(); const k = colorMark(mode, col); if (k) cur = k.addToSet(cur); i = e; continue; }
     if (cmd === 'shortstart') { if (s.startsWith('{}', i)) i += 2; continue; }
     if (cmd === 'IEEEPARstart') { const [a, e1] = arg(s, i); const [b, e] = arg(s, e1); sub(a + b, cur); i = e; continue; }
     if (cmd === 'ensuremath') {
@@ -131,7 +140,9 @@ function endMath(s: string, i: number): number {
   let d = 0; for (; i < s.length; i++) { if (s[i] === '\\') i++; else if (s[i] === '{') d++; else if (s[i] === '}') d--; else if (s[i] === '$' && d <= 0) return i; }
   return s.length;
 }
-export const plainFromLatex = (s: string) => inlineFromLatex(s).map((n) => n.isText ? n.text : n.type.name === 'inline_math' ? n.attrs.latex : '').join('').trim();
+export const plainFromLatex = (s: string) => inlineFromLatex(s).map((n) => n.isText ? n.text : n.type.name === 'inline_math' ? n.attrs.latex : '').join('').replaceAll(SPACE, ' ').trim();
+/** A control space, until ordinary runs of spaces have been collapsed. */
+const SPACE = '\ue5a0';
 
 function trimmed(nodes: PMNode[]): Fragment {
   const a = [...nodes];
@@ -144,7 +155,7 @@ function trimmed(nodes: PMNode[]): Fragment {
   };
   fix(0, /^[ \n]+/); fix(-1, /[ \n]+$/);
   // Collapse double spaces left where commands were dropped.
-  return Fragment.fromArray(a.map((n) => (n.isText ? schema.text(n.text!.replace(/ {2,}/g, ' '), n.marks) : n)));
+  return Fragment.fromArray(a.map((n) => (n.isText ? schema.text(n.text!.replace(/ {2,}/g, ' ').replaceAll(SPACE, ' '), n.marks) : n)));
 }
 const inl = (s: string) => { const f = trimmed(inlineFromLatex(s)); let out = Fragment.empty; f.forEach((n) => { out = out.append(Fragment.from(n)); }); return out; };
 
@@ -245,7 +256,7 @@ function caption(body: string, labels: Map<string, string>, prefix: string) {
   for (const m of body.matchAll(/\\label\s*\{([^}]*)\}/g)) labels.set(m[1], id);
   return { id, content };
 }
-const subText = (t: string) => inlineFromLatex(t.replace(/\\label\s*\{[^}]*\}/g, '')).map((n) => (n.isText ? n.text : n.type.name === 'inline_math' ? `$${n.attrs.latex}$` : '')).join('').trim();
+const subText = (t: string) => inlineFromLatex(t.replace(/\\label\s*\{[^}]*\}/g, '')).map((n) => (n.isText ? n.text : n.type.name === 'inline_math' ? `$${n.attrs.latex}$` : '')).join('').replaceAll(SPACE, ' ').trim();
 function figureNode(body: string, wide: boolean, labels: Map<string, string>, asset: (p: string) => string): PMNode | null {
   if (/\\begin\{(tikzpicture|algorithm|tabular)/.test(body) || !/\\includegraphics/.test(body) && body.replace('\\fbox{\\rule{0pt}{1in}\\hspace{2in}}', '').replace(/\\(caption|label)\b\s*(\[[^\]]*\])?\{([^{}]|\{([^{}]|\{[^{}]*\})*\})*\}|\\\w+|\[\w+\]/g, '').trim()) return null;
   const cap = caption(body, labels, 'fig'); const images: FigImage[] = []; const full = wide ? 516 : 252;
@@ -302,7 +313,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
 
   const bibitems: PMNode[] = [], bios: PMNode[] = []; const cited: string[] = [];
   let appendix = false, wantBib = false;
-  const paras = (t: string, out: PMNode[]) => { for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) { const [u, tc] = takeChange(p); if (LAYOUT.test(u)) { out.push(N.raw_block.create({ latex: u.trim(), tc })); continue; } const f = inl(u); if (f.size) out.push(N.paragraph.create({ tc }, f)); } };
+  const paras = (t: string, out: PMNode[]) => { for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) { const [u, tc] = takeChange(p); if (LAYOUT.test(u)) { out.push(N.raw_block.create({ latex: u.trim(), tc })); continue; } if (/^\s*\\emptyline\s*$/.test(u)) { out.push(N.paragraph.create({ tc })); continue; } const f = inl(u); if (f.size) out.push(N.paragraph.create({ tc }, f)); } };
 
   function blocks(s: string, inList = false): PMNode[] {
     const out: PMNode[] = []; let textStart = 0, i = 0; let pending: { tc: Change; at: number } | null = null;

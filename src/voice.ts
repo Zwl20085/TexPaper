@@ -45,17 +45,32 @@ function find(units: Unit[], p: Place): number {
   units.forEach((u) => { const v = words(u.text.slice(0, HEAD * 2)); let n = 0; for (const x of w) if (v.has(x)) n++; if (n / w.size > top) { top = n / w.size; best = u.at; } }); return best;
 }
 
-/** A recording with its places as positions in the open paper. They move along with every edit. */
-export interface Live { note: Note; at: number[]; a: number[]; b: number[] }
-function live(note: Note, doc: PMNode): Live { const l: Live = { note, at: note.places.map(() => -1), a: note.track.map(() => -1), b: note.track.map(() => -1) }; settle(l, doc); return l; }
+/** A recording with its places as positions in the open paper. They move along with every edit; `places` and `track` are the recording's own until an edit takes words into another paragraph, or a passage away. */
+export interface Live { note: Note; places: Place[]; track: Look[]; at: number[]; a: number[]; b: number[] }
+function live(note: Note, doc: PMNode): Live { const l: Live = { note, places: note.places, track: note.track, at: note.places.map(() => -1), a: note.track.map(() => -1), b: note.track.map(() => -1) }; settle(l, doc); return l; }
 /** Looks for the places that are lost: a paragraph may have been cut and pasted elsewhere, or have come back with Undo. */
 function settle(l: Live, doc: PMNode) {
-  const gone = new Set<number>(); l.note.places.forEach((p, i) => { if (l.at[i] < 0 && (l.at[i] = find(unitsOf(doc), p)) >= 0) gone.add(i); }); if (!gone.size) return;
-  l.note.track.forEach(([, p, from, to], k) => { if (!gone.has(p)) return; const u = unitAt(doc, l.at[p]), end = u?.node.isTextblock ? u.text.length : 0; l.a[k] = from < 0 ? -1 : l.at[p] + Math.min(from, end); l.b[k] = from < 0 ? -1 : l.at[p] + Math.min(Math.max(from, to), end); });
+  const back = new Set<number>(); l.places.forEach((p, i) => { if (l.at[i] < 0 && (l.at[i] = find(unitsOf(doc), p)) >= 0) back.add(i); }); if (!back.size) return;
+  l.track.forEach(([, p, from, to], k) => { if (!back.has(p) || l.a[k] >= 0 || from < 0) return; const u = unitAt(doc, l.at[p]), end = u?.node.isTextblock ? u.text.length : 0; l.a[k] = l.at[p] + Math.min(from, end); l.b[k] = l.at[p] + Math.min(Math.max(from, to), end); });
 }
 function moved(l: Live, m: Mapping, before: PMNode, doc: PMNode): Live {
-  const at = l.at.map((p) => { if (p < 0) return p; if (!before.resolve(p).parent.isTextblock) { const r = m.mapResult(p, 1); return r.deleted ? -1 : r.pos; } const q = m.map(p, -1), $q = doc.resolve(q); return $q.parent.isTextblock ? $q.start() : -1; });
-  const part = (list: number[], side: number) => list.map((x, k) => (x < 0 || at[l.note.track[k][1]] < 0 ? -1 : m.map(x, side))), a = part(l.a, 1), b = part(l.b, -1).map((x, k) => Math.max(x, a[k])); return { note: l.note, at, a, b };
+  const text = (p: number) => { const $p = doc.resolve(p); return $p.parent.isTextblock ? $p.start() : -1; }, places = [...l.places], track = [...l.track];
+  const at = l.at.map((p, i) => {
+    if (p < 0) return p; let q: number; if (before.resolve(p).parent.isTextblock) q = text(m.map(p, -1)); else { const r = m.mapResult(p, 1); q = r.deleted ? -1 : r.pos; }
+    // Remembered as it was last, not as it was when it was recorded: it may come back somewhere else.
+    if (q < 0) { const u = unitsOf(before), n = u.findIndex((x) => x.at === p); if (n >= 0) places[i] = placeOf(n, u[n]); } return q;
+  });
+  const a = [...l.a], b = [...l.b]; track.forEach((t, k) => {
+    const x = l.a[k], y = l.b[k]; if (x < 0) return; let p = m.map(x, 1), q = m.map(y, -1), gone = x === y ? m.mapResult(x, 1).deletedAcross && at[t[1]] < 0 : false;
+    // Other words in place of the marked ones take over the mark.
+    if (x < y && q <= p) { p = m.map(x, -1); q = m.map(y, 1); gone = q <= p; } const start = gone ? -1 : text(p);
+    if (start < 0) { a[k] = b[k] = -1; track[k] = at[t[1]] < 0 ? [t[0], t[1], x - l.at[t[1]], y - l.at[t[1]], t[4]] : [t[0], t[1], -1, -1, t[4]]; return; }
+    a[k] = p; b[k] = Math.max(p, q); if (start === at[t[1]]) return;
+    // The words are in another paragraph now, after Enter before them or when two were joined.
+    let n = at.indexOf(start); if (n < 0) { n = at.push(start) - 1; places.push({ i: 0, x: '' }); } track[k] = [t[0], n, t[2], t[3], t[4]];
+  });
+  // Dragged elsewhere in one step, or pasted now.
+  const r = { note: l.note, places, track, at, a, b }; if (at.some((p, i) => p < 0 && (l.at[i] >= 0 || doc.content.size - before.content.size > 3))) settle(r, doc); return r;
 }
 
 interface VoiceState { live: Map<string, Live>; show: { id: string; k: number } | null }
@@ -76,16 +91,16 @@ export const voicePlugin = () => new Plugin<VoiceState>({
 });
 /** What the speaker was at: the block, and the words in it. Null when that part of the paper is gone. */
 export function whereIs(s: EditorState, id: string, k: number): { unit: Unit; from: number; to: number; sure: boolean } | null {
-  const l = voiceKey.getState(s)?.live.get(id), look = l?.note.track[k]; if (!l || !look) return null; if (l.at[look[1]] < 0) settle(l, s.doc); if (l.at[look[1]] < 0) return null; const unit = unitAt(s.doc, l.at[look[1]]); if (!unit) return null;
+  const l = voiceKey.getState(s)?.live.get(id), look = l?.track[k]; if (!l || !look) return null; const p = look[1]; if (l.at[p] < 0) settle(l, s.doc); if (l.at[p] < 0) return null; const unit = unitAt(s.doc, l.at[p]); if (!unit) return null;
   let from = l.a[k], to = l.b[k]; if (from < 0 || !unit.node.isTextblock) return { unit, from: unit.at, to: unit.at, sure: !!look[4] };
-  // A single spot shows as the word around it.
-  if (from === to) { const t = unit.text, c = (i: number) => /[^\s]/.test(t[i] ?? ' '); let a = Math.min(from - unit.at, t.length), b = a; if (!c(a) && !c(a - 1)) while (a < t.length && !c(a)) b = ++a; while (c(a - 1)) a--; while (c(b)) b++; from = unit.at + a; to = unit.at + b; }
+  // A single spot shows as the word around it, and a part of a word as the whole.
+  const t = unit.text, c = (i: number) => /[^\s]/.test(t[i] ?? ' '); let a = Math.min(from - unit.at, t.length), b = Math.max(a, Math.min(to - unit.at, t.length)); if (a === b && !c(a) && !c(a - 1)) while (a < t.length && !c(a)) b = ++a; const one = a === b, w = (i: number) => (one ? c(i) : /[\p{L}\p{N}]/u.test(t[i] ?? ' ')); if (one || w(a)) while (w(a - 1)) a--; if (one || w(b - 1)) while (w(b)) b++; from = unit.at + a; to = unit.at + b;
   return { unit, from, to, sure: !!look[4] };
 }
 /** The paper with every place written down as it is now; this is what goes into a file. */
 export function freshen(s: EditorState): PMNode {
   const v = voiceKey.getState(s), old = notesOf(s.doc); if (!v || !old.length) return s.doc; const units = unitsOf(s.doc), index = new Map(units.map((u, i) => [u.at, i]));
-  const voice = old.map((n) => { const l = v.live.get(n.id); if (!l) return n; settle(l, s.doc); const at = l.at.map((p) => index.get(p) ?? -1); return { ...n, places: n.places.map((p, i) => (at[i] < 0 ? p : placeOf(at[i], units[at[i]]))), track: n.track.map((t, k): Look => (at[t[1]] < 0 || l.a[k] < 0 ? t : [t[0], t[1], l.a[k] - l.at[t[1]], l.b[k] - l.at[t[1]], t[4]])) }; });
+  const voice = old.map((n) => { const l = v.live.get(n.id); if (!l) return n; settle(l, s.doc); const at = l.at.map((p) => index.get(p) ?? -1); return { ...n, places: l.places.map((p, i) => (at[i] < 0 ? p : placeOf(at[i], units[at[i]]))), track: l.track.map((t, k): Look => { if (at[t[1]] < 0 || l.a[k] < 0) return t; const o = l.at[t[1]], end = units[at[t[1]]].text.length, a = Math.min(l.a[k] - o, end); return [t[0], t[1], a, Math.max(a, Math.min(l.b[k] - o, end)), t[4]]; }) }; });
   return JSON.stringify(voice) === JSON.stringify(old) ? s.doc : s.doc.type.create({ ...s.doc.attrs, voice }, s.doc.content);
 }
 

@@ -26,6 +26,20 @@ test('a deleted passage is gone, and comes back with its text', () => {
   let s = state(withNote(paper(A, B, C), spoken(paper(A, B, C)))); const u = at(s.doc, 'second'); s = s.apply(s.tr.delete(u.at - 1, u.at - 1 + u.node.nodeSize)); expect(said(s, 1)).toBeNull(); expect(said(s, 2)).toBe('measured');
   s = s.apply(s.tr.insert(at(s.doc, 'measured').at - 1 + at(s.doc, 'measured').node.nodeSize, P(B))); expect(said(s, 1)).toBe('control loop');
 });
+const start = () => state(withNote(paper(A, B, C), spoken(paper(A, B, C)))), saved = (s: EditorState) => state(freshen(s));
+const cut = (s: EditorState) => { const u = at(s.doc, 'second'), n = u.node, t = s.apply(s.tr.delete(u.at - 1, u.at - 1 + n.nodeSize)), e = at(t.doc, 'measured'); return t.apply(t.tr.insert(e.at - 1 + e.node.nodeSize, n)); }, grow = (s: EditorState) => s.apply(s.tr.insertText('so called ', at(s.doc, 'second').at + 32));
+test('a full stop after a marked word is not marked', () => { const d = paper(A, 'It is in use. Then more.', C), n = spoken(paper(A, B, C)), i = unitsOf(d).findIndex((u) => u.text.includes('in use')); expect(said(state(withNote(d, { ...n, places: [{ i, x: 'It is in use. Then more.' }], track: [[0, 0, 9, 12, 1]] })), 0)).toBe('use'); });
+test('Enter before the marked words: the mark goes with them, also when that half is moved', () => {
+  let s = start(); s = s.apply(s.tr.split(at(s.doc, 'second').at + 19)); for (const x of [s, saved(s)]) { expect([0, 1, 2].map((k) => said(x, k))).toEqual(['converter', 'control loop', 'measured']); expect(whereIs(x, 'n1', 1)!.unit.text).toMatch(/^explains|^s the/); }
+  const u = whereIs(s, 'n1', 1)!.unit; let t = s.apply(s.tr.delete(u.at - 1, u.at - 1 + u.node.nodeSize)); t = t.apply(t.tr.insert(at(t.doc, 'converter').at - 1, u.node)); expect(said(t, 1)).toBe('control loop'); expect(said(saved(t), 1)).toBe('control loop');
+  s = s.apply(s.tr.join(u.at - 1)); expect(said(s, 1)).toBe('control loop'); expect(said(saved(s), 1)).toBe('control loop'); const w = saved(s); expect(freshen(w)).toBe(w.doc);
+});
+const drag = (s: EditorState) => { const u = at(s.doc, 'second'), tr = s.tr.delete(u.at - 1, u.at - 1 + u.node.nodeSize); return s.apply(tr.insert(at(tr.doc, 'converter').at - 1, u.node)); };
+test('a paragraph that is changed and moved, in either order', () => { for (const s of [grow(drag(start())), drag(grow(start())), grow(cut(start())), cut(grow(start())), cut(grow(cut(start())))]) { expect(said(s, 1)).toBe('control loop'); expect(said(saved(s), 1)).toBe('control loop'); } });
+test('other words for the marked ones take over the mark; with the words gone, the paragraph is meant', () => {
+  const s = start(), p = at(s.doc, 'second').at + 32; expect(said(s.apply(s.tr.insertText('feedback', p, p + 12)), 1)).toBe('feedback'); let t = s.apply(s.tr.insertText('f', p, p + 12)); for (const [i, c] of [...'eedback'].entries()) t = t.apply(t.tr.insertText(c, p + 1 + i)); expect(said(t, 1)).toBe('feedback');
+  t = s.apply(s.tr.delete(p, p + 12)); for (const x of [t, saved(t)]) { expect(said(x, 1)).toBe(''); expect(whereIs(x, 'n1', 1)!.unit.text).toMatch(/^A second/); }
+});
 test('the file keeps sound and places; a project for the journal has neither', async () => {
   const d = withNote(paper(A, B, C), spoken(paper(A, B, C))), blob = await toZip(d, sound()), a = new Assets(), r = await openFile(new File([blob], 'x.texpaper'), a); expect(notesOf(r.doc)).toEqual(notesOf(d)); expect([...a.get('voice-n1.webm')!.data]).toEqual([1, 2, 3]); expect(said(state(r.doc), 1)).toBe('control loop');
   expect(new Uint8Array(await (await toZip(r.doc, a)).arrayBuffer())).toEqual(new Uint8Array(await blob.arrayBuffer())); const z = await JSZip.loadAsync(await (await toZip(d, sound(), false)).arrayBuffer()); expect(Object.keys(z.files)).toEqual(['main.tex']);

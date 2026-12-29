@@ -34,7 +34,7 @@ export function wordsOf(b: PMNode): Word[] {
   cache.set(b, out); return out;
 }
 const SKIP = new Set(['authors', 'bibitem', 'bio_name', 'thanks']);
-export function blocksOf(doc: PMNode, f: (n: PMNode, pos: number) => void) { doc.descendants((n, p) => { if (SKIP.has(n.type.name)) return false; if (n.isTextblock) { f(n, p); return false; } return !n.isAtom; }); }
+export function blocksOf(doc: PMNode, f: (n: PMNode, pos: number) => void) { doc.descendants((n, p) => { if (SKIP.has(n.type.name)) return false; if (n.type.name === 'nomenclature') { n.descendants((x, o, _p, i) => { if (x.type.name === 'table_cell' && !i) return false; if (x.isTextblock) { f(x, p + 1 + o); return false; } return true; }); return false; } if (n.isTextblock) { f(n, p); return false; } return !n.isAtom; }); }
 /** Names from the author line and the reference list are not slips. */
 function names(doc: PMNode): Set<string> { const s = new Set<string>(); doc.forEach((n) => { if (['authors', 'bibliography', 'thanks', 'biography'].includes(n.type.name)) for (const w of n.textContent.matchAll(/[A-ZÀ-ɏ][A-Za-zÀ-ɏ]{2,}/g)) s.add(w[0]); }); return s; }
 

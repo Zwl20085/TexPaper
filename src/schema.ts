@@ -109,6 +109,12 @@ const nodes: Record<string, NodeSpec> = {
     parseDOM: [{ tag: 'div[data-node=table]', getAttrs: (d) => { const e = d as HTMLElement; return { id: e.dataset.id ?? '', wide: e.dataset.wide === 'true', look: e.dataset.look ?? (e.dataset.grid === 'true' ? 'grid' : 'three'), fit: e.dataset.fit ?? 'content', size: Number(e.dataset.size) || 8 }; } }],
     toDOM: (n) => ['div', { 'data-node': 'table', class: 'tb', 'data-id': n.attrs.id, 'data-wide': String(n.attrs.wide), 'data-look': n.attrs.look, 'data-fit': n.attrs.fit, 'data-size': n.attrs.size, style: `--ts:${n.attrs.size}pt`, ...tcAttrs(n.attrs.tc) }, 0],
   },
+  /** Symbols and their meanings, see nomen.ts. `kind` has no default on purpose: loose cells on the clipboard must never be wrapped into such a list. */
+  nomenclature: {
+    group: 'block', content: 'table', isolating: true, attrs: { kind: {}, tc: { default: null } },
+    parseDOM: [{ tag: 'div[data-node=nomenclature]', getAttrs: () => ({ kind: 'symbols' }) }],
+    toDOM: (n) => ['div', { 'data-node': 'nomenclature', class: 'nom', ...tcAttrs(n.attrs.tc) }, 0],
+  },
   caption: {
     content: 'inline*', defining: true, isolating: true, selectable: false,
     parseDOM: [{ tag: 'figcaption' }], toDOM: () => ['figcaption', { 'data-placeholder': 'Caption' }, 0],

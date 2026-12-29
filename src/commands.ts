@@ -97,7 +97,7 @@ export function setStyle(s: StyleName): Command {
 }
 export function currentStyle(state: EditorState): string {
   const { $from } = state.selection; const p = $from.parent; if (p.type === N.heading) return p.attrs.style === 'num' ? `h${p.attrs.level}` : p.attrs.style;
-  return p.type === N.paragraph && inBody(state) && $from.node(1).type !== N.table_block ? 'body' : '';
+  return p.type === N.paragraph && inBody(state) && $from.node(1).type !== N.table_block && $from.node(1).type !== N.nomenclature ? 'body' : '';
 }
 export function toggleList(type: NodeType): Command {
   return (state, dispatch) => {
@@ -230,7 +230,7 @@ export const SIZES = [6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24];
 export const growSize = (d: 1 | -1): Command => (state, dispatch) => { const s = fontSize(state), next = d > 0 ? SIZES.find((x) => x > s) : SIZES.findLast((x) => x < s); return next ? setSize(next)(state, dispatch) : false; };
 
 /** The body paragraphs in the selection. Text in cells and front matter keeps the journal's format. */
-export function paragraphs(state: EditorState): number[] { const out: number[] = []; const { from, to } = state.selection; state.doc.nodesBetween(from, to, (n, p, parent) => { if (n.type === N.table_block || n.type === N.thanks) return false; if (n.type === N.paragraph && parent?.type.name !== 'thanks') out.push(p); return !n.isTextblock; }); return out; }
+export function paragraphs(state: EditorState): number[] { const out: number[] = []; const { from, to } = state.selection; state.doc.nodesBetween(from, to, (n, p, parent) => { if (n.type === N.table_block || n.type === N.nomenclature || n.type === N.thanks) return false; if (n.type === N.paragraph && parent?.type.name !== 'thanks') out.push(p); return !n.isTextblock; }); return out; }
 export const setPara = (attrs: Partial<ParaFormat>): Command => (state, dispatch) => { const l = paragraphs(state); if (!l.length) return false; if (dispatch) { let tr = state.tr; for (const p of l) for (const [k, v] of Object.entries(attrs)) if (state.doc.nodeAt(p)!.attrs[k] !== v) tr = tr.setNodeAttribute(p, k, v); if (tr.docChanged) dispatch(tr); } return true; };
 export const paraOf = (state: EditorState): ParaFormat | null => { const p = paragraphs(state)[0]; return p === undefined ? null : state.doc.nodeAt(p)!.attrs as ParaFormat; };
 export const alignText = (a: 'left' | 'center' | 'right' | 'justify'): Command => (state, dispatch) => (isInTable(state) ? a !== 'justify' && setAlign(a)(state, dispatch) : setPara({ align: a === 'justify' ? null : a })(state, dispatch));

@@ -2,6 +2,7 @@ import { Fragment, type Mark, type Node as PMNode } from 'prosemirror-model';
 import { schema, newId, type Change, type FigImage } from '../schema';
 import { accents, commandChars, fromGreekKeys, mathChars } from './chars';
 import { citesAt, citeText, computeNumbering, refText } from '../numbering';
+import { groupRow, makeNomen, symbolRow } from '../nomen';
 import { DEFAULT_LAYOUT, slim, splitJournal, type Layout } from '../layout';
 
 const N = schema.nodes, M = schema.marks;
@@ -288,6 +289,23 @@ function figureNode(body: string, wide: boolean, labels: Map<string, string>, as
   return N.figure.create({ id: cap.id, wide, images }, N.caption.create(null, cap.content));
 }
 
+const NOMEN = /nomenclature|symbols|notation/i;
+/** The nomenclature. Null when an item holds more than text, such as an equation of its own: then it stays code. */
+function nomenNode(inner: string): PMNode | null {
+  const s = inner.slice(opt(inner, 0)[0] !== null ? opt(inner, 0)[1] : 0), rows: PMNode[] = []; let tc: Change | null = null, sym: string | null = null, start = 0, bad = false, i = 0;
+  const paras = (t: string) => t.split(/\n[ \t]*\n+|\\par\b|\\newline\b/).map((x) => { const [u, c] = takeChange(x); return N.paragraph.create({ tc: c }, inl(u.trim() === '~' ? '' : u)); });
+  const close = (to: number) => { const t = s.slice(start, to).trim(); if (/\\begin\s*\{|\\\[|\$\$/.test(t) || sym === null && t) bad = true; if (sym !== null && !bad) { rows.push(symbolRow([N.paragraph.create(null, inl(sym))], paras(t), tc)); tc = null; } sym = null; };
+  while (i < s.length) {
+    if (s[i] === '$') { i = endMath(s, i + 1) + 1; continue; } if (s[i] === '{') { i = group(s, i)[1]; continue; } if (s[i] !== '\\') { i++; continue; }
+    const m = /^\\([a-zA-Z]+)/.exec(s.slice(i, i + 40)); if (!m) { i += 2; continue; } const e = i + m[0].length;
+    if (m[1] === 'item') { close(i); const [l, x] = opt(s, e); sym = l ?? ''; i = start = x; }
+    else if (m[1] === 'nomgroup') { close(i); const [g, x] = arg(s, e); rows.push(groupRow([N.paragraph.create(null, inl(g))], tc)); tc = null; i = start = x; }
+    else if (m[1] === 'tcitem') { close(i); const [k, e1] = arg(s, e); const [au, e2] = arg(s, e1); const [date, x] = arg(s, e2); tc = changeOf(k, au, date); i = start = x; }
+    else i = e;
+  }
+  close(s.length); return bad || !rows.length ? null : makeNomen(rows);
+}
+
 export interface ParseOptions { asset?: (path: string) => string; bib?: (keys: string[]) => PMNode[] }
 
 export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
@@ -322,6 +340,11 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
     let [, e] = group(body, m.index + m[0].length - 1); if (c === 'markboth') e = arg(body, e)[1]; body = body.slice(0, m.index) + body.slice(e);
   }
   body = body.replace(/\\suppressfloats(\[\w\])?/g, '');
+  // The nomencl package collects symbols from all over the paper and prints them in one place.
+  if (/\\printnomenclature(?![a-zA-Z])/.test(body)) {
+    const items: string[] = []; for (;;) { const m = /\\nomenclature(?![a-zA-Z])/.exec(body); if (!m) break; const e0 = opt(body, m.index + m[0].length)[1], [a, e1] = arg(body, e0), [b, e] = arg(body, e1); items.push(`\\item[{${a}}] ${b}`); body = body.slice(0, m.index) + body.slice(e).replace(/^[ \t]*\n(?=[ \t]*\S)/, ' '); }
+    body = body.replace(/\\printnomenclature(\[[^\]]*\])?/, () => (items.length ? `\n\\${book ? 'chapter' : 'section'}*{Nomenclature}\n\\begin{IEEEdescription}\n${items.join('\n')}\n\\end{IEEEdescription}\n` : ''));
+  }
   const pub = /\\IEEEpubid\s*\{/.exec(full); if (pub && !setup.firstFooter) setup.firstFooter = plainFromLatex(group(full, pub.index + pub[0].length - 1)[0].replace(/\\(?:makebox|hspace)\*?\s*(?:\[[^\]]*\]|\{\\?[\d.\w]*\})*/g, ''));
   body = body.replace(/\\IEEEpubid(adjcol)?\s*(\{(?:[^{}]|\{[^{}]*\})*\})?/g, '');
   title = title.replace(/^\s*\\papertitle\s*/, ''); if (title.trim() === '~') title = '';
@@ -379,7 +402,8 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
           if (kids[0]?.type.name !== 'paragraph') kids = [N.paragraph.create(), ...kids]; return N.list_item.create(null, kids);
         });
         node = items.length ? N[/itemize/.test(base) ? 'bullet_list' : 'ordered_list'].create(null, items) : [];
-      } else if (base === 'theindex') node = [];
+      } else if (base === 'IEEEdescription' || base === 'description' && NOMEN.test(out.at(-1)?.type.name === 'heading' ? out.at(-1)!.textContent : '')) node = nomenNode(inner);
+      else if (base === 'theindex') node = [];
       else if (base === 'thebibliography' || base === 'sparerefs') {
         const b = base === 'sparerefs' ? inner : inner.slice(arg(inner, 0)[1]); node = [];
         for (const part of b.split(/\\bibitem\b/).slice(1)) { const [, e0] = opt(part, 0); const [key, e] = arg(part, e0); const id = bookKey(key); if (!book || !bibitems.some((x) => x.attrs.id === id)) bibitems.push(N.bibitem.create({ id }, inl(part.slice(e).replace(/\\(BIBentry\w+|newblock|hskip[^\\]*|providecommand[^\n]*)/g, '')))); }
@@ -437,7 +461,7 @@ function readSetup(pre: string): Partial<Layout> {
   if (own) try { const j = JSON.parse(own) as Record<string, unknown>; for (const [k, v] of Object.entries(DEFAULT_LAYOUT)) if (typeof j[k] === typeof v) (out as Record<string, unknown>)[k] = j[k]; } catch { /* a damaged line only loses page setup */ }
   return out;
 }
-const HAVE = new Set(['ulem', 'cancel', 'colortbl', 'generic', 'lipsum', 'flushend', 'fontenc', 'inputenc', 'amsmath', 'amssymb', 'amsfonts', 'bm', 'cite', 'graphicx', 'xcolor', 'color', 'booktabs', 'multirow', 'array', 'subfig', 'textcomp', 'url', 'hyperref', 'subfigure', 'subcaption', 'caption', 'epsfig', 'epstopdf', 'times', 'mathptmx', 'balance']);
+const HAVE = new Set(['nomencl', 'ulem', 'cancel', 'colortbl', 'generic', 'lipsum', 'flushend', 'fontenc', 'inputenc', 'amsmath', 'amssymb', 'amsfonts', 'bm', 'cite', 'graphicx', 'xcolor', 'color', 'booktabs', 'multirow', 'array', 'subfig', 'textcomp', 'url', 'hyperref', 'subfigure', 'subcaption', 'caption', 'epsfig', 'epstopdf', 'times', 'mathptmx', 'balance']);
 function foreignPreamble(pre: string): string {
   const out: string[] = []; let i = 0;
   while ((i = pre.indexOf('\\', i)) >= 0) {

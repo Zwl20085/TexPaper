@@ -2,3 +2,4 @@
 - When you open a paper and the app holds newer words than its file, or the other way round, a message says so and lets you see the other version.
 - Typing without a pause is stored every two seconds, so a crash takes no more than that. File lists all papers, not only the last eight.
 - **Edit on the finished page**: Review > Edit final page (Ctrl+Alt+P) shows only the finished LaTeX pages, and you click and type right on them, with Track Changes too. In a book only the chapter you are in is set again while you type.
+- **Nomenclature**: Insert > Nomenclature adds the list of symbols and their meanings, with group headings. Rows pasted from Excel or Word go in as symbols, and a table can be turned into the list.

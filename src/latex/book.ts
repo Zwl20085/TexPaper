@@ -41,6 +41,9 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 % References at the end of each chapter. Keys carry the chapter, so that every list counts from 1.
 \renewenvironment{thebibliography}[1]{\section*{References}\addcontentsline{toc}{section}{References}\small
 \list{\@biblabel{\@arabic\c@enumiv}}{\settowidth\labelwidth{\@biblabel{#1}}\leftmargin\labelwidth\advance\leftmargin\labelsep\itemsep 1\p@\parsep\z@\usecounter{enumiv}\let\p@enumiv\@empty\renewcommand\theenumiv{\@arabic\c@enumiv}}\sloppy\clubpenalty4000\widowpenalty4000\sfcode${'`'}\.\@m}{\endlist}
+% The list of symbols, under the name it has in IEEEtran.
+\newcommand{\IEEEsetlabelwidth}[1]{\settowidth{\labelwidth}{#1}}\newcommand{\IEEEusemathlabelsep}{\labelsep 1em\relax}
+\newenvironment{IEEEdescription}[1][]{\list{}{\labelwidth 2em\relax#1\leftmargin\labelwidth\advance\leftmargin\labelsep\itemsep 2\p@\parsep\z@\def\makelabel##1{##1\hfil}}}{\endlist}
 % References that no chapter cites, and the description of the book: kept in this file, not printed.
 \newenvironment{sparerefs}{\setbox\z@\vbox\bgroup\let\bibitem\@gobble}{\egroup}
 \newenvironment{abstract}{\setbox\z@\vbox\bgroup}{\egroup}\newenvironment{IEEEkeywords}{\setbox\z@\vbox\bgroup}{\egroup}

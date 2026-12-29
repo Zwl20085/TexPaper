@@ -5,7 +5,7 @@ import { Decoration, DecorationSet } from 'prosemirror-view';
 import { layoutOf, slim } from './layout';
 import { authorHue, schema, type Change } from './schema';
 
-const M = schema.marks, BLOCKS = new Set(['equation', 'figure', 'table_block', 'raw_block']), ENDS = new Set(['paragraph', 'heading']);
+const M = schema.marks, BLOCKS = new Set(['equation', 'figure', 'table_block', 'nomenclature', 'raw_block']), ENDS = new Set(['paragraph', 'heading']);
 export const author = { get name() { return localStorage.getItem('author') || ''; }, set name(v: string) { localStorage.setItem('author', v.trim()); } };
 /** Nobody is asked for a name: the desktop app knows it, and elsewhere it is “Author” until it is changed in Review. */
 export const me = () => author.name || (window as unknown as { desktop?: { user?: string } }).desktop?.user || 'Author';
@@ -183,7 +183,7 @@ export function composing(state: EditorState): Transaction | null {
 }
 
 export interface Item { from: number; to: number; kind: 'ins' | 'del'; author: string; date: string; text: string; what: string }
-const NAMES: Record<string, string> = { equation: 'equation', figure: 'figure', table_block: 'table', raw_block: 'LaTeX block' };
+const NAMES: Record<string, string> = { equation: 'equation', figure: 'figure', table_block: 'table', nomenclature: 'nomenclature', raw_block: 'LaTeX block' };
 /** All changes in order. Neighbouring pieces by one person count as one, even across paragraphs. */
 export function changes(doc: PMNode): Item[] {
   const out: Item[] = []; let open = false;

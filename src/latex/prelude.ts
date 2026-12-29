@@ -22,7 +22,7 @@ const BASE = R`\usepackage[T1]{fontenc}
 const FEATURES: [RegExp, string][] = [
   [/\\rowcolor/, R`\usepackage{colortbl}`],
   [/\\[bx]?cancel(?![a-z])|\\cancelto/, R`\usepackage{cancel}`],
-  [/\\(ul|strike)x?\{|\\tc(ins|del|par|block|row)/, R`\usepackage[normalem]{ulem}`],
+  [/\\(ul|strike)x?\{|\\tc(ins|del|par|block|row|item)/, R`\usepackage[normalem]{ulem}`],
   [/\\ulx?\{/, R`\DeclareRobustCommand{\ul}[1]{\uline{#1}}
 \DeclareRobustCommand{\ulx}[1]{\uline{\mbox{#1}}}`],
   [/\\strikex?\{/, R`\DeclareRobustCommand{\strike}[1]{\sout{#1}}
@@ -59,8 +59,12 @@ const FEATURES: [RegExp, string][] = [
 \makeatother`],
   [/\\tablelook/, R`% \tablelook{design}{header rows}{header columns}{options}: read back by the editor.
 \providecommand{\tablelook}[4]{}`],
+  [/\\nomgroup\{/, R`% \nomgroup{Parameters}: names the symbols below it in the nomenclature.
+\makeatletter
+\providecommand{\nomgroup}[1]{\par\addvspace{3pt plus 1pt}\item[]\hskip-\leftmargin\parbox[t]{\dimexpr\linewidth+\leftmargin\relax}{\raggedright\textit{#1}\strut}\par\nobreak\@nobreaktrue}
+\makeatother`],
   [/\\tablecont/, R`\providecommand{\tablecont}{\addtocounter{table}{-1}}`],
-  [/\\tc(ins|del|par|block|row)/, R`% Tracked changes: {author}{date}{text}.
+  [/\\tc(ins|del|par|block|row|item)/, R`% Tracked changes: {author}{date}{text}.
 \DeclareRobustCommand{\tcins}[3]{{\color{blue}\uline{#3}}}
 \DeclareRobustCommand{\tcinsx}[3]{{\color{blue}#3}}
 \makeatletter\DeclareRobustCommand{\tcinsc}[3]{{\color{blue}\let\cite@adjust\@empty\uline{\mbox{#3}}}}\makeatother
@@ -69,7 +73,8 @@ const FEATURES: [RegExp, string][] = [
 \providecommand{\tcpar}[3]{}
 \providecommand{\tcbr}[3]{}
 \providecommand{\tcblock}[3]{}
-\providecommand{\tcrow}[3]{\noalign{}}`],
+\providecommand{\tcrow}[3]{\noalign{}}
+\providecommand{\tcitem}[3]{}`],
 ];
 /** Commands the editor draws but LaTeX does not define. */
 const COMPAT: Record<string, string> = { argmax: R`\operatorname*{arg\,max}`, argmin: R`\operatorname*{arg\,min}`, bold: R`\mathbf`, R: R`\mathbb{R}`, N: R`\mathbb{N}`, Z: R`\mathbb{Z}`, Reals: R`\mathbb{R}`, lt: '<', gt: '>', infin: R`\infty`, plusmn: R`\pm`, sdot: R`\cdot`, ang: R`\angle`, empty: R`\emptyset`, real: R`\Re`, coloneqq: R`\mathrel{:=}`, Alpha: R`\mathrm{A}`, Beta: R`\mathrm{B}`, Epsilon: R`\mathrm{E}`, Mu: R`\mathrm{M}`, Rho: R`\mathrm{P}`, Tau: R`\mathrm{T}`, Eta: R`\mathrm{H}`, omicron: 'o', oiint: R`\oint\!\!\oint`, dotsi: R`\cdots`, tfrac: '' };

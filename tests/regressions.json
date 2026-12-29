@@ -183,6 +183,7 @@
 {"id": "SS5", "what": "Changes made in the boxes for references and authors, tracked, accepted, rejected and undone", "by": "test", "test": "tests/regress-boxes-track.mjs", "step": "[SS5]"},
 {"id": "UU1", "what": "The number of a figure, table or equation disappears on the page after its block was put in again unchanged in number, as the assistant does", "by": "code", "test": "tests/regress-numbers.test.ts"},
 {"id": "TT1", "what": "After an update of the app, a paper that was saved may count as changed, because the new version writes the same file in other bytes", "by": "desktop", "test": "desktop/test.mjs"},
+{"id": "UU2", "what": "The drawing in a file that was saved by an older version is not found when the file is opened", "by": "code", "test": "tests/regress-pictures.mjs"},
 {"id": "VV1", "what": "Copied into Word, headings have no numbers and the abstract and index terms have lost their first words, while the text says “Section II”", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV1]", "open": true},
 {"id": "VV2", "what": "A few words copied from a paragraph and pasted into a sentence in Word break that sentence in two", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV2]", "open": true},
 {"id": "VV3", "what": "Copied into a Chinese Word, body text stands in SimSun", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV3]", "open": true}

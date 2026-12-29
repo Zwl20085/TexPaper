@@ -60,6 +60,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 ## What it does
 
 - **Familiar editing.** Tabs and buttons, heading styles, lists, tables with merged cells, find and replace, undo, and the usual shortcuts. Right-click for the options that fit the place, with paste choices. Font and Paragraph windows open from the corner of their groups. Spaces and paragraph marks are shown, and never printed.
+- **AutoCorrect.** Puts common slips right while you type: a small letter at the start of a sentence, “i” for “I”, a space before a comma, a missing space after one, “the the”, “10 khz”, Chinese punctuation in English text. `e.g.`, `Fig. 3`, symbols in italics and “where” after an equation stay as they are. `Ctrl+Z` takes one correction back; the switch is in **Review**.
 - **Spelling.** Misspelled words get a red line, in American or British English. Right-click one for corrections, or press `F7` for the next.
 - **Insert from the keyboard.** `Ctrl+Shift+C` refers to something and `Ctrl+/` puts in something new. Each opens a small menu at the cursor: press the letter of a kind, type a few letters or a number to filter, press Enter. View > Shortcuts lists all keys.
 - **Symbols.** One window with 570 signs, sorted into pages, from Greek and arrows to circled numbers.

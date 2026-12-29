@@ -35,3 +35,7 @@ export class Assets {
   put(a: Asset) { const u = urls.get(a.name); if (u) { URL.revokeObjectURL(u); urls.delete(a.name); } this.map.set(a.name, a); }
 }
 export const guessMime = (n: string) => ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', pdf: 'application/pdf', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', emf: 'image/x-emf', wmf: 'image/x-wmf', tif: 'image/tiff', tiff: 'image/tiff' })[n.split('.').pop()!.toLowerCase()] ?? '';
+
+/** Drawings with tens of thousands of parts would take a minute to turn into PDF, and as long in every viewer. */
+const count = (s: string, re: RegExp) => { let n = 0; while (re.test(s)) n++; return n; };
+export const isBig = (s: string) => s.length > 3e5 && (count(s, /<[a-z]/gi) > 20000 || count(s, /<(?:\w+:)?use\b/gi) + 2 * count(s, /<(?:\w+:)?text\b/gi) > 10000 || s.replace(/data:[^"')]*/g, '').length > 6e6);

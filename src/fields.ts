@@ -52,7 +52,7 @@ export function parseRef(f: Fragment): Ref {
   const spots: [number, number][] = []; let i = at; while (i < stop && /[\s,.]/.test(s[i])) i++; let a = i;
   while (i < stop) {
     const t = s.slice(i), gap = /^(?:,\s+|\.\s+(?=\[Online\]|doi:|Accessed|Available)|\s+(?=\[Online\]))/i.exec(t)?.[0] ?? (/\bed\.$/.test(s.slice(a, i)) ? /^\s+/.exec(t)?.[0] : undefined);
-    if (!gap || i + gap.length >= stop || slant[i] && slant[i + gap.length] || /https?:\/\/\S*$/.test(s.slice(a, i)) && !/^,?\s/.test(t)) { i++; continue; } spots.push([a, i]); i += gap.length; a = i;
+    if (!gap || /^\[Online\]$/i.test(s.slice(a, i)) && /^\./.test(gap) || /^Accessed(?: on)?:?\s*(?:\d{1,2}\s+)?[A-Z][a-z]+\.?(?:\s+\d{1,2})?$/.test(s.slice(a, i)) && /^,\s+\d{4}\b/.test(t) || i + gap.length >= stop || slant[i] && slant[i + gap.length] || /https?:\/\/\S*$/.test(s.slice(a, i)) && !/^,?\s/.test(t)) { i++; continue; } spots.push([a, i]); i += gap.length; a = i;
   }
   if (a < stop) spots.push([a, stop]); let main = false; const first = quoted ? '' : 'publisher'; let school = false, more = 0;
   for (let x = 0; x < spots.length; x++) {
@@ -83,13 +83,13 @@ export function buildRef(r: Ref, values: Map<string, Fragment>, type: RefType = 
     if (was?.v.eq(v)) continue; if (k === 'pages') { const t = letters(v), at = /^\w+(\s*-+\s*)\w+$/.exec(t); if (at) { const x = t.indexOf(at[1]); v = v.cut(0, x).append(lit('–')).append(v.cut(x + at[1].length)); } }
     const next = l[i + 1]; if (!v.size) { if (i < 0) continue; l.splice(i, 1); if (next) next.sep = null; continue; } if (slants(k, type) && slanted(v) === 'none' && (!was || slanted(was.v) === 'all')) v = italic(v);
     if (was) { const [a0, b0] = signs(k, type, was.v), [a, b] = signs(k, type, v); l[i] = { ...was, v, pre: a !== a0 ? null : was.pre, post: b !== b0 ? null : was.post }; continue; }
-    const own = KEYS[type].includes(k) ? KEYS[type] : RANK, rank = own.indexOf(k); let to = l.findIndex((p) => own.indexOf(p.k) > rank); if (to < 0) to = l.length; l.splice(to, 0, { k, sep: null, pre: null, v, post: null }); if (l[to + 1]) l[to + 1].sep = null;
+    const own = KEYS[type].includes(k) ? KEYS[type] : RANK, rank = own.indexOf(k); let to = l.findIndex((p) => own.indexOf(p.k) > rank); if (k === 'doi') { const seen = l.findIndex((p) => /^Accessed/i.test(letters(p.v))); if (seen >= 0) to = to < 0 ? seen : Math.min(to, seen); } if (to < 0) to = l.length; l.splice(to, 0, { k, sep: null, pre: null, v, post: null }); if (l[to + 1]) l[to + 1].sep = null;
   }
   if (anew) l = l.map((p, i) => ({ p, i, r: KEYS[type].indexOf(p.k) })).sort((a, b) => (a.r < 0 ? 50 : a.r) - (b.r < 0 ? 50 : b.r) || a.i - b.i).map((x) => x.p);
   const end = l.at(-1), was = r.pieces.at(-1), dot = end?.k === 'title' && type !== 'book' && (was?.k !== 'title' || anew) && !/[?!]$/.test(letters(end.v)); if (dot) end.post = lit('.”'); else if (was?.k === 'title' && end !== was && type !== 'book') { const t = l.find((p) => p.k === 'title'); if (t && t !== end && t.post && /^\./.test(letters(t.post))) t.post = null; }
   let out = Fragment.empty; l.forEach((p, i) => {
     const [a, b] = signs(p.k, type, p.v), before = l[i - 1], s = letters(out), ends = /\.$/.test(s);
-    const sep = !i ? '' : before.k === 'title' && type !== 'book' ? ' ' : before.k === 'edition' ? ' ' : p.k === 'url' || p.k === 'publisher' && before.k === 'title' ? (ends ? ' ' : '. ') : ', '; out = out.append(i ? p.sep ?? lit(sep) : Fragment.empty).append(p.pre ?? lit(a)).append(p.v).append(p.post ?? lit(b));
+    const sep = !i ? '' : before.k === 'title' && type !== 'book' ? ' ' : before.k === 'edition' ? ' ' : p.k === 'url' || /^Accessed/i.test(letters(p.v)) || p.k === 'publisher' && before.k === 'title' ? (ends ? ' ' : '. ') : ', '; out = out.append(i ? p.sep ?? lit(sep) : Fragment.empty).append(p.pre ?? lit(a)).append(p.v).append(p.post ?? lit(b));
   });
   if (!out.size || dot) return out; const s = letters(out), last = l.at(-1)!, url = last.k === 'url'; return out.append(r.tail && !anew && r.pieces.at(-1)?.k === last.k ? (/\.$/.test(s) ? r.tail.cut(/^\./.test(letters(r.tail)) ? 1 : 0) : r.tail) : lit(/\.$/.test(s) || url ? '' : '.'));
 }
@@ -97,29 +97,31 @@ export function buildRef(r: Ref, values: Map<string, Fragment>, type: RefType = 
 // ---------- authors ----------
 /** One author. `from` is the place in the line it was read from. */
 export interface Person { name: Fragment; member: Fragment; from?: number }
-interface Read { sep: Fragment; name: Fragment; msep: Fragment; member: Fragment }
+interface Read { sep: Fragment; name: Fragment; msep: Fragment; member: Fragment; /** The bracket after “(Member, IEEE)”. */ mend: Fragment }
 export interface People { list: Read[]; tail: Fragment }
 export const GRADES = ['Member, IEEE', 'Senior Member, IEEE', 'Fellow, IEEE', 'Life Fellow, IEEE', 'Life Senior Member, IEEE', 'Student Member, IEEE', 'Graduate Student Member, IEEE', 'Associate Member, IEEE'];
 const GRADE = /^(?:(?:Graduate|Student|Senior|Life|Associate|Affiliate|Honorary)\s+)*(?:Member|Fellow|Affiliate)$/i, CLUB = /^[A-Z]{3,6}[\d*†‡§¶,]*$/, SUFFIX = /^(?:Jr\.?|Sr\.?|II|III|IV|Ph\.?\s?D\.?|M\.?D\.?|P\.?E\.?)$/;
 export function parsePeople(f: Fragment): People {
   const s = letters(f), raised: boolean[] = []; f.forEach((n) => { for (let i = 0; i < n.nodeSize; i++) raised.push(n.marks.some((m) => m.type.name === 'sup')); });
   const cuts: { sep: [number, number]; from: number; to: number; comma: boolean }[] = []; let from = 0, sep: [number, number] = [0, 0];
-  for (const m of s.matchAll(/(?:,\s*)?(?<![\p{L}])(?:and|&)\s+|,\s+|\s*[，、；;]\s*/gu)) { if (raised[m.index]) continue; const word = /^(and|&)/.test(m[0]); let a = m.index; if (word) while (a > from && /\s/.test(s[a - 1])) a--; if (a <= from) { sep = [sep[0], m.index + m[0].length]; from = sep[1]; continue; } cuts.push({ sep, from, to: a, comma: /^,/.test(s.slice(...sep)) && !/and|&/.test(s.slice(...sep)) }); sep = [a, m.index + m[0].length]; from = sep[1]; }
+  for (const m of s.matchAll(/(?:,\s*)?(?<![\p{L}])(?:and|&)\s+|,\s+|\s*[，、；;]\s*/gu)) { if (raised[m.index]) continue; const open = s.lastIndexOf('(', m.index); if (open >= from && !s.slice(open, m.index).includes(')') && s.includes(')', m.index)) continue; const word = /^(and|&)/.test(m[0]); let a = m.index; if (word) while (a > from && /\s/.test(s[a - 1])) a--; if (a <= from) { sep = [sep[0], m.index + m[0].length]; from = sep[1]; continue; } cuts.push({ sep, from, to: a, comma: /^,/.test(s.slice(...sep)) && !/and|&/.test(s.slice(...sep)) }); sep = [a, m.index + m[0].length]; from = sep[1]; }
   const end = s.trimEnd().length; if (end > from || !cuts.length) cuts.push({ sep, from, to: Math.max(end, from), comma: /^,/.test(s.slice(...sep)) && !/and|&/.test(s.slice(...sep)) }); else from = end;
   const list: { sep: [number, number]; name: [number, number]; msep: [number, number]; member: [number, number] }[] = []; let last = 0;
   for (const c of cuts) {
     const t = s.slice(c.from, c.to), p = list.at(-1), grade = !!p && p.member[1] > p.member[0]; last = c.to;
     if (p && c.comma && !grade && GRADE.test(t)) { p.msep = c.sep; p.member = [c.from, c.to]; } else if (p && c.comma && grade && CLUB.test(t)) p.member[1] = c.to; else if (p && c.comma && !grade && SUFFIX.test(t)) p.name[1] = c.to; else list.push({ sep: c.sep, name: [c.from, c.to], msep: [c.to, c.to], member: [c.to, c.to] });
   }
-  if (!s.trim()) return { list: [], tail: Fragment.empty }; const g = (x: [number, number]) => f.cut(...x); return { list: list.map((p) => ({ sep: g(p.sep), name: g(p.name), msep: g(p.msep), member: g(p.member) })), tail: f.cut(last) };
+  if (!s.trim()) return { list: [], tail: Fragment.empty }; const g = (x: [number, number]) => f.cut(...x);
+  const bracket = (n: [number, number], q: [number, number], m: [number, number]) => { const b = m[1] > m[0] ? null : /^(.*?\S)(\s*\()([^(),]+)((?:,\s*[^()]*)?)(\)\s*)$/.exec(s.slice(...n)); if (!b || !GRADE.test(b[3].trim())) return { name: g(n), msep: g(q), member: g(m), mend: Fragment.empty }; const x = n[0] + b[1].length, y = x + b[2].length, z = y + b[3].length + b[4].length; return { name: g([n[0], x]), msep: g([x, y]), member: g([y, z]), mend: g([z, n[1]]) }; };
+  return { list: list.map((p) => ({ sep: g(p.sep), ...bracket(p.name, p.msep, p.member) })), tail: f.cut(last) };
 }
 export function buildPeople(was: People, now: Person[]): Fragment {
   const l = now.map((p) => ({ ...p, name: trimmed(p.name), member: trimmed(p.member) })).filter((p) => p.name.size || p.member.size), same = l.length === was.list.length && l.every((p, i) => p.from === i); let out = Fragment.empty;
   l.forEach((p, i) => {
-    const o = p.from === undefined ? undefined : was.list[p.from], before = l[i - 1], last = i === l.length - 1, usual = !i ? '' : !last ? ', ' : l.length === 2 && !before.member.size ? ' and ' : ', and ', kept = same && !!o && (!i || !!before.member.size === !!was.list[i - 1].member.size);
+    const o = p.from === undefined ? undefined : was.list[p.from], before = l[i - 1], last = i === l.length - 1, usual = !i ? '' : !last ? ', ' : l.length === 2 && (!before.member.size || was.list.some((x) => x.mend.size)) ? ' and ' : ', and ', kept = same && !!o && (!i || !!before.member.size === !!was.list[i - 1].member.size);
     // The sign that stood at this place stays when it is still right.
     const here = was.list[i]?.sep, sep = kept ? o.sep : here && letters(here).replace(/\s+/g, ' ') === usual ? here : lit(usual); out = out.append(sep).append(p.name);
-    if (p.member.size) out = out.append(o?.msep.size ? o.msep : lit(', ')).append(p.member);
+    if (p.member.size) { const like = o?.msep.size ? o : was.list.find((x) => x.mend.size); out = out.append(like?.msep ?? lit(', ')).append(p.member).append(like?.mend ?? Fragment.empty); }
   }); return same ? out.append(was.tail) : out;
 }
 /** “Member, IEEE”, as IEEE sets it. */

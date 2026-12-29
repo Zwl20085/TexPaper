@@ -19,7 +19,7 @@ const picture = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1
 
 /** Differences that are meant to be: the words are still compared below. */
 const KNOWN: Record<string, RegExp> = Object.fromEntries([
-  ...['br-start', 'br-cell', 'cell-enter', 'cell-enter-body', 'list-deep', 'list-deep-ol', 'empty-doc', 'para-fmt-list'].map((n) => [n, /^saved and opened/]), // an empty line at an edge; five levels become four
+  ...['br-start', 'br-cell', 'cell-enter', 'cell-enter-body', 'list-deep', 'list-deep-ol', 'empty-doc', 'para-fmt-list', 'nom-enter', 'nom-br', 'nom-br-tracked', 'nom-enter-end'].map((n) => [n, /^saved and opened/]), // an empty line at an edge; five levels become four
   ...['ligatures', 'spaces', 'ul-long', 'nbsp', 'tab-math', 'bib-trail', 'greek-all', 'layout-plain', 'layout-full', 'layout-nonum', 'layout-line2', 'layout-tie', 'layout-tii', 'layout-nodrop'].map((n) => [n, /^saved and opened: text/]), // a space at the end, curly quotes
   ...['math-blank', 'eq-uni', 'eq-tag', 'eq-cn', 'eq-label', 'eq-num'].map((n) => [n, /^saved and opened: equation/]), ...['bib-odd', 'refnum-key', 'key-sp'].map((n) => [n, /^saved and opened: citation/]), // the LaTeX is cleaned
   ['tab-justify', /table_cell\/attrs\/align/], ['ref-dead', /points at something that was deleted/], ['ref-unnum', /crossref|points at something/], ['ref-star', /crossref|points at something/], ['eq-long', /^Overfull/],

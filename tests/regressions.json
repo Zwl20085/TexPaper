@@ -144,8 +144,9 @@
 {"id": "AA1", "what": "In Word, a figure with pictures in several rows breaks between two pages", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[AA1]"},
 {"id": "AA2", "what": "In Word, a fraction in the list of symbols is centred, the other symbols are at the left", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[AA2]"},
 {"id": "BB1", "what": "With Track Changes on, a line break (Shift+Enter) as the only change in the paper leaves no PDF", "by": "test", "test": "tests/regress-content.test.ts"},
-{"id": "BB2", "what": "A recorded line break in a table cell is an ordinary one after saving and opening", "by": "test", "test": "tests/regress-content.test.ts", "open": true},
+{"id": "BB2", "what": "A recorded line break in a table cell, and a recorded empty paragraph in a cell or a list, are ordinary ones after saving and opening", "by": "test", "test": "tests/regress-content.test.ts", "open": true},
 {"id": "CC1", "what": "With Track Changes on, all references cut and pasted become body text, and Reject all loses the whole list", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
 {"id": "CC2", "what": "With Track Changes on, a part of several references cut and pasted stays twice after Reject all", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
-{"id": "CC3", "what": "With Track Changes on, a cut from the caption into the table and back leaves two tables after Accept all", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true}
+{"id": "CC3", "what": "With Track Changes on, a cut from the caption into the table and back leaves two tables after Accept all", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "DD1", "what": "With Track Changes on, Enter at the start of a meaning in the list of symbols leaves that symbol out of the PDF", "by": "test", "test": "tests/regress-content.test.ts", "open": true}
 ]

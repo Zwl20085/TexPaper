@@ -23,7 +23,8 @@ const LINES = [[41, 12, 12], [41, 22, 12], [41, 32.5, 12], [11, 44, 42], [11, 52
 const T = 'M11 12H37V21H33.5L31.5 17H27.5V33L31 34.5V37H17V34.5L20.5 33V17H16.5L14.5 21H11Z';
 /** How long each line is in each place, as a part of its own length. The last page of text looks different everywhere. */
 const SHAPES: Record<string, number[]> = { home: [1, 1, 1, 1, 1], new: [1, .45, 0, 0, 0], open: [1, .7, 1, .62, 1.5], info: [.5, 1, .5, .8, .8], texpaper: [1, 1, 1, 1, 1], docx: [1, 1, .6, 1, 1.5], pdf: [1, 1, 1, 1, 1.5], zip: [.6, .6, .6, .45, .67], tex: [.7, 1, .4, .55, 1.2], about: [1, 1, 1, 1, 1] };
-const mark = (cls: string, box = '0 0 64 64') => svg('svg', { viewBox: box, class: cls, 'aria-hidden': 'true' }, svg('path', { d: T, class: 'g' }), ...LINES.map(([x, y, w]) => svg('rect', { x, y, width: w, height: 4, rx: 1, class: 'l' })));
+const mark = (cls: string, box = '0 0 64 64') => svg('svg', { viewBox: box, class: cls, 'aria-hidden': 'true' },
+  svg('defs', {}, svg('linearGradient', { id: 'fmark-ink', gradientUnits: 'userSpaceOnUse', x1: 8, y1: 10, x2: 56, y2: 58 }, svg('stop', { offset: 0, class: 's0' }), svg('stop', { offset: 1, class: 's1' }))), svg('path', { d: T, class: 'g' }), ...LINES.map(([x, y, w]) => svg('rect', { x, y, width: w, height: 4, rx: 1, class: 'l' })));
 
 // ---------- small pages ----------
 /** A page drawn from the paper itself, so that papers can be told apart by their look. */

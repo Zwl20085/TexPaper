@@ -6,7 +6,7 @@ import { h, icon } from './ui/dom';
 import type { FromPreview, ToPreview } from './second';
 
 const editor = window.opener as Window | null; const say = (m: FromPreview) => editor?.postMessage(m, location.origin);
-const status = h('span', { class: 'pvs', role: 'status' }, 'Waiting for the editor…'), name = h('b'), level = h('span', { class: 'zl' }), host = h('div', { class: 'pdfhost pv', tabIndex: 0 });
+const status = h('button', { type: 'button', class: 'pvs', role: 'status', disabled: true, onclick: () => { say({ t: 'problem' }); editor?.focus(); } }, 'Waiting for the editor…'), name = h('b'), level = h('span', { class: 'zl' }), host = h('div', { class: 'pdfhost pv', tabIndex: 0 });
 const btn = (ic: I.IconNode, label: string, f: () => void, text = '') => h('button', { type: 'button', class: 'sm', title: label, 'aria-label': label, onclick: f }, icon(ic, 17), text && h('span', {}, text));
 const whole = btn(I.File, 'Fit whole pages, side by side when there is room', () => set('page', 1), 'Whole page'), wide = btn(I.MoveHorizontal, 'Fit the width of the window', () => set('width', 1), 'Page width');
 document.getElementById('app')!.append(h('div', { class: 'ph pvh' }, name, status, h('span', { class: 'grow' }), h('span', { class: 'hint' }, 'Double-click text to find it in the editor'), whole, wide, btn(I.ZoomOut, 'Zoom out (Ctrl+-)', () => step(-0.1)), level, btn(I.ZoomIn, 'Zoom in (Ctrl++)', () => step(0.1))), host);
@@ -30,7 +30,7 @@ addEventListener('message', (e: MessageEvent<ToPreview>) => {
   if (e.origin !== location.origin || (e.source && e.source !== editor)) return; const m = e.data;
   if (m.t === 'bye') { linked = false; return; } linked = true;
   if (m.t === 'pdf') return show(m.pdf); if (m.t !== 'state') return;
-  const s = m.state; if (paper && s.paper !== paper) turn = true; paper = s.paper; name.textContent = s.name; document.title = `${s.name} - Preview - TexPaper`; status.textContent = s.status; status.title = s.status; status.classList.toggle('bad', s.bad);
+  const s = m.state; if (paper && s.paper !== paper) turn = true; paper = s.paper; name.textContent = s.name; document.title = `${s.name} - Preview - TexPaper`; status.textContent = s.status; status.title = s.status; status.classList.toggle('bad', s.bad); status.disabled = !s.bad;
 });
 // Asked again until the editor answers: it may still be starting, or have been reloaded.
 const hello = () => { if (!editor || editor.closed) { window.close(); status.textContent = 'The editor was closed. Open the preview again from the editor.'; } else if (!linked) say({ t: 'hello' }); };

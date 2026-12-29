@@ -315,7 +315,7 @@ const attrOf = (k: string, ...t: Parameters<typeof C.enclosing>[1][]) => (s: Edi
 const toggleAttr = (k: string, ...t: Parameters<typeof C.enclosing>[1][]) => () => run(C.setAttr(k, !attrOf(k, ...t)(view.state), ...t));
 const view$ = { pdf: localStorage.getItem('pdf') !== '0', nav: localStorage.getItem('nav') === '1', marks: localStorage.getItem('marks') !== '0', web: localStorage.getItem('web') === '1' || !CSS.supports('column-wrap', 'wrap'), zoom: Number(localStorage.getItem('zoom')) || 1 };
 /** The finished pages in a window of their own. The pane beside the text makes room meanwhile, and comes back when that window closes. */
-const second = new Second({ state: () => ({ paper: paperId, name: paperName, status: buildInfo.textContent ?? '', bad: buildInfo.classList.contains('bad') }), pdf: () => build?.pdf ?? null, find: (t) => { locate(t); void desk?.front(); }, save: () => void save(), changed: () => { applyView(); void showPages(); } });
+const second = new Second({ state: () => ({ paper: paperId, name: paperName, status: buildInfo.textContent ?? '', bad: buildInfo.classList.contains('bad') }), pdf: () => build?.pdf ?? null, find: (t) => { locate(t); void desk?.front(); }, problem: () => { void desk?.front(); showProblem(); }, save: () => void save(), changed: () => { applyView(); void showPages(); } });
 new MutationObserver(() => second.state()).observe(buildInfo, { childList: true, attributes: true, attributeFilter: ['class'] });
 const inPane = () => view$.pdf && !second.open;
 function twoScreens() { if (second.open) second.close(); else if (second.start()) toast(desk ? 'The pages are in their own window now. On two screens it opens on the other one. Close it to have them here again.' : 'The pages are in their own window now. Drag it to your other screen. Close it to have them here again.', 7000); else toast('The browser blocked the window. Allow pop-ups for this site, then click Second screen again.', 9000); }
@@ -469,8 +469,10 @@ async function withPictures(html: string, images: { id: string; src: string }[],
   insertHtml(html); view.focus(); if (lost) toast(`${lost} picture${lost > 1 ? 's' : ''} could not be read from the clipboard. Save ${lost > 1 ? 'them' : 'it'} as a file and use Insert → Figure.`, 10000);
 }
 const imageFiles = (l: FileList | undefined | null) => [...(l ?? [])].filter((f) => /^image\/|pdf$/.test(f.type) || /\.(png|jpe?g|svgz?|pdf|emf|wmf|emz|wmz|tiff?|gif|webp|bmp)$/i.test(f.name));
+/** A jump from the pages of the whole book leaves them as they are; typing builds the chapter again. */
+let fromPages = false;
 /** Another chapter is on screen: its pages are built next. */
-function turned() { localStorage.setItem('whole', isWhole(view.state) ? '1' : '0'); requestAnimationFrame(() => { const at = view.coordsAtPos(view.state.selection.head).top - canvas.getBoundingClientRect().top + canvas.scrollTop; if (at < canvas.clientHeight * 0.8) canvas.scrollTop = 0; canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2; }); schedule(150); lazyUi(); }
+function turned() { localStorage.setItem('whole', isWhole(view.state) ? '1' : '0'); requestAnimationFrame(() => { const at = view.coordsAtPos(view.state.selection.head).top - canvas.getBoundingClientRect().top + canvas.scrollTop; if (at < canvas.clientHeight * 0.8) canvas.scrollTop = 0; canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2; }); if (!fromPages) schedule(150); lazyUi(); }
 let toldAt = 0;
 function mount() {
   view = new EditorView(page, {
@@ -566,7 +568,7 @@ function locate(text: string) {
   const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); const want = text.split(/\s+/).map(flat).filter((w) => w.length > 1); let best = -1, score = 0;
   const now = isBook(view.state.doc) && !isWhole(view.state) ? nowAt(view.state) : undefined, c = now && now.kind !== 'end' && pageCount && lastOnly ? now : undefined; // the pages shown are this chapter's
   view.state.doc.descendants((n, pos) => { if (c && (pos < c.from || pos >= c.to)) return false; if (!n.isTextblock) return !n.isAtom; const t = n.textBetween(0, n.content.size, ' ', ' '); const f = flat(t); for (let k = Math.min(want.length, 6); k > 0; k--) for (let i = 0; i + k <= want.length; i++) { const w = want.slice(i, i + k).join(''); if (w.length <= score) continue; if (f.includes(w)) { score = w.length; const m = t.toLowerCase().indexOf(want[i]); best = pos + 1; let left = m; if (m >= 0) n.forEach((c, o) => { if (left >= 0 && c.isText && left < c.text!.length) { best = pos + 1 + o + left; left = -1; } else if (left >= 0) left -= c.isText ? c.text!.length : 1; }); } } return false; });
-  if (best < 0 || score < 3) return; view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(best)))); const d = view.domAtPos(best).node; (d instanceof Element ? d : d.parentElement)?.scrollIntoView({ block: 'center' }); view.focus();
+  if (best < 0 || score < 3) return; fromPages = !lastOnly; try { view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(best)))); } finally { fromPages = false; } const d = view.domAtPos(best).node; (d instanceof Element ? d : d.parentElement)?.scrollIntoView({ block: 'center' }); view.focus();
 }
 
 splitter.addEventListener('pointerdown', (e) => { splitter.setPointerCapture(e.pointerId); const mv = (ev: PointerEvent) => { pdfPane.style.flexBasis = `${Math.min(innerWidth * 0.7, Math.max(260, innerWidth - ev.clientX))}px`; }; splitter.addEventListener('pointermove', mv); splitter.addEventListener('pointerup', () => { splitter.removeEventListener('pointermove', mv); localStorage.setItem('pw', pdfPane.style.flexBasis); }, { once: true }); });

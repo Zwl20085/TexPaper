@@ -31,4 +31,13 @@ await step('[a136] a drawing with 8000 labels comes in about as fast as the brow
 await step('[a137] a drawing with a PNG photo in it comes in about as fast as the browser draws it', async () => {
   const [own, ours] = await cost(() => { const c = document.createElement('canvas'); c.width = 2600; c.height = 1700; const g = c.getContext('2d'), r = g.createLinearGradient(0, 0, 2600, 1700); r.addColorStop(0, '#246'); r.addColorStop(0.5, '#db8'); r.addColorStop(1, '#642'); g.fillStyle = r; g.fillRect(0, 0, 2600, 1700); return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400"><image width="600" height="400" href="${c.toDataURL('image/png')}"/></svg>`; }); if (ours > own * 4 + 1500) throw new Error(`${Math.round(ours)} ms, the browser needs ${Math.round(own)}`);
 });
+await step('[a138] words are kept in the browser when a picture is too large for its store', async () => {
+  await ev(() => { window.slow = 0; }); await put([p('Alpha words')]); const a = await picture();
+  // Chrome takes at most 133 MB in one record; a waveform of 100 MB makes 44 MB of PDF beside it.
+  await ev((a) => { const x = __app.assets.get(a), v = __app.view, s = v.state.schema.nodes; __app.assets.put({ ...x, name: 'wave.png', orig: { name: 'wave.svg', mime: 'image/svg+xml', data: new Uint8Array(1.4e8) } }); let e = 0; v.state.doc.forEach((n, q) => { if (n.type.name === 'bibliography') e = q; }); v.dispatch(v.state.tr.insert(e, s.figure.create({ id: 'fig:w', images: [{ asset: 'wave.png', width: 1, sub: '' }] }, s.caption.create()))); }, a);
+  await caret('Alpha words'); await type(' that must not get lost', 10); await W(4000); const said = await ev(() => document.querySelector('.saved').textContent);
+  // As after a crash: the store alone counts, not the words that a closing page still writes down.
+  const kept = await ev(async () => { const d = await new Promise((k) => { const r = indexedDB.open('ieee-paper-editor'); r.onsuccess = () => k(r.result); }); const all = await new Promise((k) => { const r = d.transaction('papers').objectStore('papers').getAll(); r.onsuccess = () => k(r.result); }); d.close(); return all.some((x) => JSON.stringify(x.doc).includes('must not get lost')); });
+  if (!kept) throw new Error(`the words are not in the store; the page says “${said}”; ${await toast()}`);
+});
 await done();

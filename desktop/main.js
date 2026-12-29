@@ -99,6 +99,7 @@ function askClose(w) { if (!closeJobs.has(w)) closeJobs.set(w, close(w).finally(
 async function settled(w) {
   const r = await ask(w, 'state', 15000); if (!real(w)) return true;
   if (!r) { if (w.webContents.isCrashed()) return true; focus(w); const { response } = await dialog.showMessageBox(w, { type: 'warning', message: 'TexPaper does not answer in this window.', detail: 'It may still be busy. Words typed in the last seconds may not be stored yet.', buttons: ['Wait', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true }); return response === 1; }
+  if (r.open) { focus(w); return false; }
   // For an update the paper comes back as it is, with the words that are not in its file yet, so there is nothing to ask.
   if (!r.lost && (!r.dirty || installing)) return true; focus(w);
   const { response } = await dialog.showMessageBox(w, { type: r.lost ? 'warning' : 'question', message: `Save the changes to ${r.name}?`, detail: r.lost ? 'The app could not store the newest changes. The disk may be full. If you don’t save, they are lost.' : `${r.gone ? 'The file is no longer in its folder. Save writes it again.' : 'If you don’t save, the file stays as it was.'} The app still keeps this version under File, Recent papers.`, buttons: ['Save', 'Don’t save', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true });
@@ -107,7 +108,7 @@ async function settled(w) {
   return response === 1 || (response === 0 && !!(await ask(w, 'save', 600000)));
 }
 async function close(w) {
-  const s = wins.get(w); if (!real(w) || !s) return true; if (!(await settled(w))) { quitting = false; installing = null; return false; }
+  const s = wins.get(w); if (!real(w) || !s) return true; if (!(await settled(w))) { quitting = false; if (installing) { installing = null; try { unlinkSync(reopenFile()); } catch { /* not there */ } } return false; }
   if (!real(w)) return true; if (!w.isMinimized()) { const b = w.getNormalBounds(); try { writeFileSync(stateFile(), JSON.stringify({ width: b.width, height: b.height, max: w.isMaximized() })); } catch { /* the next start uses the usual size */ } }
   s.closing = true; session.defaultSession.flushStorageData(); w.close(); return true;
 }

@@ -2,7 +2,7 @@
 import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, existsSync, readdirSync, writeFileSync, unlinkSync, chmodSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, existsSync, readdirSync, writeFileSync, unlinkSync, chmodSync, utimesSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,10 +127,15 @@ await step('two windows, a full store and a read-only file: nothing is lost with
   const before = readFileSync(B); await set(app, { saveTo: B }); await menu(w, /^Save as/); await said(w, 'open in another window'); assert(readFileSync(B).equals(before));
   chmodSync(A, 0o444); await type(w, 'One '); await w.evaluate(() => window.__app.view.focus()); await w.keyboard.press('Control+s'); await said(w, 'read-only'); assert(!cli('read', A).includes('One')); chmodSync(A, 0o644);
   const full = (x) => x.evaluate(() => { window.put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError'); }; }); await full(w); await full(w2); await type(w, 'Lost '); await type(w2, 'Gone ');
-  await set(app, { reply: 2 }); await app.evaluate(() => globalThis.updateForTest(() => { globalThis.updated = true; })); await w.getByRole('button', { name: /Version 9/ }).click(); await until(() => app.evaluate(() => globalThis.asked.length > 0), 'an update asks nothing'); assert.equal(await app.evaluate(() => !!globalThis.updated), false); await asked(app);
+  await set(app, { reply: 2 }); await app.evaluate(() => globalThis.updateForTest(() => { globalThis.updated = true; })); await w.getByRole('button', { name: /Version 9/ }).click(); await until(() => app.evaluate(() => globalThis.asked.length > 0), 'an update asks nothing'); assert.equal(await app.evaluate(() => !!globalThis.updated), false); await asked(app); assert(!existsSync(path.join(data, 'reopen.json')), 'the next start would open extra windows');
+  await set(app, { reply: 2 }); await w.evaluate(() => window.__app.view.focus()); await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, A); await menu(w, /^Open…/); await until(() => app.evaluate(() => globalThis.asked.length > 0), 'the same file replaces the words'); await asked(app); assert.match(await text(w), /^Lost One/);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); await until(() => app.evaluate(() => globalThis.asked.length > 0), 'closing asks nothing'); assert.equal(app.windows().length, 2); await asked(app);
   for (const x of [w, w2]) await x.evaluate(() => window.dispatchEvent(new Event('pagehide'))); for (const x of [w, w2]) { await x.reload(); await ready(x); } assert.match(await text(w), /^Lost One Two A/); assert.match(await text(w2), /^Gone Two B/);
   await set(app, { reply: 0 }); const gone = app.waitForEvent('close'); await app.evaluate(({ app: a }) => a.quit()); await gone; assert(cli('read', A).includes('Lost One')); assert(cli('read', B).includes('Gone Two'));
+});
+await step('text in an open box is not lost at closing or Ctrl+S; what a crash left is cleared', async () => {
+  const f = P('Box.texpaper'), old = P('~Box.texpaper.a1b2c3.tmp'); cli('new', f, '--title', 'Box'); writeFileSync(old, 'x'); utimesSync(old, 1, 1); ({ app, w } = await start(f)); await w.evaluate(() => { const v = window.__app.view; v.focus(); }); await w.keyboard.press('Alt+='); await w.locator('dialog textarea').waitFor(); await w.locator('dialog textarea').fill('x = y^2'); await w.keyboard.press('Control+s'); await w.locator('.finish', { hasText: 'Not saved' }).waitFor();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); await w.locator('.finish', { hasText: 'Finish the box first' }).waitFor(); assert.equal(app.windows().length, 1); await w.locator('dialog button', { hasText: /^OK$/ }).click(); await w.waitForFunction(() => window.__app.toLatex(window.__app.view.state.doc).tex.includes('x = y^2')); await w.keyboard.press('Control+s'); await until(() => cli('read', f).includes('x = y^2'), 'not saved'); assert(!existsSync(old)); await shut(app, w);
 });
 await step('typing without a pause is stored on the way', async () => {
   const f = P('Fast.texpaper'); cli('new', f, '--title', 'Fast'); ({ app, w } = await start(f)); const t0 = Date.now(); let n = 0; while (Date.now() - t0 < 5000) { await type(w, `k${n++} `); await w.waitForTimeout(120); }

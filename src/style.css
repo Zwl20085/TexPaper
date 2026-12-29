@@ -113,3 +113,4 @@ body:has(.recbar) .toast { bottom: 100px; } .rdot { width: 11px; height: 11px; b
 .doc .voice-at { background: #fff6d6; box-shadow: 0 0 0 3px #fff6d6; } .doc .voice-word { background: #ffd866; border-radius: 2px; } .doc .voice-mark { background: #ffc21f; border-radius: 2px; box-shadow: 0 0 0 1px #ffc21f; }
 @media (max-width: 800px) { .rat { display: none; } } @media print { .recbar { display: none; } }
 .papers { max-height: 60vh; } .papers .recent button { display: flex; gap: 10px; align-items: center; flex: 1; padding: 7px 8px; border-radius: 4px; text-align: left; } .papers .recent button span { flex: 1; } .papers .recent button small { color: var(--mute); } .papers .recent button:hover { background: var(--hover); } .papers .recent button.del { flex: none; }
+.modal .finish { flex: 1; margin: 0; text-align: left; }

@@ -33,7 +33,7 @@ import { katexMacros } from './latex/parse';
 import { setMacros } from './math';
 import { type Paper, clearRescue, deletePaper, findAsset, listPapers, loadPaper, openFile, putRescue, savePaper, takeRescue, toZip, heldAssets, usedAssets } from './storage';
 import { type Group, Ribbon, type Tab } from './ui/ribbon';
-import { h, icon, modal, plain, popup, primary, toast } from './ui/dom';
+import { h, icon, modal, plain, popup, primary, toast, unfinished } from './ui/dom';
 import { aboutDialog, agentDialog, citeDialog, COLORS, confirmDialog, equationDialog, FACES, fontDialog, infoDialog, listDialog, loadMathlive, logDialog, paraDialog, symbolDialog, textDialog, xrefDialog } from './ui/dialogs';
 import { fillCells, fillFromHtml, gridCells, isGrid, readHtml, reflow, rtfPictures, splitRefs, tableFromGrid } from './paste';
 import * as T from './track';
@@ -233,7 +233,7 @@ async function exportPdf() { toast('Making the PDF…', 120000); clearTimeout(bu
 async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
   if (paperId !== id) voice.stop();
   if (paperId !== id) bookPages = [];
-  if (paperId && paperId !== id) await recorder.settle(); paperId = id; pages?.reset(); made = null; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); void reopened(id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); keptInfo(); }
+  if (paperId && paperId !== id) await recorder.settle(); paperId = id; pages?.reset(); made = null; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); openNow(id); void reopened(id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); keptInfo(); }
   void voice.recover();
 }
 /** The paper as it goes into its file. */
@@ -244,8 +244,9 @@ const leave = async (): Promise<boolean> => { await voice.finish(); await flush(
   if (!desk && edits !== savedAt) { let act: 'save' | 'go' | '' = ''; await modal('This paper is not stored', (close) => ({ body: [h('p', {}, `The browser could not keep the newest changes to “${paperName}”. The disk may be full. If you go on, they are lost. Save the paper to a file first.`)], actions: [plain('Cancel', close), plain('Go on without them', () => { act = 'go'; close(); }), primary('Save as…', () => { act = 'save'; close(); })] })); const a = act as string; if (a === 'go') return true; if (a !== 'save') return false; await save(true); return false; }
   return !desk || desk.leave(); };
 /** For the paper `id`: the same one again needs no question. */
-const makeRoom = async (id: string) => { if (id !== paperId) return leave(); await voice.finish(); await flush(); return true; };
+const makeRoom = async (id: string) => { if (id !== paperId) return leave(); await voice.finish(); await flush(); return edits === savedAt || leave(); };
 /** Another paper comes in: a build that is still running belongs to the old one, whose pictures are gone. */
+const openNow = (id: string) => { localStorage.setItem('paper', id); localStorage.setItem('paperAt', String(Date.now())); };
 let paperNo = 0; function wipe() { assets.clear(); paperNo++; clearTimeout(buildT); }
 async function openPaper(file?: File, asked = false): Promise<void> {
   if (desk && !file) { const g = await desk.open(); if (g && !await makeRoom(g.id)) return; await take(g); return; }
@@ -599,7 +600,7 @@ async function store() {
   try {
     // Another window saved this paper meanwhile: keep both versions instead of overwriting one.
     const next = crypto.randomUUID(), put = (was: string) => savePaper({ id: paperId, name: paperName, time: Date.now(), rev: next, doc: doc.toJSON() }, [...assets.map.values()].filter((a) => used.has(a.name)), was);
-    if (!(await put(rev))) { paperId = crypto.randomUUID(); rev = ''; paperName += ' (this window)'; nameBox.value = paperName; localStorage.setItem('paper', paperId); toast('This paper was also changed in another window. Your version here is now saved as a separate paper; both are in the File menu.', 12000); await put(''); }
+    if (!(await put(rev))) { paperId = crypto.randomUUID(); rev = ''; paperName += ' (this window)'; nameBox.value = paperName; openNow(paperId); toast('This paper was also changed in another window. Your version here is now saved as a separate paper; both are in the File menu.', 12000); await put(''); }
     rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(paperId); if (edits === mine) keptInfo();
   } catch { saved.textContent = desk ? 'Not saved in the app. Use Save.' : 'Not saved in the browser. Use Save.'; }
 }
@@ -696,15 +697,18 @@ function locate(text: string) {
 
 splitter.addEventListener('pointerdown', (e) => { splitter.setPointerCapture(e.pointerId); const mv = (ev: PointerEvent) => { pdfPane.style.flexBasis = `${Math.min(innerWidth * 0.7, Math.max(260, innerWidth - ev.clientX))}px`; }; splitter.addEventListener('pointermove', mv); splitter.addEventListener('pointerup', () => { splitter.removeEventListener('pointermove', mv); localStorage.setItem('pw', pdfPane.style.flexBasis); }, { once: true }); });
 pdfPane.style.flexBasis = localStorage.getItem('pw') ?? '';
+addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's' && document.querySelector('dialog[open]')) { e.preventDefault(); e.stopPropagation(); if (!unfinished('Not saved. This is not in the paper yet: finish the box first, then save.')) void save(); } }, true);
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.defaultPrevented && !document.querySelector('dialog[open]')) { const k = e.key.toLowerCase(); if (k === 's') { e.preventDefault(); void save(); } else if (k === 'f') { e.preventDefault(); openFind(); } else if (k === 'o') { e.preventDefault(); void openPaper(); } } });
 const rescue = () => { if (paperId && edits !== savedAt) putRescue(paperId, rev, view.state.doc.toJSON(), paperName); };
-addEventListener('visibilitychange', () => { if (document.hidden) { rescue(); void flush(); void recorder.settle(); } }); addEventListener('pagehide', rescue); addEventListener('beforeunload', rescue);
+addEventListener('visibilitychange', () => { if (document.hidden) { rescue(); void flush(); void recorder.settle(); } }); addEventListener('pagehide', rescue); addEventListener('beforeunload', (e) => { rescue(); if (!desk && unfinished()) e.preventDefault(); });
 
 mount(); applyView(); backupUi(); void recorder.restoreFolder();
 // The browser needs a click before it lets the page write to the folder again.
 addEventListener('click', () => { if (recorder.disk === 'ask') void recorder.resume(); }, { once: true, capture: true });
 startDesk({ closing: () => voice.finish(), id: () => paperId, zip: zipped, settle: async () => { await flush(); await recorder.settle(); }, restore, open: (f) => openPaper(f, true), check: () => fileInfo(0), lost: () => (edits !== savedAt ? paperName || 'this paper' : ''), stored: storedSum, save: () => saveDesk(false), tell: (t) => (t ? toast(t, 9000) : document.querySelector('.toast')?.remove()), badge: updInfo, swap, ask: (t, ...a) => toast(t, 60000, ...a) });
-const start = async () => { if (desk && await take(await desk.first())) return; const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return newest(id); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
+const start = async () => { if (desk && await take(await desk.first())) return;
+  // The note of the open paper reaches the disk late, the papers do not: after a crash the newest one counts.
+  let id = localStorage.getItem('paper'); const [last] = await listPapers().catch(() => []); if (last && last.time > Number(localStorage.getItem('paperAt') ?? Infinity)) id = last.id; if (id && await restore(id).catch(() => false)) return newest(id); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
 void start().then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; setTimeout(() => void warm(), 1500); });
 // ---------- the program itself ----------
 /** Loads the parts that are needed later while nobody waits, so that they work without a connection and after an update. */

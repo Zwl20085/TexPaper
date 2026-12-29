@@ -1,3 +1,4 @@
+import { unfinished } from './ui/dom';
 /** What the installed app adds to the page; `desk` is undefined in a browser. The other side is in desktop/. */
 export interface Given { path: string; name: string; /** The paper in this app that the file belongs to, when nobody else changed the file. */ id: string; data: Uint8Array; error?: string; /** Nobody has written the file since this app did. */ own?: boolean; /** The paper in this app with that file, when somebody else wrote the file since. */ mine?: { id: string; sum: string; /** By the person's own "Don't save", and not because somebody else wrote. */ declined: boolean } | null }
 interface FileInfo { name: string; folder: string; sum: string; /** It was gone, and is written anew. */ again?: boolean; /** Not in its folder any more. */ gone?: boolean; /** The person has just chosen this file. */ fresh?: boolean; /** Why it could not be written. */ error?: string; /** Not written: somebody else wrote it at this moment. */ changed?: boolean }
@@ -49,7 +50,7 @@ let showFile = async (): Promise<void> => {};
 export function startDesk(p: Page) {
   page = p; if (!desk) return;
   desk.onAsk(async (what) => {
-    await page.closing();
+    if (what === 'state' && unfinished('This is not in the paper yet. Finish the box first, or cancel it.')) return { open: true }; await page.closing();
     if (what === 'save') return page.save(); await page.settle(); if (page.lost()) await page.settle(); const lost = page.lost(); const f = await desk!.current(page.id()); return { lost: !!lost, name: f?.name ?? lost, gone: !!f?.gone, dirty: !!f && (f.gone || f.sum !== await sumOf(await page.zip())) };
   });
   let run: Promise<unknown> = Promise.resolve(), waiting = false; const once = async (force: boolean, quiet: boolean): Promise<boolean | 'in'> => {

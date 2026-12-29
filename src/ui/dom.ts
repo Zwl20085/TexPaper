@@ -21,8 +21,15 @@ export function modal(title: string, build: (close: () => void, d: HTMLDialogEle
   return new Promise((ok) => {
     const d = h('dialog', { class: `modal ${cls}`, 'aria-label': title }); const close = () => d.close(); const b = build(close, d);
     d.append(h('header', {}, h('h2', {}, title), h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: close }, '×')), h('div', { class: 'mbody' }, ...b.body)); if (b.actions) d.append(h('footer', {}, ...b.actions));
+    // What was typed or put in here is not in the paper until the box is finished.
+    d.addEventListener('input', (e) => { if ((e.target as HTMLInputElement).type !== 'search') d.dataset.edited = '1'; }); d.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('.palette button')) d.dataset.edited = '1'; });
     d.addEventListener('close', () => { d.remove(); ok(); }); document.body.append(d); d.showModal(); b.onOpen?.();
   });
+}
+/** The open box whose text is not in the paper yet; with `say`, it tells the person. */
+export function unfinished(say = ''): boolean {
+  const d = [...document.querySelectorAll<HTMLDialogElement>('dialog.modal[open][data-edited]')].at(-1); if (!d || !say) return !!d;
+  d.querySelector('.finish')?.remove(); (d.querySelector('footer') ?? d).prepend(h('p', { class: 'finish err', role: 'alert' }, say)); return true;
 }
 export const primary = (label: string, onclick: () => void) => h('button', { class: 'primary', type: 'button', onclick }, label);
 export const plain = (label: string, onclick: () => void) => h('button', { class: 'plain', type: 'button', onclick }, label);

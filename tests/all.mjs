@@ -8,10 +8,12 @@ const ALONE = ['e2e', 'book-speed', 'book-e2e'];
 const LIMIT = 300000, all = readdirSync(here).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4)).filter((f) => !NOT.includes(f) && (!want.length || want.includes(f)));
 if (!all.length || want.some((n) => !all.includes(n))) { console.error(`There is no such test: ${want.filter((n) => !all.includes(n)).join(', ')}`); process.exit(2); }
 mkdirSync(out, { recursive: true });
+/** A test that broke off: the last step that passed, the error, and the line. */
+const broke = (log) => [log.match(/^ok .*$/gm)?.at(-1), log.match(/^.*(Error|Timeout|exceeded).*$/m)?.[0], ...(log.match(/^.*(waiting for|\.mjs:\d+).*$/gm) ?? []).slice(0, 6), log.trim().split('\n').at(-1)].filter(Boolean).join('\n').slice(0, 1500);
 const run = (f) => new Promise((ok) => {
   const dir = path.join(out, f), t0 = Date.now(); mkdirSync(dir, { recursive: true }); const p = spawn(process.execPath, [path.join(here, `${f}.mjs`), dir], { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' }); let log = '', late = false;
   for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { log += d; }); const t = setTimeout(() => { late = true; try { process.kill(process.platform === 'win32' ? p.pid : -p.pid, 'SIGKILL'); } catch { /* gone */ } }, LIMIT);
-  p.on('exit', (c) => { clearTimeout(t); writeFileSync(path.join(dir, 'log.txt'), log); ok({ f, good: c === 0 && !late && !/^FAIL/m.test(log), s: Math.round((Date.now() - t0) / 1000), why: late ? 'took more than 5 minutes' : log.match(/^FAIL.*$/gm)?.slice(0, 5).join('\n').slice(0, 1500) || log.trim().split('\n').slice(-12).join('\n').slice(-1500) }); });
+  p.on('exit', (c) => { clearTimeout(t); writeFileSync(path.join(dir, 'log.txt'), log); ok({ f, good: c === 0 && !late && !/^FAIL/m.test(log), s: Math.round((Date.now() - t0) / 1000), why: late ? 'took more than 5 minutes' : log.match(/^FAIL.*$/gm)?.slice(0, 5).join('\n').slice(0, 1500) || broke(log) }); });
 });
 const bad = [], unsteady = [];
 /** A busy computer can make a good test fail, so a failure counts only when it comes back alone. */

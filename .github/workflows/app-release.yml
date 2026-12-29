@@ -39,6 +39,8 @@ jobs:
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
           xvfb-run -a node test.mjs
+          xvfb-run -a node saving.mjs
+          xvfb-run -a node regress-saving.mjs
   build:
     needs: [test, regress]
     if: needs.test.outputs.version
@@ -56,6 +58,11 @@ jobs:
       - name: Drive the app on Windows
         timeout-minutes: 5
         run: cd desktop && node test.mjs
+      - name: Every way to save, and to not save
+        # Never tried on Windows so far: it holds up nothing until it has passed once.
+        continue-on-error: true
+        timeout-minutes: 10
+        run: cd desktop; a=0; node saving.mjs || a=1; node regress-saving.mjs || a=1; exit $a
       - name: Use the command that comes with the built app
         timeout-minutes: 5
         shell: cmd

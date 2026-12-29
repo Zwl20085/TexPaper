@@ -58,7 +58,9 @@ function fenced(list: Element[]): string | null {
   const L = f(a), R = f(z) && list.length > 1; if (list.length < 2 || !L && !R) return null;
   const parts: Element[][] = [[]]; let sep = '';
   for (const e of list.slice(L ? 1 : 0, R ? -1 : undefined)) if (f(core(e)) && core(e)!.getAttribute('lspace') === '0.05em' && '|∣/'.includes(text(e))) { sep = text(e); parts.push([]); } else parts.at(-1)!.push(e);
-  return E('d', `<m:dPr><m:begChr m:val="${L ? X(text(a)) : ''}"/>${sep ? `<m:sepChr m:val="${X(sep)}"/>` : ''}<m:endChr m:val="${R ? X(text(z)) : ''}"/>${CTRL}</m:dPr>${parts.map((p) => E('e', seq(p))).join('')}`);
+  const pair = (l: string, r: string, inner: string) => E('d', `<m:dPr><m:begChr m:val="${X(l)}"/><m:endChr m:val="${X(r)}"/>${CTRL}</m:dPr>${E('e', inner)}`);
+  // Word shrinks a pair with a separator, sum and all. A bar in a pair of its own, open on the right, grows as it should.
+  const [head, ...tail] = parts; return pair(L ? text(a) : '', R ? text(z) : '', seq(head) + tail.reduceRight((inner, p) => pair(sep, '', seq(p) + inner), ''));
 }
 const ACC: Record<string, string> = { '^': '\u0302', '\u02c6': '\u0302', '~': '\u0303', '\u02dc': '\u0303', '\u02d9': '\u0307', '\u00a8': '\u0308', '\u20d7': '\u20d7', '→': '\u20d7', '\u02c7': '\u030c', '\u02d8': '\u0306', '`': '\u0300', '\u02ca': '\u0301', '\u02cb': '\u0300', '\u00b4': '\u0301', '\u02da': '\u030a', '\u20db': '\u20db', '...': '\u20db' };
 const BAR = new Set(['ˉ', '¯', '‾', '―', '_', '\u2015', '\u0332', '\u0305']);

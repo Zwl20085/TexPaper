@@ -134,6 +134,7 @@ function trimmed(nodes: PMNode[]): Fragment {
   const fix = (idx: number, re: RegExp) => {
     while (a.length) {
       const n = a.at(idx)!; if (!n.isText) { if (n.type.name === 'hard_break') { a.splice(idx < 0 ? a.length - 1 : 0, 1); continue; } break; }
+      if (n.marks.some((m) => m.type === M.ins || m.type === M.del)) break; // a tracked space can matter once the words beside it are rejected
       const t = n.text!.replace(re, ''); if (t === n.text) break; if (t) { a.splice(idx < 0 ? a.length - 1 : 0, 1, schema.text(t, n.marks)); break; } a.splice(idx < 0 ? a.length - 1 : 0, 1);
     }
   };
@@ -185,13 +186,14 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
   const cap = caption(body, labels, 'tab'); const tl = /\\tablelook\{(\w*)\}\{(\d+)\}\{(\d+)\}\{([^}]*)\}/.exec(body); const lines = (inner.match(/\\hline/g) ?? []).length;
   const look = tl?.[1] ?? (/\\rowcolor/.test(inner) ? 'shaded' : spec.includes('|') ? 'grid' : /\\hline\s*\\hline/.test(inner) ? 'double' : lines > 4 ? 'rows' : !lines && !/rule/.test(inner) ? 'plain' : 'three');
   const dec = (/dec=([\d.]+)/.exec(tl?.[4] ?? '')?.[1] ?? '').split('.').map(Number); const size = Number(/size=([\d.]+)/.exec(tl?.[4] ?? '')?.[1]) || 8;
-  const rows: { cells: { tex: string; cs: number; rs: number; align?: string }[] }[] = []; const headAt: number[] = [];
+  const rows: { tc: Change | null; cells: { tex: string; cs: number; rs: number; align?: string }[] }[] = []; const headAt: number[] = [];
   for (const raw of splitTop(inner, '\\\\')) {
     let r = raw; const rules = /^\s*(?:\\(toprule|midrule|bottomrule|hline|cline|cmidrule|addlinespace|specialrule|rule)\b(?:\([^)]*\))?(?:\[[^\]]*\])?(?:\{[^}]*\})*\s*)+/.exec(r);
     if (rules) { if (rows.length && /midrule|hline/.test(rules[0])) headAt.push(rows.length); r = r.slice(rules[0].length); }
+    let tc: Change | null = null; if (/^\s*\\tcrow\{/.test(r)) { const [k, e1] = arg(r, r.indexOf('{')); const [au, e2] = arg(r, e1); const [date, e] = arg(r, e2); tc = changeOf(k, au, date); r = r.slice(e); }
     r = r.replace(/^\s*\\(rowcolor|cellcolor)(\[\w+\])?\{[^}]*\}(\[[^\]]*\])*/, '').replace(/^\s*\{\}(?=[[*])/, '');
     if (!r.trim() && splitTop(r, '&').length === 1) continue;
-    rows.push({ cells: splitTop(r, '&').map((c) => {
+    rows.push({ tc, cells: splitTop(r, '&').map((c) => {
       let t = c.trim(), cs = 1, rs = 1, align: string | undefined;
       let q = /^\\multicolumn/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [sp, e2] = arg(t, e1); const [g] = arg(t, e2); cs = Number(n) || 1; align = columns(sp)[0]; t = g.trim(); }
       q = /^\\multirow(\[\w\])?/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [, e2] = arg(t, opt(t, e1)[1]); const [g] = arg(t, opt(t, e2)[1]); rs = Math.abs(Number(n)) || 1; t = g.trim(); }
@@ -206,8 +208,8 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
   rows.forEach((row, r) => {
     const cells: PMNode[] = []; let c = 0;
     const cell = (tex: string, cs: number, rs: number, al: string) => {
-      const head = r < headers || c < headCols, align = !head && cs === 1 && dec.includes(c + 1) ? 'decimal' : al; let t = tex.replace(/^\\(centering|raggedright|raggedleft)\s+(?=\\textbf)/, ''); if (head) { const b = /^\\textbf\s*\{/.exec(t); if (b) { const [g, e] = group(t, b[0].length - 1); if (e === t.length) t = g; } }
-      const ps = splitTop(t.replace(/ ?\\newline\b/g, '\\\\').replace(/^\\(centering|raggedright|raggedleft)\s+/, ''), '\\\\').map((p) => N.paragraph.create(null, inl(p.trim() === '~' ? '' : p.replace(/^\s*\{\}/, ''))));
+      const head = r < headers || c < headCols, align = !head && cs === 1 && dec.includes(c + 1) ? 'decimal' : al; let t = tex.replace(/^\\(centering|raggedright|raggedleft)\s+(?=\\textbf)/, ''); if (head) { const b = /^\\textbf\s*\{/.exec(t); if (b) { const [g, e] = group(t, b[0].length - 1); if (e === t.length) t = g; if (/^\\shortstack\{/.test(t)) t = arg(t, 11)[0]; } }
+      const ps = splitTop(t.replace(/ ?\\newline\b/g, '\\\\').replace(/^\\(centering|raggedright|raggedleft)\s+/, ''), '\\\\').map((p0) => { const [p, tc] = takeChange(p0); return N.paragraph.create({ tc }, inl(p.trim() === '~' ? '' : p.replace(/^\s*\{\}/, ''))); });
       cells.push(N[head ? 'table_header' : 'table_cell'].create({ colspan: cs, rowspan: rs, align }, ps));
     };
     for (const x of row.cells) {
@@ -218,12 +220,13 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
       cell(x.tex, cs, rs, x.align ?? aligns[c] ?? 'center'); c += cs;
     }
     for (; c < cols; c++) if (!covered.has(`${r},${c}`)) cell('', 1, 1, aligns[c] ?? 'center');
-    pmRows.push(N.table_row.create(null, cells));
+    pmRows.push(N.table_row.create({ tc: row.tc }, cells));
   });
   return N.table_block.create({ id: cap.id, wide, look, size, fit: /fit/.test(tl?.[4] ?? '') ? 'column' : 'content' }, [N.caption.create(null, cap.content), N.table.create(null, pmRows)]);
 }
 /** `date;author;date` holds the insertion under a deletion. */
 const changeOf = (kind: string, au: string, date: string): Change => { const [d, a0, d0] = date.split(';'); return { kind: kind as 'ins' | 'del', author: plainFromLatex(au), date: d, ...(d0 !== undefined ? { was: { kind: 'ins', author: plainFromLatex(a0), date: d0 } } : {}) }; };
+const takeChange = (t: string): [string, Change | null] => { const m = /\\tcpar\{(ins|del)\}/.exec(t); if (!m) return [t, null]; const [au, e1] = arg(t, m.index + m[0].length); const [date, e] = arg(t, e1); return [t.slice(0, m.index) + t.slice(e), changeOf(m[1], au, date)]; };
 function caption(body: string, labels: Map<string, string>, prefix: string) {
   const i = body.search(/\\caption\s*[[{]/); let content = Fragment.empty, rest = body;
   if (i >= 0) { const [, e] = opt(body, i + 8); const [g, e2] = arg(body, e); content = inl(g.replace(/\\label\s*\{[^}]*\}/g, '')); rest = body.slice(0, i) + (g.match(/\\label\s*\{[^}]*\}/)?.[0] ?? '') + body.slice(e2); }
@@ -289,7 +292,6 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const bibitems: PMNode[] = [], bios: PMNode[] = []; const cited: string[] = [];
   let appendix = false, wantBib = false;
   const paras = (t: string, out: PMNode[]) => { for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) { const [u, tc] = takeChange(p); const f = inl(u); if (f.size) out.push(N.paragraph.create({ tc }, f)); } };
-  const takeChange = (t: string): [string, Change | null] => { const m = /\\tcpar\{(ins|del)\}/.exec(t); if (!m) return [t, null]; const [au, e1] = arg(t, m.index + m[0].length); const [date, e] = arg(t, e1); return [t.slice(0, m.index) + t.slice(e), changeOf(m[1], au, date)]; };
 
   function blocks(s: string, inList = false): PMNode[] {
     const out: PMNode[] = []; let textStart = 0, i = 0; let pending: { tc: Change; at: number } | null = null;

@@ -33,6 +33,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     return out;
   }
   const markChange = (xml: string, c: Change | null) => { if (!c) return xml; const i = xml.lastIndexOf('</w:pPr>'); return i < 0 ? xml : `${xml.slice(0, i)}<w:rPr>${c.was ? `<w:ins ${at(c.was)}/>` : ''}<w:${c.kind} ${at(c)}/></w:rPr>${xml.slice(i)}`; };
+  const rowMark = (c: Change | null) => (c ? `<w:${c.kind} ${at(c)}/>` : '');
   const rels: string[] = []; const media = new Map<string, { rid: string; file: string; a: Asset; data: Uint8Array; svg?: Uint8Array }>(); const footnotes: string[] = [];
   let drawing = 1, bm = 100; const bmName = new Map<string, string>();
   const mark = (id: string) => { let n = bmName.get(id); if (!n) { n = `_Ref${400000000 + bmName.size + 1}`; bmName.set(id, n); } return n; };
@@ -148,11 +149,11 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         const x = g.cells.find((y) => r >= y.row && r < y.row + y.rs && c >= y.col && c < y.col + y.cs); const cs = x?.cs ?? 1;
         const w = widths.slice(c, c + cs).reduce((a, b) => a + b, 0); const first = x?.row === r; const lastHead = underHead && g.headerRows > 0 && (x ? x.row + x.rs : r + 1) === g.headerRows && (x ? r === x.row + x.rs - 1 : true); const pad = x && g.pads.get(x.node); const fig = (t: string) => t.replace(/[\d%]/g, '\u2007').replace(/[.,]/g, '\u2008').replace(/[+−–±-]/g, '\u2002');
         let body = '';
-        if (x && first) x.node.forEach((p) => { const bold = x.header && !p.firstChild?.marks.some((m) => m.type.name === 'strong') ? '<w:b/>' : ''; const text = inline(p, bold + szx); body += PARA('TableText', pad && text ? run(fig(pad[0]), szx) + text + run(fig(pad[1]), szx) : text, `<w:jc w:val="${x.align === 'decimal' ? 'center' : x.align}"/>`); });
+        if (x && first) x.node.forEach((p) => { const bold = x.header && !p.firstChild?.marks.some((m) => m.type.name === 'strong') ? '<w:b/>' : ''; const text = inline(p, bold + szx); body += markChange(PARA('TableText', pad && text ? run(fig(pad[0]), szx) + text + run(fig(pad[1]), szx) : text, `<w:jc w:val="${x.align === 'decimal' ? 'center' : x.align}"/>`), p === x.node.lastChild ? null : p.attrs.tc); });
         cells += `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${cs > 1 ? `<w:gridSpan w:val="${cs}"/>` : ''}${x && x.rs > 1 ? `<w:vMerge${first ? ' w:val="restart"' : ''}/>` : ''}${lastHead ? `<w:tcBorders>${line('bottom', 4)}</w:tcBorders>` : ''}${look === 'shaded' && r < g.headerRows ? '<w:shd w:val="clear" w:color="auto" w:fill="E0E0E0"/>' : ''}<w:vAlign w:val="center"/></w:tcPr>${body || PARA('TableText', '')}</w:tc>`;
         c += cs;
       }
-      rows += `<w:tr><w:trPr><w:cantSplit/>${r < g.headerRows ? '<w:tblHeader/>' : ''}<w:jc w:val="center"/></w:trPr>${cells}</w:tr>`;
+      rows += `<w:tr><w:trPr><w:cantSplit/>${r < g.headerRows ? '<w:tblHeader/>' : ''}<w:jc w:val="center"/>${rowMark(n.child(1).child(r).attrs.tc)}</w:trPr>${cells}</w:tr>`;
     }
     const caps = '<w:caps/>'; const cap = PARA('TableTitle', seqLabel(n.attrs.id, 'Table ', 'SEQ Table \\* ROMAN', t?.num ?? '?', caps) + (n.firstChild!.content.size ? '<w:r><w:br/></w:r>' + inline(n.firstChild!, '<w:smallCaps/>') : ''));
     const body = cap + `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${Math.round(g.sep * 14)}" w:type="dxa"/><w:right w:w="${Math.round(g.sep * 14)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
@@ -171,7 +172,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     const id = listId++; listNums.push(`<w:num w:numId="${id}"><w:abstractNumId w:val="${n.type.name === 'bullet_list' ? 3 : 4}"/>${Array.from({ length: 3 }, (_, l) => `<w:lvlOverride w:ilvl="${l}"><w:startOverride w:val="1"/></w:lvlOverride>`).join('')}</w:num>`);
     const ilvl = Math.min(depth, 2); let out = '';
     n.forEach((li) => li.forEach((c, _o, i) => {
-      if (c.type.name === 'paragraph') out += PARA('ListParagraph', inline(c), i === 0 ? `<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${id}"/></w:numPr>` : `<w:ind w:left="${360 * (ilvl + 1)}" w:firstLine="0"/>`);
+      if (c.type.name === 'paragraph') out += markChange(PARA('ListParagraph', inline(c), i === 0 ? `<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${id}"/></w:numPr>` : `<w:ind w:left="${360 * (ilvl + 1)}" w:firstLine="0"/>`), c.attrs.tc);
       else if (c.type.name === 'equation') out += equation(c, COL - 360 * (ilvl + 1)); else out += list(c, depth + 1);
     }));
     return out;
@@ -191,7 +192,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   if (child(3).content.size) body.push(lead('Abstract', child(3), 'Abstract', thanksRef));
   if (child(4).content.size) body.push(lead('Index Terms', child(4), 'IndexTerms', child(3).content.size ? '' : thanksRef));
 
-  const capAt = dropCapPos(doc); let inApp = false; const whole = (xml: string, n: PMNode) => (n.attrs.tc ? track(xml.replace(/<w:(ins|del) [^>]*>([\s\S]*?)<\/w:\1>/g, '$2'), n.attrs.tc, true) : xml); let prev: PMNode | null = null;
+  const capAt = dropCapPos(doc); let inApp = false; const whole = (xml: string, n: PMNode) => (n.attrs.tc ? track(xml.replace(/<w:(ins|del) [^>]*\/>/g, '').replace(/<w:(ins|del) [^>]*>([\s\S]*?)<\/w:\1>/g, '$2'), n.attrs.tc, true) : xml); let prev: PMNode | null = null;
   doc.forEach((n, pos, i) => {
     if (i < 5) return;
     switch (n.type.name) {

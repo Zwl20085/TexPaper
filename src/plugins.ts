@@ -1,3 +1,4 @@
+import { GapCursor } from 'prosemirror-gapcursor';
 import { Plugin, PluginKey, type EditorState, type Transaction, TextSelection, NodeSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
@@ -151,3 +152,16 @@ export function goTo(view: EditorView, pos: number) {
   view.dispatch(view.state.tr.setSelection(sel)); (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView?.({ block: 'center' }); view.focus();
 }
 export const isFront = (s: EditorState) => s.selection.$from.depth >= 1 && s.selection.$from.index(0) < 5;
+
+/** The bar between two blocks is only for places without text: beside a paragraph the cursor goes into it, and typing always makes a paragraph. */
+export const gapText = new Plugin({
+  appendTransaction(_t, _o, s) { if (!(s.selection instanceof GapCursor)) return null; const { $from } = s.selection, b = $from.nodeBefore; return b?.isTextblock ? s.tr.setSelection(TextSelection.create(s.doc, $from.pos - 1)) : null; },
+  props: {
+    handleTextInput(v, _f, _t, text) { if (!gapPara(v)) return false; v.dispatch(v.state.tr.insertText(text)); return true; },
+    handleDOMEvents: { compositionstart(v) { gapPara(v); return false; } },
+  },
+});
+function gapPara(v: EditorView): boolean {
+  const s = v.state, g = s.selection; if (!(g instanceof GapCursor)) return false; const p = g.from, $p = s.doc.resolve(p), n = schema.nodes.paragraph; if (!$p.parent.canReplaceWith($p.index(), $p.index(), n)) return false;
+  const tr = s.tr.insert(p, n.create()); v.dispatch(tr.setSelection(TextSelection.create(tr.doc, p + 1))); return v.state.selection instanceof TextSelection;
+}

@@ -1,6 +1,6 @@
 import { Fragment, type Mark, type Node as PMNode, Slice } from 'prosemirror-model';
 import { type Command, type EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from 'prosemirror-state';
-import { Mapping, ReplaceAroundStep, ReplaceStep, StepMap, Transform } from 'prosemirror-transform';
+import { Mapping, ReplaceAroundStep, ReplaceStep, type Step, StepMap, Transform } from 'prosemirror-transform';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { layoutOf, slim } from './layout';
 import { authorHue, schema, type Change } from './schema';
@@ -29,8 +29,11 @@ function nextText(doc: PMNode, end: number): number {
 function dropEnd(tr: Transform, pos: number) {
   const n = tr.doc.nodeAt(pos); if (!n) return; const end = pos + n.nodeSize - 1, next = nextText(tr.doc, end + 1);
   if (!n.content.size) { const $p = tr.doc.resolve(pos); if ($p.parent.childCount > 1) tr.delete(pos, end + 1); else if ($p.parent.type.name === 'list_item') { const list = $p.node(-1); if (list.childCount > 1) tr.delete($p.before(), $p.after()); else tr.delete($p.before(-1), $p.after(-1)); } return; }
-  if (next > 0) { const other = tr.doc.resolve(next).parent.attrs.tc; tr.delete(end, next); if (tr.doc.nodeAt(pos)) tr.setNodeAttribute(pos, 'tc', other ?? null); }
+  if (next <= 0) return void tr.setNodeAttribute(pos, 'tc', null); { const other = tr.doc.resolve(next).parent.attrs.tc; tr.delete(end, next); if (tr.doc.nodeAt(pos)) tr.setNodeAttribute(pos, 'tc', other ?? null); }
 }
+
+/** The end of the last paragraph in a cell always stays, so it carries no change. */
+const lastInCell = (doc: PMNode, p: number) => { const $p = doc.resolve(p); return /^table_(cell|header)$/.test($p.parent.type.name) && $p.index() === $p.parent.childCount - 1; };
 
 /** Marks a range as deleted instead of removing it. The author's own insertions really go. */
 function strike(tr: Transform, from: number, to: number) {
@@ -39,7 +42,10 @@ function strike(tr: Transform, from: number, to: number) {
     const end = p + n.nodeSize;
     if (n.isInline) { const a = Math.max(from, p), b = Math.min(to, end); if (mine(n.marks)) ops.push([a, () => { tr.delete(a, b); }]); else if (!n.marks.some((x) => x.type === M.del)) ops.push([a, () => { tr.addMark(a, b, m); }]); return false; }
     if (BLOCKS.has(n.type.name) && p >= from && end <= to) { if (minePos(n)) ops.push([p, () => { tr.delete(p, end); }]); else if (n.attrs.tc?.kind !== 'del') ops.push([p, () => { tr.setNodeAttribute(p, 'tc', n.attrs.tc ? { ...c, was: n.attrs.tc } : c); }]); return false; }
-    if (ENDS.has(n.type.name) && end - 1 >= from && end <= to) { if (minePos(n)) ops.push([end - 1, () => dropEnd(tr, p)]); else if (n.attrs.tc?.kind !== 'del') ops.push([end - 1, () => { tr.setNodeAttribute(p, 'tc', n.attrs.tc ? { ...c, was: n.attrs.tc } : c); }]); }
+    if (n.type.name === 'table_row' && p >= from && end <= to) { if (minePos(n)) { ops.push([p, () => { tr.delete(p, end); }]); return false; } if (n.attrs.tc?.kind !== 'del') ops.push([p, () => { tr.setNodeAttribute(p, 'tc', n.attrs.tc ? { ...c, was: n.attrs.tc } : c); }]); }
+    if (ENDS.has(n.type.name) && end - 1 >= from && end <= to && !lastInCell(tr.doc, p)) {
+      if (minePos(n) && p + 1 >= from && n.content.size) { let every = true; n.forEach((x) => { every &&= mine(x.marks); }); if (every) { ops.push([end - 1, () => { tr.delete(p + 1, end - 1); dropEnd(tr, p); }]); return false; } }
+      if (minePos(n)) ops.push([end - 1, () => dropEnd(tr, p)]); else if (n.attrs.tc?.kind !== 'del') ops.push([end - 1, () => { tr.setNodeAttribute(p, 'tc', n.attrs.tc ? { ...c, was: n.attrs.tc } : c); }]); }
     return true;
   });
   // From the back, so earlier positions stay valid.
@@ -50,35 +56,87 @@ function markNew(tr: Transform, from: number, to: number) {
   tr.doc.nodesBetween(from, to, (n, p) => {
     const end = p + n.nodeSize; if (n.isInline) return false;
     if (BLOCKS.has(n.type.name) && p >= from && end <= to) { tr.setNodeAttribute(p, 'tc', c); return false; }
-    if (ENDS.has(n.type.name) && end - 1 >= from && end <= to && end - 1 < to) tr.setNodeAttribute(p, 'tc', c); return true;
+    if (n.type.name === 'table_row' && p >= from && end <= to) tr.setNodeAttribute(p, 'tc', c); if (/^table_(cell|header)$/.test(n.type.name)) return true;
+    if (ENDS.has(n.type.name) && end - 1 >= from && end <= to && end - 1 < to && !lastInCell(tr.doc, p)) tr.setNodeAttribute(p, 'tc', c); return true;
   });
   tr.addMark(from, to, m); tr.removeMark(from, to, M.del);
 }
 
 /** Rewrites an edit so that it is recorded as insertions and deletions. */
 export function tracked(tr: Transaction, state: EditorState): Transaction {
-  if (!tr.docChanged || !isTracking(state) || tr.getMeta('untracked') || tr.getMeta('history$') || tr.getMeta('addToHistory') === false) return tr;
-  if (quiet(tr)) return tr;
+  if (!tr.docChanged || tr.getMeta('untracked') || tr.getMeta('history$') || tr.getMeta('addToHistory') === false) return tr;
+  if (!isTracking(state)) { keepEnds(tr); return tr; } if (quiet(tr)) return tr;
+  const count = tr.steps.length; keepEnds(tr); const steps = tr.steps.slice(0, count); if (inOne(tr)) return record(tr, state, steps);
+  // Everything beyond one paragraph is checked: undoing the record has to give back the old paper, keeping it the new one.
+  const oldText = flat(state.doc), newText = flat(tr.doc); if (oldText === newText && !steps.some((s, i) => s instanceof ReplaceStep && itemJoin(tr.docs[i], s) >= 0) && flat(settled(tr.doc, false)) === flat(settled(state.doc, false))) { tr.setMeta('unrecorded', true); return tr; }
+  let out: Transaction | null = null; try { out = record(tr, state, steps); out.doc.check(); } catch { out = null; }
+  if (out && (oldText === newText && flat(settled(out.doc, false)) === flat(settled(state.doc, false)) || shape(settled(out.doc, false)) === shape(settled(state.doc, false)) && flat(settled(out.doc, true)) === flat(settled(tr.doc, true)))) return out;
+  return whole(tr, state) ?? out ?? tr;
+}
+const inOne = (tr: Transaction) => tr.steps.every((s, i) => { if (!(s instanceof ReplaceStep) || s.slice.openStart || s.slice.openEnd || s.slice.content.firstChild?.isBlock) return false; const $a = tr.docs[i].resolve(s.from); return $a.parent.isTextblock && $a.sameParent(tr.docs[i].resolve(s.to)); });
+/** Splitting a paragraph copies its attributes. A struck paragraph end belongs to the second half only. A new style must not drop the change on a paragraph end. */
+function keepEnds(tr: Transaction) { const n = tr.steps.length; for (let i = 0; i < n; i++) { const s = tr.steps[i];
+  if (s instanceof ReplaceAroundStep && s.gapFrom === s.from + 1 && s.slice.content.childCount === 1 && s.slice.content.firstChild!.isTextblock) { const tc = tr.docs[i].nodeAt(s.from)?.attrs.tc, p = tr.mapping.slice(i).map(s.from, -1); if (tc && tr.doc.nodeAt(p)?.isTextblock && !tr.doc.nodeAt(p)!.attrs.tc) tr.setNodeAttribute(p, 'tc', tc); }
+  if (!(s instanceof ReplaceStep) || !s.slice.openStart || !s.slice.openEnd || s.slice.content.childCount < 2) continue; const $a = tr.docs[i].resolve(s.from); if (!$a.parent.isTextblock || $a.parent.attrs.tc?.kind !== 'del') continue; const p = tr.mapping.slice(i).map($a.before(), -1); if (tr.doc.nodeAt(p)?.attrs.tc) tr.setNodeAttribute(p, 'tc', null); } }
+/** A step that only takes away the border between two list items: the position of the paragraph before it, or -1. */
+function itemJoin(doc: PMNode, s: ReplaceStep): number {
+  if (s.slice.size || s.to - s.from < 2 || holds(doc, s.from, s.to)) return -1; const $a = doc.resolve(s.from), $b = doc.resolve(s.to); if ($a.parent.type.name !== 'list_item' && $a.parent.type.name !== 'bullet_list' && $a.parent.type.name !== 'ordered_list' || $a.depth !== $b.depth) return -1;
+  let p = s.from, n = $a.nodeBefore; while (n && !n.isTextblock && n.lastChild) { p--; n = n.lastChild; } return n && ENDS.has(n.type.name) ? p - n.nodeSize : -1;
+}
+const settled = (doc: PMNode, accept: boolean) => resolve(new Transform(doc), 0, doc.content.size, accept, true).doc;
+/** The words, equations, pictures and cells of a paper, without its formatting. */
+function flat(doc: PMNode): string {
+  const o: string[] = []; const inl = (n: PMNode) => { let s = ''; n.forEach((c) => { s += c.isText ? c.text : `\u0001${c.type.name}${JSON.stringify(c.attrs)}`; }); return s; };
+  doc.descendants((n) => {
+    if (n.isTextblock) { if (n.content.size || n.type.name !== 'paragraph') o.push((ENDS.has(n.type.name) ? 'p' : n.type.name) + inl(n)); else o.push('p'); return false; }
+    if (n.type.name === 'figure') o.push('f' + JSON.stringify((n.attrs.images as { asset: string; sub: string }[]).map((i) => [i.asset, i.sub]))); else if (n.type.name === 'equation' || n.type.name === 'raw_block') o.push(n.type.name + n.attrs.latex); else if (n.type.name === 'table_row') o.push('r'); else if (/^table_(cell|header)$/.test(n.type.name)) o.push(`c${n.attrs.colspan}.${n.attrs.rowspan}`); return true;
+  }); return o.join('\n');
+}
+const shape = (doc: PMNode) => { const o: string[] = []; doc.descendants((n) => { if (n.isInline) return false; o.push(n.type.name + (n.isTextblock ? '' : n.childCount)); return !n.isTextblock; }); return flat(doc) + o.join(' '); };
+/** The safe way for edits that cannot be told word by word: the old blocks are struck and the new ones stand after them. */
+function whole(tr: Transaction, state: EditorState): Transaction | null {
+  const O = state.doc, R = tr.doc, bib = (d: PMNode) => { let i = 0; d.forEach((n, _o, k) => { if (n.type.name === 'bibliography') i = k; }); return i; }; const lastO = bib(O), lastR = bib(R); let a = 0; const same = (x: PMNode, y: PMNode) => x === y || x.eq(y);
+  while (a < lastO && a < lastR && same(O.child(a), R.child(a))) a++; if (a < 5) return null; for (let k = 0; k < 5; k++) if (!same(O.child(k), R.child(k))) return null;
+  for (let k = 0; k < O.childCount - lastO; k++) if (lastR + k >= R.childCount || !same(O.child(lastO + k), R.child(lastR + k))) return null;
+  let bo = lastO, br = lastR; while (bo > a && br > a && same(O.child(bo - 1), R.child(br - 1))) { bo--; br--; }
+  const linked = (n: PMNode) => { let e: PMNode | null = n; while (e && !e.isTextblock) { if (BLOCKS.has(e.type.name)) return false; e = e.lastChild; } return !!e?.attrs.tc; };
+  while (a > 5 && linked(O.child(a - 1))) a--; while (bo < lastO && br < lastR && (bo > a && linked(O.child(bo - 1)) || br > a && linked(R.child(br - 1)))) { bo++; br++; }
+  const at = (d: PMNode, i: number) => { let p = 0; for (let k = 0; k < i; k++) p += d.child(k).nodeSize; return p; };
+  const from = at(R, a), to = at(R, br), fresh = resolve(new Transform(R), from, to, true, true), end = fresh.mapping.map(to, 1); const add = fresh.doc.slice(from, end).content;
+  const out = state.tr; const oFrom = at(O, a), oTo = at(O, bo); strike(out, oFrom, oTo); const put = out.mapping.map(oTo, 1); if (add.size) { out.insert(put, add); markNew(out, put, put + add.size); }
+  try { out.doc.check(); } catch { return null; } if (shape(settled(out.doc, false)) !== shape(settled(O, false))) return null;
+  const h = tr.selection.head, pos = h >= from && h <= to ? put + Math.max(0, Math.min(add.size, fresh.mapping.map(h, -1) - from)) : h > to ? out.doc.content.size - (R.content.size - h) : h; out.setSelection(TextSelection.near(out.doc.resolve(Math.max(0, Math.min(pos, out.doc.content.size)))));
+  if (tr.scrolledIntoView) out.scrollIntoView(); out.setTime(tr.time); for (const k of ['paste', 'uiEvent']) if (tr.getMeta(k) !== undefined) out.setMeta(k, tr.getMeta(k)); return out;
+}
+function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Transaction {
   const out = state.tr; const all = new Mapping(); const undoMaps: StepMap[] = []; let caret = -1; const sel = state.selection;
-  tr.steps.forEach((step0, i) => {
+  steps.forEach((step0, i) => {
     // Joining text across lists also moves the rest of the block; what counts is the text taken out and put in.
     const step = step0 instanceof ReplaceAroundStep && holds(tr.docs[i], step0.from, step0.gapFrom) ? new ReplaceStep(step0.from, step0.gapFrom, upTo(step0.slice, step0.insert)) : step0;
     // Back to the old document, then forward through what has been done here; mirrors keep places inside new content.
     const map = new Mapping([...undoMaps].reverse()); const base = map.maps.length; all.maps.forEach((m, k) => { const mi = all.getMirror(k); map.appendMap(m, mi === undefined ? undefined : base - 1 - mi); }); void base;
     const start = out.steps.length; let mirror = -1; const before = tr.docs[i];
-    if (step instanceof ReplaceStep && !structural(before, step)) {
+    if (step instanceof ReplaceStep && (!structural(before, step) || itemJoin(before, step) >= 0 || before.resolve(step.from).parent.type.name === 'table')) {
       const s = step; const a = map.map(s.from, s.from === s.to ? 1 : -1), b = Math.max(a, map.map(s.to, 1)); const $a = before.resolve(s.from);
-      if (/^(table|table_row|bibliography|doc_only)$/.test($a.parent.type.name) || a === b && s.from !== s.to) { const r = step.map(map); if (r) { mirror = out.steps.length; out.maybeStep(r); } }
+      const block = $a.depth && $a.parent.type.name === 'table' ? out.doc.resolve(a).node(-1) : null, join = itemJoin(before, s);
+      if (join >= 0) { const p = map.map(join, 1), n = out.doc.nodeAt(p); if (n && !n.attrs.tc) { out.setNodeAttribute(p, 'tc', stamp(out.doc, p, 'del')); caret = -1; } }
+      else if (block && !minePos(block) && b > a && !s.slice.size) strike(out, a, b);
+      else if (block && !minePos(block) && a === b && s.slice.size && !s.slice.openStart) { const n1 = out.steps.length; out.step(new ReplaceStep(a, a, s.slice)); mirror = n1; markNew(out, a, a + s.slice.size); }
+      else if (/^(table|table_row|bibliography|doc_only)$/.test($a.parent.type.name) || a === b && s.from !== s.to) { const r = step.map(map); if (r) { mirror = out.steps.length; out.maybeStep(r); } }
       else {
         let at = b; if (b > a) { const n0 = out.steps.length; strike(out, a, b); const mm = out.mapping.slice(n0); at = mm.map(b, 1); caret = back(sel, s) ? mm.map(a, -1) : at; if (s.slice.size && !sameBlock(out.doc, mm.map(a, -1), at)) at = mm.map(a, -1); }
-        const slice = b > a && shell(s.slice.content) ? Slice.empty : trim(unwrap(s.slice)); if (slice.size) {
+        const inItem = s.slice.openStart > 1 && s.slice.content.firstChild!.type.name === 'list_item' && out.doc.resolve(at).depth > 1 && out.doc.resolve(at).node(-1).type.name === 'list_item';
+        const slice = b > a && shell(s.slice.content) ? Slice.empty : inItem ? s.slice : trim(unwrap(s.slice)); if (slice.size) {
           // Whole blocks go beside a paragraph rather than into its very end or start.
           const $at = out.doc.resolve(at); if (!slice.openStart && slice.content.firstChild!.isBlock && $at.parent.isTextblock) { if ($at.parentOffset === $at.parent.content.size) at = $at.after(); else if (!$at.parentOffset) at = $at.before(); }
           const size = out.doc.content.size, was = out.doc.resolve(at).parent.attrs.tc ?? null; const n1 = out.steps.length; const clean = slice; if (s.from === s.to || clean.openStart || clean.openEnd) { const r = out.maybeStep(new ReplaceStep(at, at, clean)); if (r.failed) out.replace(at, at, clean); } else out.replace(at, at, clean);
           const got = out.doc.content.size - size; if (out.steps.length === n1 + 1) mirror = n1; markNew(out, at, at + got); caret = -1; splitMark(out, at, got, was);
         }
       }
-    } else { const r = step.map(map); if (r) { mirror = out.steps.length; if (out.maybeStep(r).failed) mirror = -1; } }
+    } else {
+      // A new style for a paragraph makes a new node, which has to keep the change on its end.
+      const r = step.map(map); if (r) { const p = r instanceof ReplaceAroundStep && r.gapFrom === r.from + 1 && r.slice.content.childCount === 1 && r.slice.content.firstChild!.isTextblock ? r.from : -1, tc = p >= 0 ? out.doc.nodeAt(p)?.attrs.tc : null; mirror = out.steps.length; if (out.maybeStep(r).failed) mirror = -1; else if (tc) out.setNodeAttribute(p, 'tc', tc); }
+    }
     undoMaps.push(step0.getMap().invert()); for (let k = start; k < out.steps.length; k++) all.appendMap(out.mapping.maps[k], k === mirror ? i : undefined);
   });
   const full = new Mapping([...undoMaps].reverse()); all.maps.forEach((m, k) => { const mi = all.getMirror(k); full.appendMap(m, mi === undefined ? undefined : undoMaps.length - 1 - mi); });
@@ -133,6 +191,7 @@ export function changes(doc: PMNode): Item[] {
     const end = p + n.nodeSize;
     if (n.isInline) { const m = n.marks.find((x) => x.type === M.del) ?? n.marks.find((x) => x.type === M.ins); if (m) add(p, end, { kind: m.type.name as 'ins', author: m.attrs.author, date: m.attrs.date }, n.isText ? n.text! : n.type.name === 'inline_math' ? n.attrs.latex : '…'); else open = false; return false; }
     if (n.attrs.tc && BLOCKS.has(n.type.name)) { add(p, end, n.attrs.tc, '', NAMES[n.type.name]); return false; }
+    if (n.attrs.tc && n.type.name === 'table_row') { add(p, end, n.attrs.tc, '', 'table row'); return false; }
     if (n.isTextblock) { n.descendants((c, o) => { const m = c.marks.find((x) => x.type === M.del) ?? c.marks.find((x) => x.type === M.ins); if (m) add(p + 1 + o, p + 1 + o + c.nodeSize, { kind: m.type.name as 'ins', author: m.attrs.author, date: m.attrs.date }, c.isText ? c.text! : c.type.name === 'inline_math' ? c.attrs.latex : '…'); else open = false; return false; }); if (n.attrs.tc) { add(end - 1, end, n.attrs.tc, '¶', 'paragraph'); open = true; } else open = false; return false; }
     return true;
   });
@@ -141,17 +200,22 @@ export function changes(doc: PMNode): Item[] {
 /** A list that a block had cut in two becomes one again. */
 function heal(tr: Transform, p: number) { const $p = tr.doc.resolve(p), a = $p.nodeBefore, b = $p.nodeAfter; if (a && b && a.type === b.type && /_list$/.test(a.type.name)) tr.join(p); }
 /** Accepts or rejects everything tracked between two places. */
-export function settle(state: EditorState, from: number, to: number, accept: boolean, all = false): Transaction {
-  const tr = state.tr; const ops: [number, () => void][] = []; const gone = (k: string) => (k === 'ins') !== accept, out = (c: Change) => gone(c.kind) || all && !accept && !!c.was, left = (c: Change) => (all ? null : c.was ?? null);
-  state.doc.nodesBetween(from, to, (n, p) => {
+export const settle = (state: EditorState, from: number, to: number, accept: boolean, all = false): Transaction => resolve(state.tr, from, to, accept, all).setMeta('untracked', true).scrollIntoView();
+function resolve<T extends Transform>(tr: T, from: number, to: number, accept: boolean, all: boolean): T {
+  const ops: [number, () => void][] = []; const gone = (k: string) => (k === 'ins') !== accept, out = (c: Change) => gone(c.kind) || all && !accept && !!c.was, left = (c: Change) => (all ? null : c.was ?? null);
+  const drops = (n: PMNode) => { const del = n.marks.find((m) => m.type === M.del), ins = n.marks.find((m) => m.type === M.ins); return all ? (!!del && accept) || (!!ins && !accept) : !!(del ?? ins) && gone((del ?? ins)!.type.name); };
+  tr.doc.nodesBetween(from, to, (n, p, parent) => {
     const end = p + n.nodeSize;
-    if (n.isInline) { const del = n.marks.find((m) => m.type === M.del), ins = n.marks.find((m) => m.type === M.ins); if (!del && !ins) return false; const a = Math.max(from, p), b = Math.min(to, end); if (a >= b) return false; const top = del ?? ins!; const drop = all ? (!!del && accept) || (!!ins && !accept) : gone(top.type.name); ops.push([a, () => { if (drop) tr.delete(a, b); else for (const m of all ? [del, ins] : [top]) if (m) tr.removeMark(a, b, m); }]); return false; }
-    const c = n.attrs.tc as Change | null; if (c && BLOCKS.has(n.type.name) && p >= from && end <= to) { ops.push([p, () => { if (out(c)) { tr.delete(p, end); heal(tr, p); } else tr.setNodeAttribute(p, 'tc', left(c)); }]); return false; }
+    if (n.type.name === 'table_row' && n.attrs.tc && p >= from && end <= to) { if (out(n.attrs.tc)) { ops.push([p, () => { const $p = tr.doc.resolve(p); if ($p.parent.childCount > 1) tr.delete(p, end); else tr.delete($p.before(-1), $p.after(-1)); }]); return false; } ops.push([p, () => { tr.setNodeAttribute(p, 'tc', left(n.attrs.tc)); }]); }
+    if (n.isInline) { const del = n.marks.find((m) => m.type === M.del), ins = n.marks.find((m) => m.type === M.ins); if (!del && !ins) return false; const a = Math.max(from, p), b = Math.min(to, end); if (a >= b) return false; const top = del ?? ins!; const drop = drops(n); ops.push([a, () => { if (drop) tr.delete(a, b); else for (const m of all ? [del, ins] : [top]) if (m) tr.removeMark(a, b, m); }]); return false; }
+    const c = n.attrs.tc as Change | null; if (c && BLOCKS.has(n.type.name) && p >= from && end <= to) { ops.push([p, () => { if (out(c)) { tr.delete(p, end); heal(tr, p); } else tr.setNodeAttribute(p, 'tc', left(c)); }]); return !out(c); }
+    // A paragraph that goes as a whole leaves the next one as it is.
+    if (c && ENDS.has(n.type.name) && p + 1 >= from && end <= to && out(c) && n.content.size) { let every = true; n.forEach((x) => { every &&= drops(x); }); if (every && !/^table_/.test(parent?.type.name ?? '')) { ops.push([end - 1, () => { tr.delete(p + 1, end - 1); dropEnd(tr, p); }]); return false; } }
     if (c && ENDS.has(n.type.name) && end - 1 >= from && end <= to) ops.push([end - 1, () => { if (out(c)) dropEnd(tr, p); else tr.setNodeAttribute(p, 'tc', left(c)); }]);
     if (n.type.name === 'bibitem') ops.push([p, () => { const x = tr.doc.nodeAt(p); if (x && !x.content.size && n.content.size) tr.delete(p, p + x.nodeSize); }]);
     return true;
   });
-  ops.sort((a, b) => b[0] - a[0]).forEach(([, f]) => f()); return tr.setMeta('untracked', true).scrollIntoView();
+  ops.sort((a, b) => b[0] - a[0]).forEach(([, f]) => f()); return tr;
 }
 export function current(state: EditorState): Item | null { const { from, to } = state.selection; const l = changes(state.doc); return l.find((c) => (from === to ? c.from <= from && c.to >= to : c.from < to && c.to > from)) ?? null; }
 export const goChange = (d: 1 | -1): Command => (state, dispatch) => {

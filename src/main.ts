@@ -17,7 +17,7 @@ import { Assets } from './assets';
 import { authorHue, blankDoc, docFromJSON, makeTable, newId, schema, type FigImage } from './schema';
 import { computeNumbering, dangling } from './numbering';
 import { layoutOf } from './layout';
-import { find, findKey, goTo, jump, numbering, numberingKey, placeholders } from './plugins';
+import { find, findKey, gapText, goTo, jump, numbering, numberingKey, placeholders } from './plugins';
 import { nodeViews } from './nodeviews';
 import * as C from './commands';
 import { Engine, texError, texOverfull, type BuildResult } from './engine';
@@ -27,21 +27,23 @@ import { katexMacros } from './latex/parse';
 import { setMacros } from './math';
 import { clearRescue, deletePaper, findAsset, listPapers, loadPaper, openFile, paperRev, putRescue, savePaper, takeRescue, toZip, usedAssets } from './storage';
 import { Ribbon, type Tab } from './ui/ribbon';
-import { h, icon, popup, toast } from './ui/dom';
+import { h, icon, modal, plain, popup, primary, toast } from './ui/dom';
 import { citeDialog, confirmDialog, equationDialog, infoDialog, listDialog, logDialog, textDialog, xrefDialog } from './ui/dialogs';
 import { fillCells, fillFromHtml, gridCells, isGrid, readHtml, reflow, rtfPictures, splitRefs, tableFromGrid } from './paste';
 import * as T from './track';
+import { readBackup, Recorder, thin, type Backup, type Point } from './backup';
 import { sampleDoc } from './sample';
 
 const N = schema.nodes, M = schema.marks;
 const assets = new Assets(); let paperId = ''; let paperName = 'Untitled paper'; let view: EditorView; let handle: FileSystemFileHandle | null = null;
 let build: BuildResult | null = null; let lines: [number, number][] = [];
+const recorder = new Recorder(() => T.author.name, () => { const u = usedAssets(view.state.doc); return [...assets.map.values()].filter((a) => u.has(a.name)); }, () => backupUi());
 const num = () => numberingKey.getState(view.state)!.num;
 const run = (c: Command) => { c(view.state, view.dispatch, view); view.focus(); };
 
 // ---------- layout ----------
-const nameBox = h('input', { class: 'name', 'aria-label': 'Paper name', spellcheck: false, onchange: () => { paperName = nameBox.value.trim() || 'Untitled paper'; nameBox.value = paperName; dirty(); } });
-const saved = h('span', { class: 'saved', role: 'status' }); const words = h('span'); const buildInfo = h('button', { class: 'build', type: 'button', onclick: () => showProblem() }); const trackInfo = h('button', { class: 'build', type: 'button', title: 'Turn Track Changes on or off', onclick: () => void toggleTracking() }); const zoomLab = h('span', { class: 'zl' });
+const nameBox = h('input', { class: 'name', 'aria-label': 'Paper name', spellcheck: false, onchange: () => { paperName = nameBox.value.trim() || 'Untitled paper'; nameBox.value = paperName; recorder.rename(paperName); dirty(); } });
+const saved = h('span', { class: 'saved', role: 'status' }); const words = h('span'); const buildInfo = h('button', { class: 'build', type: 'button', onclick: () => showProblem() }); const trackInfo = h('button', { class: 'build', type: 'button', title: 'Turn Track Changes on or off', onclick: () => void toggleTracking() }); const backInfo = h('button', { class: 'build', type: 'button', onclick: () => void backupClick() }); const zoomLab = h('span', { class: 'zl' });
 const page = h('div', { class: 'page' }); const canvas = h('main', { class: 'canvas' }, page); const outline = h('nav', { class: 'outline', 'aria-label': 'Navigation' }); const pdfHost = h('div', { class: 'pdfhost' }); const splitter = h('div', { class: 'splitter', role: 'separator', 'aria-orientation': 'vertical' });
 const pdfPane = h('aside', { class: 'pdfpane' }, h('div', { class: 'ph' }, h('b', {}, 'LaTeX page'), h('span', { class: 'hint' }, 'Double-click text to find it in the editor')), pdfHost); const findBar = h('div', { class: 'findbar', hidden: true });
 const qa = (ic: I.IconNode, t: string, f: () => void) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: f, onmousedown: (e: Event) => e.preventDefault() }, icon(ic, 16));
@@ -108,21 +110,59 @@ async function exportWord() {
 async function exportPdf() { clearTimeout(buildT); await compile(); if (build?.pdf && !texError(build.log)) { const boxes = [...skipped].map(([n, m]) => `${n.textContent.slice(0, 70) || n.type.name.replace('_', ' ')}: ${m}`); download(new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), fileName('pdf')); if (boxes.length) await listDialog('PDF saved, with parts left out', 'LaTeX could not set these parts. The PDF shows a box in their place:', boxes); else toast('PDF saved.'); } else { toast('The PDF could not be built. See the LaTeX problem at the bottom.'); } }
 
 async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
-  paperId = id; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = 'Saved in this browser'; }
+  if (paperId && paperId !== id) await recorder.settle(); paperId = id; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = 'Saved in this browser'; }
 }
 async function openPaper(file?: File) {
-  const f = file ?? (await pick('.zip,.tex'))[0]; if (!f) return; await flush();
+  const f = file ?? (await pick('.zip,.tex,.paperbackup'))[0]; if (!f) return; await flush(); if (/\.paperbackup$/i.test(f.name)) return versions(f);
   const tmp = new Assets(); try { const r = await openFile(f, tmp); assets.clear(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(zip|tex)$/i, '')); if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
 }
 async function newPaper() { await flush(); assets.clear(); await setPaper(blankDoc(), crypto.randomUUID(), 'Untitled paper'); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }
 async function fileMenu(a: HTMLElement) {
   const m = h('div', { class: 'menu' }); const it = (ic: I.IconNode, t: string, f: () => void, sub = '') => m.append(h('button', { type: 'button', onclick: () => { done(); f(); } }, icon(ic, 18), h('span', {}, t), sub && h('small', {}, sub)));
-  it(I.FilePlus, 'New', () => void newPaper()); it(I.FolderOpen, 'Open…', () => void openPaper(), '.zip or .tex'); it(I.Save, 'Save', () => void save(), 'Ctrl+S'); it(I.SaveAll, 'Save as…', () => void save(true)); m.append(h('hr'));
-  it(I.FileText, 'Export to Word', () => void exportWord(), '.docx'); it(I.FileDown, 'Export to PDF', () => void exportPdf(), '.pdf'); it(I.FileCode, 'Export LaTeX project', () => void toZip(view.state.doc, assets).then((b) => download(b, fileName('zip'))), '.zip'); m.append(h('hr')); it(I.Settings2, 'Paper details…', () => void info()); it(I.BookOpen, 'Open the sample paper', () => void (async () => { await flush(); assets.clear(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })());
+  it(I.FilePlus, 'New', () => void newPaper()); it(I.FolderOpen, 'Open…', () => void openPaper(), '.zip, .tex or backup'); it(I.Save, 'Save', () => void save(), 'Ctrl+S'); it(I.SaveAll, 'Save as…', () => void save(true)); m.append(h('hr'));
+  it(I.FileText, 'Export to Word', () => void exportWord(), '.docx'); it(I.FileDown, 'Export to PDF', () => void exportPdf(), '.pdf'); it(I.FileCode, 'Export LaTeX project', () => void toZip(view.state.doc, assets).then((b) => download(b, fileName('zip'))), '.zip'); m.append(h('hr')); it(I.History, 'Version history…', () => void versions()); it(I.HardDriveDownload, 'Backup file…', () => void backupDialog()); m.append(h('hr')); it(I.Settings2, 'Paper details…', () => void info()); it(I.BookOpen, 'Open the sample paper', () => void (async () => { await flush(); assets.clear(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })());
   const done = popup(a, m); const old = (await listPapers().catch(() => [])).filter((p) => p.id !== paperId).slice(0, 8); if (!old.length) return; m.append(h('hr'), h('div', { class: 'hint' }, 'Recent papers in this browser'));
   for (const p of old) m.append(h('div', { class: 'recent' }, h('button', { type: 'button', onclick: () => { done(); void flush().then(() => restore(p.id)); } }, h('span', {}, p.name), h('small', {}, new Date(p.time).toLocaleDateString())), h('button', { type: 'button', class: 'del', 'aria-label': `Delete ${p.name}`, onclick: () => { done(); void confirmDialog('Delete paper', `Delete “${p.name}” from this browser? Files you saved elsewhere stay.`, 'Delete').then((y) => { if (y) void deletePaper(p.id); }); } }, icon(I.Trash2, 15))));
 }
 async function restore(id: string): Promise<boolean> { const p = await loadPaper(id); if (!p) return false; const last = takeRescue(id), newer = last && last.rev === (p.rev ?? ''); const doc = docFromJSON(newer ? last.doc : p.doc); const top = id === paperId ? canvas.scrollTop : 0; assets.clear(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name, p.rev ?? '-'); canvas.scrollTop = top; if (newer) dirty(); return true; }
+
+// ---------- backup and versions ----------
+const clock = (t: number) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+function backupUi() {
+  const d = recorder.disk; backInfo.textContent = d === 'on' ? 'Backup file: on' : d === 'ask' ? 'Backup file paused. Click to go on' : d === 'error' ? 'Backup file could not be written' : 'No backup file'; backInfo.classList.toggle('bad', d === 'ask' || d === 'error');
+  backInfo.title = d === 'on' ? `Every edit goes into ${recorder.fileName || 'a file'} in the folder ${recorder.folder}` : d === 'error' ? recorder.error : 'Keep a second copy of every edit in a file on this computer';
+}
+const backupClick = async () => { if (recorder.disk === 'ask') { if (await recorder.resume()) toast('Backup file is on again.'); view.focus(); } else await backupDialog(); };
+async function saveBackup() { download(new Blob([await recorder.text(paperId, paperName)], { type: 'text/plain' }), fileName('paperbackup')); toast('Backup file saved. File → Open reads it back.'); }
+async function backupDialog() {
+  const d = recorder.disk, can = d !== 'unsupported';
+  await modal('Backup file', (close) => ({
+    body: [h('p', {}, can ? 'The editor can keep a file on this computer that records every edit, a few seconds after you make it. If this browser or the paper is ever damaged, open that file to go back to any earlier state.' : 'This browser cannot write to a folder by itself. Edits are recorded inside the browser, and you can save that record as a file at any time. Chrome and Edge can keep the file up to date for you.'),
+      h('p', {}, d === 'on' ? `On. Folder: ${recorder.folder}. File: ${recorder.fileName || 'written after the next edit'}.${recorder.lastDisk ? ` Last written ${clock(recorder.lastDisk)}.` : ''}` : d === 'ask' ? `Paused. The browser asks again before it writes to ${recorder.folder}.` : d === 'error' ? `The last write failed: ${recorder.error}` : can ? 'Off. Choose a folder, for example one that is also copied to OneDrive or a USB drive.' : ''),
+      h('p', { class: 'hint' }, 'It does not replace Save. The file holds the whole paper with its history, so treat it as you would the paper.')],
+    actions: [d === 'on' && plain('Turn off', () => { recorder.stop(); close(); }), plain('Save a copy now', () => { close(); void saveBackup(); }), plain('Close', close), can && primary(d === 'ask' ? 'Go on' : recorder.folder ? 'Change folder…' : 'Choose folder…', () => { close(); void (d === 'ask' ? recorder.resume() : recorder.choose()).then((ok) => { if (ok) toast(`Every edit is now also kept in ${recorder.fileName}`, 7000); }, (e: Error) => toast(`That folder cannot be used: ${e.message}`, 8000)); })].filter((x) => !!x) as HTMLElement[],
+  }));
+  view.focus();
+}
+/** Goes through earlier states of this paper, or of a backup file, with a preview. */
+async function versions(file?: File) {
+  let b: Backup; try { b = readBackup(file ? await file.text() : await recorder.text(paperId, paperName)); } catch (e) { return toast(`This backup could not be read: ${(e as Error).message}`, 9000); }
+  const list = thin(b.points).reverse(); if (!list.length) return void toast(file ? `${file.name} holds no version that can be rebuilt.` : 'No earlier versions yet.', 8000);
+  const box = new Assets(); for (const a of [...(file ? [] : assets.map.values()), ...b.assets]) box.put(a); let doc: PMNode | null = null, chosen: Point | null = null, act: 'here' | 'copy' | '' = '';
+  await modal(file ? `Versions in ${file.name}` : 'Version history', (close, dlg) => {
+    const names = h('div', { class: 'vlist', role: 'listbox', 'aria-label': 'Versions' }), show = h('div', { class: 'page web vpage' }), note = h('div', { class: 'hint' }); let pv: EditorView | null = null;
+    const go = async (p: Point, btn: HTMLElement) => {
+      names.querySelector('.on')?.classList.remove('on'); btn.classList.add('on'); chosen = p; note.textContent = 'Building this version…'; try { const d = await p.doc(); if (chosen !== p) return; doc = d; for (const n of usedAssets(d)) if (!box.get(n)) { const a = await findAsset(n).catch(() => undefined); if (a) box.put(a); } pv?.destroy(); show.textContent = ''; pv = new EditorView(show, { state: EditorState.create({ doc: d, plugins: [numbering, T.trackView] }), editable: () => false, nodeViews: nodeViews(box, () => {}, () => {}), attributes: { class: 'doc' } }); note.textContent = `${clock(p.t)}${p.who ? ` · ${p.who}` : ''}`; } catch (e) { doc = null; note.textContent = `This version is damaged: ${(e as Error).message}`; }
+    };
+    let day = ''; const rows = list.map((p, i) => { const d = new Date(p.t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); if (d !== day) { day = d; names.append(h('h3', {}, d)); } const a = p.added.trim(); const r = h('button', { type: 'button', class: 'pick v', onclick: () => void go(p, r) }, h('b', {}, new Date(p.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), h('span', {}, i === 0 && !file ? 'Latest. ' : '', a ? `“${a.length > 60 ? a.slice(0, 60) + '…' : a}”` : p.removed ? `${p.removed} characters removed` : 'Opened')); names.append(r); return r; });
+    dlg.addEventListener('close', () => pv?.destroy()); const use = (w: 'here' | 'copy') => () => { if (!doc) return; act = w; close(); };
+    return { body: [h('div', { class: 'vwrap' }, h('div', { class: 'vleft' }, b.broken ? h('p', { class: 'err' }, `${b.broken} damaged record${b.broken > 1 ? 's' : ''} skipped. Everything below can still be used.`) : null, names), h('div', { class: 'vright' }, note, show))], actions: [file ? null : plain('Open a backup file…', () => { close(); void pick('.paperbackup').then((f) => { if (f[0]) void versions(f[0]); }); }), plain('Cancel', close), file ? null : plain('Open as a copy', use('copy')), file ? primary('Open this version', use('copy')) : primary('Restore this version', use('here'))].filter((x) => !!x) as HTMLElement[], onOpen: () => rows[0].click() };
+  }, 'vdlg');
+  const d = doc as PMNode | null, v = chosen as Point | null; if (!act || !d || !v) return view.focus();
+  if (act === 'here') { for (const n of usedAssets(d)) { const a = box.get(n); if (a && !assets.get(n)) assets.put(a); } let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, d.content); for (const [k, x] of Object.entries(d.attrs)) tr = tr.setDocAttribute(k, x); view.dispatch(tr.setMeta('untracked', true)); view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); canvas.scrollTop = 0; toast(`Back to ${clock(v.t)}. Undo returns to where you were.`, 7000); }
+  else { await flush(); const used = usedAssets(d); const keep = [...box.map.values()].filter((a) => used.has(a.name)); assets.clear(); for (const a of keep) assets.put(a); await setPaper(d, crypto.randomUUID(), `${b.name} (${clock(v.t).replace(/[/:]/g, '.')})`); const gone = [...used].filter((n) => !assets.get(n)); if (gone.length) await listDialog('Opened, with missing pictures', 'The backup does not hold these pictures:', gone); }
+  view.focus();
+}
 
 // ---------- ribbon ----------
 const style = (id: string, label: string) => ({ id, label, cls: id }); const inFig = (s: EditorState) => !!C.enclosing(s, N.figure), inTab = (s: EditorState) => !!C.enclosing(s, N.table_block);
@@ -170,12 +210,12 @@ function closeFind() { findBar.hidden = true; setFind({ query: '' }, false); vie
 fq.addEventListener('input', () => setFind({ query: fq.value, index: 0 })); fcase.addEventListener('change', () => setFind({ matchCase: fcase.checked })); fq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }); findBar.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFind(); });
 const fb = (t: string, f: () => void) => h('button', { type: 'button', class: 'plain', onclick: f }, t); findBar.append(fq, fb('Previous', () => step(-1)), fb('Next', () => step(1)), fc, h('label', {}, fcase, ' Match case'), fr, fb('Replace', () => replace(false)), fb('Replace all', () => replace(true)), h('span', { class: 'grow' }), h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: closeFind }, '×'));
 
-document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { class: 'work' }, outline, canvas, splitter, pdfPane), h('footer', { class: 'status' }, words, buildInfo, trackInfo, h('span', { class: 'grow' }), h('button', { type: 'button', 'aria-label': 'Zoom out', onclick: () => zoom(-0.1) }, '−'), zoomLab, h('button', { type: 'button', 'aria-label': 'Zoom in', onclick: () => zoom(0.1) }, '+')));
+document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { class: 'work' }, outline, canvas, splitter, pdfPane), h('footer', { class: 'status' }, words, buildInfo, trackInfo, h('span', { class: 'grow' }), backInfo, h('button', { type: 'button', 'aria-label': 'Zoom out', onclick: () => zoom(-0.1) }, '−'), zoomLab, h('button', { type: 'button', 'aria-label': 'Zoom in', onclick: () => zoom(0.1) }, '+')));
 
 // ---------- editor ----------
 function newState(doc: PMNode) {
   const k = C.keys({ inlineMath: () => void equation(false), equation: () => void equation(true), save: () => void save(), open: () => void openPaper(), find: () => openFind(), cite: () => void cite(), xref: () => void xref(), track: () => void toggleTracking() });
-  return EditorState.create({ doc, plugins: [numbering, C.rules, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapCursor(), tableEditing(), placeholders, T.trackView, find, jump] });
+  return EditorState.create({ doc, plugins: [numbering, C.rules, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapText, gapCursor(), tableEditing(), placeholders, T.trackView, find, jump] });
 }
 const isField = (s: EditorState) => { const p = s.selection.$from.parent; return p.isTextblock && p.type !== N.paragraph; };
 let inner = false;
@@ -218,14 +258,15 @@ async function withPictures(html: string, images: { id: string; src: string }[],
   insertHtml(html); view.focus(); if (lost) toast(`${lost} picture${lost > 1 ? 's' : ''} could not be read from the clipboard. Save ${lost > 1 ? 'them' : 'it'} as a file and use Insert → Figure.`, 10000);
 }
 const imageFiles = (l: FileList | undefined | null) => [...(l ?? [])].filter((f) => /^image\/|pdf$/.test(f.type) || /\.(png|jpe?g|svgz?|pdf|emf|wmf|emz|wmz|tiff?|gif|webp|bmp)$/i.test(f.name));
+let toldAt = 0;
 function mount() {
   view = new EditorView(page, {
     state: newState(blankDoc()), nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)), attributes: { class: 'doc', spellcheck: 'true', lang: 'en', 'aria-label': 'Paper' }, transformPastedHTML: (t) => (inner || /data-pm-slice/.test(t) ? t : readHtml(t).html.replace(/<figure[^>]*data-pending[^>]*>/g, '<figure>')), transformPastedText: (t) => reflow(t, isField(view.state)),
     transformPasted: T.cleanSlice, handleDOMEvents: { compositionstart(v) { const t = T.composing(v.state); if (t) v.dispatch(t); return false; } },
-    dispatchTransaction(tr0) { const tr = T.tracked(tr0, view.state); view.updateState(view.state.apply(tr)); if (tr.docChanged) { if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } lazyUi(); },
+    dispatchTransaction(tr0) { const tr = T.tracked(tr0, view.state); const r = view.state.applyTransaction(tr); view.updateState(r.state); if (tr.getMeta('unrecorded') && Date.now() - toldAt > 6e5) { toldAt = Date.now(); toast('This change is applied, but Track Changes does not record formatting. Your co-authors will not see it marked.', 7000); } if (tr.docChanged) { recorder.record(r.transactions, r.state.doc); if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } lazyUi(); },
     handlePaste(_v, e) { return paste(e); },
     handleClickOn(v, _p, n, pos, e) { if (n.type !== N.figure || !(e.target as HTMLElement).closest('.pics')) return false; v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos))); return true; },
-    handleDrop(v, e) { const all = [...(e.dataTransfer?.files ?? [])]; if (!all.length) return false; const p = all.find((x) => /\.(zip|tex)$/i.test(x.name)); if (p) { void openPaper(p); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
+    handleDrop(v, e) { const all = [...(e.dataTransfer?.files ?? [])]; if (!all.length) return false; const p = all.find((x) => /\.(zip|tex|paperbackup)$/i.test(x.name)); if (p) { void openPaper(p); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
   });
   canvas.addEventListener('scroll', () => { card.hidden = true; }, { passive: true }); view.dom.addEventListener('blur', () => { card.hidden = true; });
   // Clicking the empty part of the paper puts the cursor at the nearest text.
@@ -302,10 +343,12 @@ splitter.addEventListener('pointerdown', (e) => { splitter.setPointerCapture(e.p
 pdfPane.style.flexBasis = localStorage.getItem('pw') ?? '';
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.defaultPrevented && !document.querySelector('dialog[open]')) { const k = e.key.toLowerCase(); if (k === 's') { e.preventDefault(); void save(); } else if (k === 'f') { e.preventDefault(); openFind(); } else if (k === 'o') { e.preventDefault(); void openPaper(); } } });
 const rescue = () => { if (paperId && edits !== savedAt) putRescue(paperId, rev, view.state.doc.toJSON()); };
-addEventListener('visibilitychange', () => { if (document.hidden) { rescue(); void flush(); } }); addEventListener('pagehide', rescue); addEventListener('beforeunload', rescue);
+addEventListener('visibilitychange', () => { if (document.hidden) { rescue(); void flush(); void recorder.settle(); } }); addEventListener('pagehide', rescue); addEventListener('beforeunload', rescue);
 
-mount(); applyView();
+mount(); applyView(); backupUi(); void recorder.restoreFolder();
+// The browser needs a click before it lets the page write to the folder again.
+addEventListener('click', () => { if (recorder.disk === 'ask') void recorder.resume(); }, { once: true, capture: true });
 const start = async () => { const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return; await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
 void start().then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; });
-Object.assign(window, { __app: { get view() { return view; }, get build() { return build; }, assets, toLatex, toZip: () => toZip(view.state.doc, assets), open: (f: File) => openPaper(f), setDoc: (d: PMNode) => setPaper(d, crypto.randomUUID(), 'Test'), schema, docx: async () => (await import('./docx/export')).toDocx(view.state.doc, (n) => assets.get(n)) } });
+Object.assign(window, { __app: { recorder, readBackup, get view() { return view; }, get build() { return build; }, assets, toLatex, toZip: () => toZip(view.state.doc, assets), open: (f: File) => openPaper(f), setDoc: (d: PMNode) => setPaper(d, crypto.randomUUID(), 'Test'), schema, docx: async () => (await import('./docx/export')).toDocx(view.state.doc, (n) => assets.get(n)) } });
 void AllSelection; void DOMSerializer; void undoDepth; void redoDepth;

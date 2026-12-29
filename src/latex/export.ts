@@ -1,4 +1,4 @@
-import type { Node as PMNode, Mark } from 'prosemirror-model';
+import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
 import { computeNumbering, dropCapOf, dropCapPos, isContinuation, type Numbering } from '../numbering';
 import { escapeText, mathToTex } from './chars';
 import { cleanMath, wrapAlign } from './mathsrc';
@@ -107,14 +107,15 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   /** One entry per line of a cell: paragraphs and line breaks count alike. */
   function lines(cell: PMNode): string[] {
     const out: string[] = [];
-    cell.forEach((p) => { let from = 0; const cut = (to: number) => out.push(inline(p.cut(from, to))); p.forEach((c, o) => { if (c.type.name === 'hard_break') { cut(o); from = o + 1; } }); cut(p.content.size); });
+    cell.forEach((p) => { let from = 0; const cut = (to: number) => out.push(inline(p.cut(from, to)) + (to === p.content.size && p.attrs.tc && p !== cell.lastChild && !opts.final ? `\\tcpar${change(p)}` : '')); p.forEach((c, o) => { if (c.type.name === 'hard_break') { cut(o); from = o + 1; } }); cut(p.content.size); });
     while (out.length > 1 && !out.at(-1)) out.pop(); while (out.length > 1 && !out[0]) out.shift();
     return out;
   }
   const guard = (s: string) => (/^[[*]/.test(s) ? `{}${s}` : s);
   function table(n: PMNode): string {
     const env = n.attrs.wide ? 'table*' : 'table', look = n.attrs.look as string, grid = look === 'grid', size = n.attrs.size as number;
-    const g = layoutTable(n.child(1), n.attrs.wide ? PAGE : COLUMN, size, n.attrs.fit); const bar = grid ? '|' : '';
+    let body = n.child(1); if (opts.final) { const keep: PMNode[] = []; body.forEach((r) => { if (r.attrs.tc?.kind !== 'del') keep.push(r); }); if (keep.length && keep.length < body.childCount) body = body.copy(Fragment.from(keep)); }
+    const g = layoutTable(body, n.attrs.wide ? PAGE : COLUMN, size, n.attrs.fit); const bar = grid ? '|' : '';
     const ragged: Record<string, string> = { left: '\\raggedright', right: '\\raggedleft' };
     const colSpec = (c: number, span: number, align: string) => {
       if (!g.widths) return colAlign(align);
@@ -155,7 +156,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
         if (x.cs > 1 || same(x.align) !== aligns[c]) s = `\\multicolumn{${x.cs}}{${c === 0 ? bar : ''}${colSpec(c, x.cs, x.align)}${bar}}{${s}}`;
         parts.push(s); c += x.cs - 1;
       }
-      height[r] = tall * size * 1.2 + (grid ? 2.5 : 1); return `${look === 'shaded' && r < g.headerRows ? '\\rowcolor[gray]{0.88}' : ''}${guard(parts.join(' & '))} \\\\`;
+      height[r] = tall * size * 1.2 + (grid ? 2.5 : 1); const tc = opts.final ? '' : change(body.child(r)); return `${tc ? `\\tcrow${tc}` : ''}${look === 'shaded' && r < g.headerRows ? '\\rowcolor[gray]{0.88}' : ''}${guard(parts.join(' & '))} \\\\`;
     };
     const rows = Array.from({ length: g.rows }, (_, r) => row(r));
     const spec = bar + aligns.map((a, c) => colSpec(c, 1, a)).join(bar) + bar;

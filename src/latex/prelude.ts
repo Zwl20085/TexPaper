@@ -20,7 +20,7 @@ const BASE = R`\usepackage[T1]{fontenc}
 const FEATURES: [RegExp, string][] = [
   [/\\rowcolor/, R`\usepackage{colortbl}`],
   [/\\[bx]?cancel(?![a-z])|\\cancelto/, R`\usepackage{cancel}`],
-  [/\\ulx?\{|\\tc(ins|del|par|block)/, R`\usepackage[normalem]{ulem}`],
+  [/\\ulx?\{|\\tc(ins|del|par|block|row)/, R`\usepackage[normalem]{ulem}`],
   [/\\ulx?\{/, R`\DeclareRobustCommand{\ul}[1]{\uline{#1}}
 \DeclareRobustCommand{\ulx}[1]{\uline{\mbox{#1}}}`],
   [/\\textgk/, R`% Greek letters in running text, in a Times face.
@@ -54,13 +54,14 @@ const FEATURES: [RegExp, string][] = [
   [/\\tablelook/, R`% \tablelook{design}{header rows}{header columns}{options}: read back by the editor.
 \providecommand{\tablelook}[4]{}`],
   [/\\tablecont/, R`\providecommand{\tablecont}{\addtocounter{table}{-1}}`],
-  [/\\tc(ins|del|par|block)/, R`% Tracked changes: {author}{date}{text}.
+  [/\\tc(ins|del|par|block|row)/, R`% Tracked changes: {author}{date}{text}.
 \DeclareRobustCommand{\tcins}[3]{{\color{blue}\uline{#3}}}
 \DeclareRobustCommand{\tcinsx}[3]{{\color{blue}#3}}
 \DeclareRobustCommand{\tcdel}[3]{{\color{red}\sout{#3}}}
 \DeclareRobustCommand{\tcdelx}[3]{{\color{red}\sout{\mbox{#3}}}}
 \providecommand{\tcpar}[3]{}
-\providecommand{\tcblock}[3]{}`],
+\providecommand{\tcblock}[3]{}
+\providecommand{\tcrow}[3]{\noalign{}}`],
 ];
 /** Commands the editor draws but LaTeX does not define. */
 const COMPAT: Record<string, string> = { argmax: R`\operatorname*{arg\,max}`, argmin: R`\operatorname*{arg\,min}`, bold: R`\mathbf`, R: R`\mathbb{R}`, N: R`\mathbb{N}`, Z: R`\mathbb{Z}`, Reals: R`\mathbb{R}`, lt: '<', gt: '>', infin: R`\infty`, plusmn: R`\pm`, sdot: R`\cdot`, ang: R`\angle`, empty: R`\emptyset`, real: R`\Re`, coloneqq: R`\mathrel{:=}`, Alpha: R`\mathrm{A}`, Beta: R`\mathrm{B}`, Epsilon: R`\mathrm{E}`, Mu: R`\mathrm{M}`, Rho: R`\mathrm{P}`, Tau: R`\mathrm{T}`, Eta: R`\mathrm{H}`, omicron: 'o', oiint: R`\oint\!\!\oint`, dotsi: R`\cdots`, tfrac: '' };

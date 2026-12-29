@@ -8,9 +8,9 @@ import { schema } from './schema';
 
 /** Pictures live in their own store, so saving text never rewrites them. `rev` spots a second window on the same paper. */
 export interface Paper { id: string; name: string; time: number; rev?: string; doc: unknown; names?: string[]; /** Before version 2. */ assets?: Asset[] }
-const open = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('ieee-paper-editor', 2); r.onupgradeneeded = () => { for (const n of ['papers', 'files']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, n === 'papers' ? { keyPath: 'id' } : undefined); }; r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => no(r.error); r.onblocked = () => no(new Error('Close other windows of this app')); });
+const open = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('ieee-paper-editor', 3); r.onupgradeneeded = () => { for (const n of ['papers', 'files', 'history', 'settings']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, n === 'papers' ? { keyPath: 'id' } : undefined); }; r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => no(r.error); r.onblocked = () => no(new Error('Close other windows of this app')); });
 let db: Promise<IDBDatabase> | null = null;
-async function tx<T>(mode: IDBTransactionMode, store: 'papers' | 'files', f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function tx<T>(mode: IDBTransactionMode, store: 'papers' | 'files' | 'history' | 'settings', f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const d = await (db ??= open().catch((e) => { db = null; throw e; })); return new Promise((ok, no) => { const t = d.transaction(store, mode, { durability: 'strict' }); const r = f(t.objectStore(store)); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
 }
 const written = new Map<string, Uint8Array>(); const key = (id: string, n: string) => `${id}/${n}`; const range = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
@@ -24,7 +24,13 @@ export async function loadPaper(id: string): Promise<(Paper & { assets: Asset[] 
 }
 export const paperRev = async (id: string) => (await tx<Paper | undefined>('readonly', 'papers', (s) => s.get(id)))?.rev;
 export const listPapers = async () => (await tx<Paper[]>('readonly', 'papers', (s) => s.getAll())).sort((a, b) => b.time - a.time);
-export const deletePaper = async (id: string) => { await tx('readwrite', 'papers', (s) => s.delete(id)); await tx('readwrite', 'files', (s) => s.delete(range(id))); };
+export const deletePaper = async (id: string) => { await tx('readwrite', 'papers', (s) => s.delete(id)); await tx('readwrite', 'files', (s) => s.delete(range(id))); await tx('readwrite', 'history', (s) => s.delete(range(id))); };
+/** The running record of edits; see backup.ts. */
+export const addHistory = (id: string, at: string, l: string) => tx('readwrite', 'history', (s) => s.put(l, key(id, at)));
+export async function historyOf(id: string): Promise<[string, string][]> { const [k, v] = await Promise.all([tx<IDBValidKey[]>('readonly', 'history', (s) => s.getAllKeys(range(id))), tx<string[]>('readonly', 'history', (s) => s.getAll(range(id)))]); return k.slice(0, v.length).map((x, i) => [String(x), v[i]]); }
+export const dropHistory = (id: string, before: string) => tx('readwrite', 'history', (s) => s.delete(IDBKeyRange.bound(`${id}/`, before, false, true)));
+export const getSetting = <T>(k: string) => tx<T | undefined>('readonly', 'settings', (s) => s.get(k));
+export const setSetting = (k: string, v: unknown) => tx('readwrite', 'settings', (s) => (v === undefined ? s.delete(k) : s.put(v, k)) as IDBRequest<unknown>);
 /** Finds a picture in any stored paper, for figures copied from one paper to another. */
 export async function findAsset(name: string): Promise<Asset | undefined> {
   const keys = await tx<IDBValidKey[]>('readonly', 'files', (s) => s.getAllKeys()); const k = keys.find((x) => String(x).endsWith('/' + name)); return k === undefined ? undefined : tx<Asset>('readonly', 'files', (s) => s.get(k));

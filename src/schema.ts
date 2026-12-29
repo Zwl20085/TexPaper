@@ -38,6 +38,8 @@ const tables = tableNodes({
   },
 });
 
+tables.table_row = { ...tables.table_row, attrs: { tc: { default: null } }, parseDOM: [{ tag: 'tr' }], toDOM: (n) => ['tr', tcAttrs(n.attrs.tc), 0] };
+
 const nodes: Record<string, NodeSpec> = {
   doc: {
     content: 'title authors thanks abstract keywords block+ bibliography biography*',
@@ -117,7 +119,7 @@ const nodes: Record<string, NodeSpec> = {
   ...tables,
 
   bibliography: {
-    content: 'bibitem*', isolating: true, selectable: false,
+    content: 'bibitem*', isolating: true, selectable: false, allowGapCursor: false,
     parseDOM: [{ tag: 'div[data-node=bibliography]' }],
     toDOM: () => ['div', { 'data-node': 'bibliography', class: 'bib' }, 0],
   },

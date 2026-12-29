@@ -1,5 +1,6 @@
 import { baseKeymap, joinBackward, splitBlock } from 'prosemirror-commands';
 import { type Node as PMNode } from 'prosemirror-model';
+import { splitListItem } from 'prosemirror-schema-list';
 import { type Command, EditorState, TextSelection } from 'prosemirror-state';
 import { beforeEach, expect, test } from 'vitest';
 import { parseLatex } from '../src/latex/parse';
@@ -49,8 +50,29 @@ test('long sessions by two people: rejecting everything gives the original', () 
     for (let k = 0; k < 14; k++) {
       author.name = rnd(3) ? 'Super Visor' : 'Other One'; let lo = 0; for (let i = 0; i < 5; i++) lo += s.doc.child(i).nodeSize; const hi = s.doc.content.size - s.doc.lastChild!.nodeSize; const a = lo + 1 + rnd(hi - lo - 2), b = Math.min(hi - 1, a + (rnd(2) ? rnd(12) : 0));
       s = s.apply(s.tr.setSelection(TextSelection.between(s.doc.resolve(a), s.doc.resolve(b)))); const op = rnd(4); let t = s.tr; if (!s.selection.$from.parent.isTextblock) continue; if (op === 0) t = t.insertText('ab'); else if (op === 1) t = t.deleteSelection(); else if (op === 2) { try { splitBlock(s, (x) => { t = x; }); } catch { continue; } } else joinBackward(s, (x) => { t = x; });
-      log.push(`${op} ${s.selection.from}-${s.selection.to} ${author.name[0]}`); const old = s; try { s = s.apply(tracked(t, s)); s.doc.check(); } catch (e) { throw new Error(`${round} ${log.join('; ')}: ${(e as Error).message}\n${old.doc}`); }
+      log.push(`${op} ${s.selection.from}-${s.selection.to} ${author.name[0]}`); const old = s; try { s = s.apply(tracked(t, s)); s.doc.check(); if (text(all(s, false)) !== text(all(old, false))) throw new Error('reject changed: ' + text(all(s, false)) + '\nNEW ' + s.doc); } catch (e) { throw new Error(`${round} ${log.join('; ')}: ${(e as Error).message}\n${old.doc}`); }
     }
     expect(text(all(s, false)).replace(/\n/g, '|'), `${round}: ${log.join('; ')}\n${s.doc}`).toBe(text(base()).replace(/\n/g, '|')); const y = all(s, true); y.check(); expect(changes(y)).toEqual([]);
   }
+});
+
+test('random edits through tables, figures and nested lists, by two people', () => {
+  const cell = (s: string, h = false) => N[h ? 'table_header' : 'table_cell'].create(null, p(s)); const li = (...c: PMNode[]) => N.list_item.create(null, c), t = (s: string) => schema.text(s);
+  const doc = N.doc.create({ layout: { track: true } }, [N.title.create(null, t('Title')), N.authors.create(), N.thanks.create(null, p()), N.abstract.create(null, t('Abstract.')), N.keywords.create(), N.heading.create({ id: 'sec:1' }, t('Introduction')), p('The converter is used here.'),
+    N.bullet_list.create(null, [li(p('First point')), li(p('Second point'), N.bullet_list.create(null, [li(p('Nested one')), li(p('Nested two'))])), li(p('Third point'))]), p('Text before'), N.equation.create({ latex: 'a=b', id: 'eq:1' }), p('where a is it.'), N.heading.create({ level: 2, id: 'sec:2' }, t('Model')), N.figure.create({ id: 'fig:1' }, N.caption.create(null, t('Main circuit.'))),
+    N.table_block.create({ id: 'tab:1' }, [N.caption.create(null, t('Parameters')), N.table.create(null, [N.table_row.create(null, [cell('Item', true), cell('Value', true)]), N.table_row.create(null, [cell('Voltage'), cell('400 V')])])]), p('After the table.'), N.heading.create({ id: 'sec:3' }, t('Conclusion')), p('Final words.'), N.bibliography.create(null, [N.bibitem.create({ id: 'r1' }, t('One.'))])]);
+  let seed = Number(process.env.SEED ?? 5); const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >> 8) % n; }; const bad: string[] = []; let big = 0;
+  for (let round = 0; round < 600; round++) {
+    let s = EditorState.create({ doc }); const log: string[] = []; const n = 1 + rnd(5);
+    for (let k = 0; k < n; k++) {
+      author.name = rnd(3) ? 'Ann' : 'Bob'; let lo = 0; for (let i = 0; i < 5; i++) lo += s.doc.child(i).nodeSize; const hi = s.doc.content.size - s.doc.lastChild!.nodeSize, a = lo + 1 + rnd(hi - lo - 2), b = Math.min(hi - 1, a + (rnd(3) ? rnd(14) : rnd(90)));
+      s = s.apply(s.tr.setSelection(TextSelection.between(s.doc.resolve(a), s.doc.resolve(b)))); if (!(s.selection instanceof TextSelection) || !s.selection.$from.parent.isTextblock) continue; const op = rnd(6); let tr = s.tr, r: typeof tr = tr; const old = s;
+      if (op === 0) r = tr.insertText('X'); else if (op === 1) r = tr.deleteSelection(); else if (op === 2) splitBlock(s, (x) => { r = x; }); else if (op === 3) joinBackward(s, (x) => { r = x; }); else if (op === 4) splitListItem(N.list_item)(s, (x) => { r = x; }); else { const cut = s.selection.content(); s = s.apply(tracked(tr.deleteSelection(), s)); log.push('cut:' + s.doc); const to = lo + 1 + rnd(s.doc.content.size - s.doc.lastChild!.nodeSize - lo - 2); s = s.apply(s.tr.setSelection(TextSelection.near(s.doc.resolve(to)))); r = s.tr.replaceSelection(cut); }
+      log.push(`${op}@${a}-${b}`); if (!r.docChanged) continue; try { const t2 = tracked(r, s); if (t2.getMeta('unrecorded')) break; s = s.apply(t2); s.doc.check(); } catch (e) { bad.push(`${round} ${log.join(' ')} threw ${(e as Error).message}`); break; }
+      if (s.doc.childCount - old.doc.childCount > 3) big++;
+      const no = all(s, false), yes = all(s, true); const want = JSON.stringify(doc.toJSON()), got = JSON.stringify(no.toJSON()); if (got !== want) { let i = 0; while (got[i] === want[i]) i++; bad.push(`${round} ${log.join(' ')} REJECT …${got.slice(i - 80, i + 60)}\n   OLD ${old.doc}\n   NEW ${s.doc}\n   REJ ${no}`); break; }
+      yes.check(); if (changes(yes).length) { bad.push(`${round} ${log.join(' ')} ACCEPT leaves\n   OLD ${old.doc}\n   NEW ${s.doc}\n   ACC ${yes}`); break; }
+    }
+  }
+  if (bad.length) console.log(bad.length, 'bad\n' + bad.sort((a, b) => a.length - b.length).slice(0, 4).join('\n')); void big; expect(bad.length).toBe(0);
 });

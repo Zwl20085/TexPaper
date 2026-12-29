@@ -1,5 +1,6 @@
 // Everyday habits from Word in the real window: node tests/word-habits.mjs [out-dir]
 
+import { fileDo } from './file-menu.mjs';
 import path from 'node:path'; import { writeFileSync } from 'node:fs'; import { serve, launch, built, b64 } from './e2e.mjs';
 const s = serve(), out = process.argv[2] || '.'; const { browser, page, errors } = await launch(s.url); page.setDefaultTimeout(6000); let failed = 0; const ok = (n, v, x = '') => { if (!v) failed++; console.log(`${v ? 'ok  ' : 'FAIL'} ${n}${v ? '' : ` → ${JSON.stringify(x)}`}`); };
 await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: s.url }).catch(() => {});
@@ -34,7 +35,7 @@ await paper(['h', 1, 'Intro'], 'Body', ['h', 2, 'One']); await caret('One'); awa
 await paper(['h', 1, 'Intro'], 'make words here'); await caret('make words'); await K('Home'); await type('We '); ok('Home goes before the large first letter', /p:We make words/.test((await shape())[1]), await shape());
 
 // The first right click after a scroll keeps its menu.
-await page.reload(); await page.waitForSelector('body[data-ready]'); await page.click('.tab.file'); await page.click('.menu button:has-text("sample paper")'); await page.click('.doc p:has-text("Double-click")', { button: 'right' }); await wait(300); ok('first right click', !!(await page.$('.menu.ctx'))); await page.keyboard.press('Escape');
+await page.reload(); await page.waitForSelector('body[data-ready]'); await fileDo(page, 'Open the sample paper'); await page.click('.doc p:has-text("Double-click")', { button: 'right' }); await wait(300); ok('first right click', !!(await page.$('.menu.ctx'))); await page.keyboard.press('Escape');
 
 await paper(['h', 1, 'Intro'], 'Body', ''); await K('Control+End'); await caret('Body'); await K('Enter'); await type('A. Smith proposed a converter. It works'); ok('an author initial stays text', /p:A\. Smith proposed a converter\. It works/.test((await shape()).join('|')), await shape());
 await paper(['h', 1, 'Intro'], 'Body'); await caret('Body'); await K('Enter'); await type('A. Boost Stage'); await K('Enter'); await K('Enter'); await type('C. Lee did too.'); await K('Enter'); await type('Next'); ok('A. makes a heading, C. Lee does not', /h2:Boost Stage\|p:C\. Lee did too\.\|p:Next/i.test((await shape()).join('|')), await shape());

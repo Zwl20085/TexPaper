@@ -1,4 +1,5 @@
 // Page setup, headers, sizes, spacing, tables, wide figures and journal papers, by hand in a real window. node tests/ui.mjs [out-dir]
+import { fileDo } from './file-menu.mjs';
 import path from 'node:path';
 import { serve, launch } from './e2e.mjs';
 const out = process.argv[2] || '.', s = serve(); const { browser, page, errors } = await launch(s.url); page.setDefaultTimeout(6000);
@@ -47,7 +48,7 @@ await drag(90); let w = await wide(); ok('dragged past the column, a figure span
 if (process.env.PART === '1') process.exit(failed ? 1 : 0);
 // journals
 for (const j of ['TPEL', 'TIE', 'TII', 'TIA', 'TTE', 'TMECH', 'TEC']) {
-  await page.click('.tab.file'); await page.click('.menu button:has-text("New for a journal")'); await page.click(`.jl .pick:has(b:text-is("${j}"))`); await W(120); await page.keyboard.type(`A ${j} paper`); await page.keyboard.press('Enter'); await page.keyboard.type('A. Author'); await W(700); b = await built(); const n = await page.textContent('.status'); ok(`${j} paper builds`, /built/.test(b) && n.includes(`${j}:`), [b, n]); if (j === 'TII' || j === 'TEC') await page.screenshot({ path: path.join(out, `ui-${j}.png`) }); await same(j); const d = await ev(async () => { const r = await __app.docx(); let s = ''; for (const x of r.blob) s += String.fromCharCode(x); return btoa(s); }); const { writeFileSync } = await import('node:fs'); writeFileSync(path.join(out, `journal-${j}.docx`), Buffer.from(d, 'base64'));
+  await fileDo(page, j); await W(120); await page.keyboard.type(`A ${j} paper`); await page.keyboard.press('Enter'); await page.keyboard.type('A. Author'); await W(700); b = await built(); const n = await page.textContent('.status'); ok(`${j} paper builds`, /built/.test(b) && n.includes(`${j}:`), [b, n]); if (j === 'TII' || j === 'TEC') await page.screenshot({ path: path.join(out, `ui-${j}.png`) }); await same(j); const d = await ev(async () => { const r = await __app.docx(); let s = ''; for (const x of r.blob) s += String.fromCharCode(x); return btoa(s); }); const { writeFileSync } = await import('node:fs'); writeFileSync(path.join(out, `journal-${j}.docx`), Buffer.from(d, 'base64'));
 }
 ok('no page errors', !errors.filter((e) => !/Compilation failed/.test(e)).length, errors);
 await browser.close(); s.close(); process.exit(failed ? 1 : 0);

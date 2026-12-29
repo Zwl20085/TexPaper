@@ -194,7 +194,7 @@ function trouble(e, p) {
 }
 /** Exports are written here and not as a download: Word opens downloads in Protected View. */
 handle('export', async (w, data, name) => {
-  tell(w, 'export', path.basename(name)); const ext = path.extname(name).slice(1), r = await dialog.showSaveDialog(w, { title: 'Export', defaultPath: path.join(lastFolder || app.getPath('documents'), path.basename(name)), filters: [{ name: { docx: 'Word document', pdf: 'PDF', zip: 'LaTeX project', paperbackup: 'Backup' }[ext] ?? 'File', extensions: [ext] }] });
+  tell(w, 'export', path.basename(name)); const ext = path.extname(name).slice(1), r = await dialog.showSaveDialog(w, { title: 'Export', defaultPath: path.join(lastFolder || app.getPath('documents'), path.basename(name)), filters: [{ name: { docx: 'Word document', pdf: 'PDF', zip: 'LaTeX project', tex: 'LaTeX text', paperbackup: 'Backup' }[ext] ?? 'File', extensions: [ext] }] });
   if (r.canceled || !r.filePath) return ''; lastFolder = path.dirname(r.filePath); const n = path.basename(r.filePath);
   try { await writeWhole(r.filePath, Buffer.from(data)); return `Saved to ${n}`; } catch (e) { const why = trouble(e, r.filePath); tell.soon(w, 'exportFailed', why); return why; }
 });

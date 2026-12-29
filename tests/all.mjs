@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'; import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const here = import.meta.dirname, out = path.resolve('test-output/regress'), want = process.argv.slice(2);
 /** Parts that others use, and tools that make a paper. */
-const NOT = ['all', 'book-sample', 'machine-book', 'regress-lib'];
+const NOT = ['all', 'book-sample', 'file-menu', 'machine-book', 'regress-lib'];
 /** They measure time, so nothing else may run beside them. */
 const ALONE = ['e2e', 'book-speed', 'book-e2e'];
 const LIMIT = 300000, all = readdirSync(here).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4)).filter((f) => !NOT.includes(f) && (!want.length || want.includes(f)));

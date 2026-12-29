@@ -35,7 +35,7 @@ import { setMacros } from './math';
 import { type Paper, clearRescue, deletePaper, findAsset, listPapers, loadPaper, openFile, putRescue, savePaper, takeRescue, toZip, heldAssets, usedAssets } from './storage';
 import { type Group, Ribbon, type Tab } from './ui/ribbon';
 import { h, icon, modal, plain, popup, primary, toast, unfinished } from './ui/dom';
-import { aboutDialog, agentDialog, citeDialog, COLORS, confirmDialog, equationDialog, FACES, fontDialog, infoDialog, listDialog, loadMathlive, logDialog, paraDialog, symbolDialog, textDialog, xrefDialog } from './ui/dialogs';
+import { aboutText, agentDialog, citeDialog, COLORS, confirmDialog, equationDialog, FACES, fontDialog, infoDialog, listDialog, loadMathlive, logDialog, paraDialog, symbolDialog, textDialog, xrefDialog } from './ui/dialogs';
 import { fillCells, fillFromHtml, gridCells, isGrid, readHtml, reflow, rtfPictures, splitRefs, tableFromGrid } from './paste';
 import * as T from './track';
 import { readBackup, Recorder, thin, type Backup, type Point } from './backup';
@@ -56,6 +56,7 @@ import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
 import { bookTab, bookCites } from './ui/booktab';
 import { agreed, catchUp, desk, exportTo, isPaperFile, newest, PAPER, reopened, startDesk, sumOf, take, type Swapped } from './desktop';
 import { merge, type Merge } from './merge';
+import { fileScreen, type Format } from './ui/filescreen';
 
 const SAVED = 'Saved in this browser';
 const N = schema.nodes, M = schema.marks;
@@ -182,9 +183,6 @@ const unpart = (tr: Transaction) => tr.doc.forEach((n, p) => { if (n.type.name =
 /** A header the author wrote stays; a journal's name in capitals is replaced. */
 const OWN_HEADER = (s: string) => !!s.trim() && !JOURNALS.some((j) => headerName(j) === s.trim()) && !/^IEEE(\/ASME)? (TRANSACTIONS|JOURNAL|LETTERS|ACCESS)\b[^a-z]*$/.test(s);
 const DEFAULTS_FOR: Partial<Layout> = { look: 'ieee', pageNum: 'header' };
-async function pickJournal() {
-  let got: Journal | undefined, book = false; await modal('New paper for a journal, or a book', (close) => ({ body: [h('div', { class: 'picklist jl' }, ...JOURNALS.map((j) => h('button', { type: 'button', class: 'pick', onclick: () => { got = j; close(); } }, h('b', {}, j.short), h('span', {}, j.name, h('small', {}, `${j.free} pages${j.max ? `, up to ${j.max} with charges` : ''}${j.blind ? ', blind review' : ''}`)))), h('button', { type: 'button', class: 'pick', onclick: () => { book = true; close(); } }, h('b', {}, 'Book'), h('span', {}, 'Wiley-IEEE Press', h('small', {}, 'One column, with parts, chapters, contents and index'))))], actions: [plain('Cancel', close)] })); if (book) return newBook(); if (got) await newPaper(got);
-}
 async function checkList() {
   const j = journalOf(view.state.doc), l = checkPaper(view.state.doc, pageCount);
   await modal(j ? `Check for ${j.name}` : 'Check the paper', (close) => ({ body: [h('ul', { class: 'checklist' }, ...[...l].sort((a, b) => +a.ok - +b.ok).map((c) => h('li', { class: c.ok ? 'yes' : 'no' }, c.text))), j && h('h3', {}, 'Also from the journal'), j && h('ul', { class: 'issues' }, ...j.notes.map((n) => h('li', {}, n))), h('p', { class: 'hint' }, j ? `Source: ${j.source}. Journals change their rules, so read the author page before you submit.` : 'Choose a journal in Layout to check its page, abstract and reference limits too.')].filter((x) => !!x) as Node[], actions: [primary('Close', close)] })); view.focus();
@@ -194,23 +192,23 @@ function subfigures() { const m = new Map<string, string[]>(); view.state.doc.de
 async function info() { const a = view.state.doc.attrs; const r = await infoDialog(a as Record<string, string>); if (r) { let tr = view.state.tr; for (const [k, v] of Object.entries(r)) if (v !== a[k]) tr = tr.setDocAttribute(k, v); if (tr.docChanged) view.dispatch(tr); } view.focus(); }
 
 function download(b: Blob, name: string) { if (desk) return void exportTo(b, name); const a = h('a', { href: URL.createObjectURL(b), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
-const fileName = (ext: string) => `${paperName.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'paper'}.${ext}`;
+const fileName = (ext: string, name = paperName) => `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'paper'}.${ext}`;
 /** In the installed app: straight back into the file the paper came from. */
-function saveDesk(as: boolean): Promise<boolean> { const r = saves.then(() => writeDesk(as)); saves = r.catch(() => {}); return r; }
+function saveDesk(as: boolean, name?: string): Promise<boolean> { const r = saves.then(() => writeDesk(as, false, name)); saves = r.catch(() => {}); return r; }
 /** One save after the other: a save during "Save as" belongs in the new file. */
 let saves: Promise<unknown> = Promise.resolve();
-async function writeDesk(as: boolean, joined = false): Promise<boolean> {
+async function writeDesk(as: boolean, joined = false, name?: string): Promise<boolean> {
   await voice.finish();
   // What an agent has just written comes in first, so that saving does not have to choose.
   if (!as) joined = await catchUp() || joined; const id = paperId, blob = await zipped();
-  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return writeDesk(as, joined); if (!f.error) { agreed(id, blob); fileInfo(0); } if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${f.again ? '. The file was gone from its folder, so it is written again' : ''}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER, name), as); if (!f) return false; if (f.changed) return writeDesk(as, joined, name); if (!f.error) { agreed(id, blob); fileInfo(0); } if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${f.again ? '. The file was gone from its folder, so it is written again' : ''}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
 }
-async function save(as = false) {
-  if (desk) return void await saveDesk(as); await voice.finish(); const blob = await zipped(); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
-  const copy = () => { const n = fileName(PAPER); download(blob, n); handed(blob, n, 'Paper'); };
+async function save(as = false, name?: string) {
+  if (desk) return void await saveDesk(as, name); await voice.finish(); const blob = await zipped(); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
+  const copy = () => { const n = fileName(PAPER, name); download(blob, n); handed(blob, n, 'Paper'); };
   if (!picker) return copy();
   let to = as ? null : handle;
-  if (!to) try { to = await picker({ suggestedName: fileName(PAPER), types: [{ description: 'Paper', accept: { 'application/zip': [`.${PAPER}`] } }] }); } catch (e) { if ((e as Error).name !== 'AbortError') copy(); return; }
+  if (!to) try { to = await picker({ suggestedName: fileName(PAPER, name), types: [{ description: 'Paper', accept: { 'application/zip': [`.${PAPER}`] } }] }); } catch (e) { if ((e as Error).name !== 'AbortError') copy(); return; }
   // The file stays the paper's file when it cannot be written just now: the next save tries it again.
   const id = paperId, write = async (to: FileSystemFileHandle): Promise<void> => { if (id !== paperId) return; const blob = await zipped(); try { const w = await to.createWritable(); await w.write(blob); await w.close(); handle = to; toast(`Saved to ${to.name}`); } catch (e) {
     const n = (e as Error).name, why = n === 'NoModificationAllowedError' || n === 'InvalidStateError' ? 'Another program is using it' : n === 'NotAllowedError' ? 'The browser was not allowed to write to it' : n === 'NotFoundError' ? 'It is no longer in its folder' : n === 'QuotaExceededError' ? 'The disk is full' : 'It could not be written';
@@ -234,14 +232,14 @@ async function failed(what: string, e: unknown) {
   console.error(e); const why = String((e as Error)?.message ?? e).slice(0, 160); if (!missingPart(e)) return void toast(`${what} did not work: ${why}`, 12000);
   if (await confirmDialog(navigator.onLine ? 'TexPaper was updated' : 'No connection', navigator.onLine ? 'A newer version came online while this window was open, so a part of the old one is missing. Reload to go on. Your paper is saved and opens again as it is.' : `${what} needs a part of the program that was not loaded yet. Connect to the internet, then reload. Your paper is saved in this browser.`, 'Reload')) await reloadApp();
 }
-async function exportWord() {
+async function exportWord(as?: string) {
   if (exporting) return; exporting = true; toast('Making the Word file…', 120000);
   try {
     const { toDocx } = await import('./docx/export'); const raws = await rawPictures(view.state.doc, toLatex(view.state.doc).tex, engine ??= new Engine(), assets); const r = await toDocx(view.state.doc, (n) => assets.get(n), raws);
-    const b = new Blob([r.blob as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), name = fileName('docx'); download(b, name); handed(b, name, 'Word file', isBook(view.state.doc) ? ' In Word, press Ctrl+A and then F9 once to fill in the page numbers of the contents and the index.' : ''); if (r.warnings.length) await listDialog('Word file saved, with notes', 'These parts could not be turned into Word objects. Check them in Word:', r.warnings);
+    const b = new Blob([r.blob as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), name = fileName('docx', as); download(b, name); handed(b, name, 'Word file', isBook(view.state.doc) ? ' In Word, press Ctrl+A and then F9 once to fill in the page numbers of the contents and the index.' : ''); if (r.warnings.length) await listDialog('Word file saved, with notes', 'These parts could not be turned into Word objects. Check them in Word:', r.warnings);
   } catch (e) { document.querySelector('.toast')?.remove(); void desk?.tell('exportFailed', String((e as Error)?.message ?? e)); await failed('The Word export', e); } finally { exporting = false; }
 }
-async function exportPdf() { toast('Making the PDF…', 120000); clearTimeout(buildT); await compile(true); if (build?.pdf && !texError(build.log)) { const boxes = [...skipped].map(([n, m]) => `${n.textContent.slice(0, 70) || n.type.name.replace('_', ' ')}: ${m}`); const b = new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), name = fileName('pdf'); download(b, name); handed(b, name, 'PDF'); if (boxes.length) await listDialog('PDF saved, with parts left out', 'LaTeX could not set these parts. The PDF shows a box in their place:', boxes); } else { void desk?.tell('exportFailed', 'The PDF could not be built. TexPaper shows the LaTeX problem.'); toast('The PDF could not be built. See the LaTeX problem at the bottom.', 9000); } }
+async function exportPdf(as?: string) { toast('Making the PDF…', 120000); clearTimeout(buildT); await compile(true); if (build?.pdf && !texError(build.log)) { const boxes = [...skipped].map(([n, m]) => `${n.textContent.slice(0, 70) || n.type.name.replace('_', ' ')}: ${m}`); const b = new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), name = fileName('pdf', as); download(b, name); handed(b, name, 'PDF'); if (boxes.length) await listDialog('PDF saved, with parts left out', 'LaTeX could not set these parts. The PDF shows a box in their place:', boxes); } else { void desk?.tell('exportFailed', 'The PDF could not be built. TexPaper shows the LaTeX problem.'); toast('The PDF could not be built. See the LaTeX problem at the bottom.', 9000); } }
 
 async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
   if (paperId !== id) voice.stop();
@@ -282,14 +280,23 @@ async function newBook() { if (!await leave()) return; wipe(); await setPaper(bl
 async function storedSum(id: string): Promise<string> { const p = await loadPaper(id); if (!p) return ''; const a = new Assets(); for (const x of p.assets) a.put(x); return sumOf(await toZip(docFromJSON(p.doc), a)); }
 /** Papers without a name of their own are told apart by their title. */
 function called(p: Paper): string { const all = (n: { text?: string; content?: unknown[] }): string => n.text ?? (n.content ?? []).map((x) => all(x as typeof n)).join(''), t = /^Untitled /.test(p.name) ? all((p.doc as { content?: object[] }).content?.[0] ?? {}).trim() : ''; return t ? `${p.name}: ${t.length > 60 ? `${t.slice(0, 57)}…` : t}` : p.name; }
-async function fileMenu(a: HTMLElement) {
-  const m = h('div', { class: 'menu' }); const it = (ic: I.IconNode, t: string, f: () => void, sub = '') => m.append(h('button', { type: 'button', onclick: () => { done(); f(); } }, icon(ic, 18), h('span', {}, t), sub && h('small', {}, sub)));
-  it(I.FilePlus, 'New', () => void newPaper()); it(I.LayoutTemplate, 'New for a journal or book…', () => void pickJournal()); it(I.BookText, 'New book', () => void newBook(), 'Wiley-IEEE Press'); it(I.FolderOpen, 'Open…', () => void openPaper(), `.${PAPER}, .zip or .tex`); it(I.Save, 'Save', () => void save(), 'Ctrl+S'); it(I.SaveAll, 'Save as…', () => void save(true)); m.append(h('hr'));
-  it(I.FileText, 'Export to Word', () => void exportWord(), '.docx'); it(I.FileDown, 'Export to PDF', () => void exportPdf(), '.pdf'); it(I.FileCode, 'Export LaTeX project', () => void toZip(view.state.doc, assets, false).then((b) => download(b, fileName('zip'))), '.zip'); m.append(h('hr')); it(I.History, 'Version history…', () => void versions()); it(I.HardDriveDownload, 'Backup file…', () => void backupDialog()); m.append(h('hr')); it(I.Settings2, 'Paper details…', () => void info()); if (desk) it(I.Bot, 'Connect an AI agent…', () => void desk!.agent().then(agentDialog)); it(I.Info, 'About TexPaper', () => void aboutDialog(__BUILD__, !desktop, desk?.version)); it(I.BookOpen, 'Open the sample paper', () => void (async () => { if (!await leave()) return; wipe(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })());
-  const done = popup(a, m); const every = (await listPapers().catch(() => [])).filter((p) => p.id !== paperId), old = every.slice(0, 8); if (!old.length) return; m.append(h('hr'), h('div', { class: 'hint' }, desk ? 'Recent papers' : 'Recent papers in this browser'));
-  const line = (p: Paper, shut: () => void) => h('div', { class: 'recent' }, h('button', { type: 'button', onclick: () => { shut(); void leave().then((y) => y && restore(p.id)); } }, h('span', {}, called(p)), h('small', {}, new Date(p.time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))), h('button', { type: 'button', class: 'del', 'aria-label': `Delete ${p.name}`, onclick: () => { shut(); void (desk?.filed(p.id) ?? Promise.resolve(null)).then((f) => confirmDialog('Delete paper', `Delete “${called(p)}” from this ${desk ? 'app' : 'browser'}? ${!desk ? 'Files you saved elsewhere stay.' : f ? `The file ${f.name} stays. Changes that are not in it are gone.` : 'It is in no file that the app knows, so it is gone for good.'}`, 'Delete')).then((y) => { if (y) void deletePaper(p.id); }); } }, icon(I.Trash2, 15)));
-  const rows = old.map((p) => line(p, done)); m.append(...rows);
-  if (desk) void (async () => { for (const [i, p] of old.entries()) { if (!m.isConnected) return; const f = await desk.filed(p.id), note = !f ? 'in no file' : f.sum !== await storedSum(p.id) ? `not all in ${f.name}` : ''; if (note) rows[i].querySelector('small')!.prepend(`${note}, `); } })(); if (every.length > old.length) it(I.Files, `All ${every.length} papers…`, () => void modal('Papers in this ' + (desk ? 'app' : 'browser'), (close) => ({ body: [h('div', { class: 'picklist papers' }, ...every.map((p) => line(p, close)))], actions: [plain('Close', close)] })));
+/** What the File screen can do. */
+function fileMenu() {
+  const each = (k: string) => { let n = 0; view.state.doc.descendants((x) => { if (x.type.name === k) n++; return x.isBlock; }); return n; }, one = (n: number, a: string, b = `${a}s`): [string, string] => [n === 1 ? a : b, String(n)], d = view.state.doc, j = journalOf(d);
+  fileScreen({
+    desk: !!desk, name: () => paperName, where: () => saved.textContent ?? '', journals: JOURNALS, called,
+    facts: () => [...(j ? [['Journal', j.short] as [string, string]] : isBook(d) ? [['Kind', 'Book'] as [string, string]] : []), ...(pageCount && !isBook(d) ? [one(pageCount, 'Page')] : []), ['Words', words.textContent!.replace(/ words$/, '')], one(each('figure'), 'Figure'), one(each('table_block'), 'Table'), one(each('equation'), 'Equation'), one(each('bibitem'), 'Reference')],
+    papers: async () => (await listPapers()).filter((p) => p.id !== paperId),
+    note: async (p, quick) => { const f = await desk?.filed(p.id); return !desk ? '' : !f ? 'in no file' : !quick && f.sum !== await storedSum(p.id) ? `not all in ${f.name}` : f.name; },
+    blank: (x) => void newPaper(x), book: () => void newBook(), browse: () => void openPaper(), open: (p) => void leave().then((y) => y && restore(p.id)),
+    sample: () => void (async () => { if (!await leave()) return; wipe(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })(),
+    remove: async (p) => { const f = await desk?.filed(p.id) ?? null; if (!await confirmDialog('Delete paper', `Delete “${called(p)}” from this ${desk ? 'app' : 'browser'}? ${!desk ? 'Files you saved elsewhere stay.' : f ? `The file ${f.name} stays. Changes that are not in it are gone.` : 'It is in no file that the app knows, so it is gone for good.'}`, 'Delete')) return false; await deletePaper(p.id); return true; },
+    save: () => void save(), saveAs: (f, name) => void saveAs(f, name), details: () => void info(), versions: () => void versions(), backup: () => void backupDialog(), check: j && !isBook(d) ? () => void checkList() : null, agent: desk ? () => void desk!.agent().then(agentDialog) : null, about: () => h('div', {}, ...aboutText(__BUILD__, !desktop, desk?.version)),
+  }, document.getElementById('app')!, () => view.focus());
+}
+/** Another place, name or type for the open paper. */
+async function saveAs(f: Format, name: string): Promise<void> {
+  if (f === 'texpaper') return save(true, name); if (f === 'docx') return exportWord(name); if (f === 'pdf') return exportPdf(name); const n = fileName(f, name), b = f === 'zip' ? await toZip(view.state.doc, assets, false) : new Blob([toLatex(view.state.doc).tex], { type: 'text/x-tex' }); download(b, n); handed(b, n, f === 'zip' ? 'LaTeX project' : 'LaTeX text');
 }
 async function restore(id: string): Promise<boolean> {
   const last = takeRescue(id), /* A paper that could never be stored has only this. */ p = await loadPaper(id) ?? (last && { id, name: last.name ?? 'Untitled paper', time: 0, rev: last.rev, doc: last.doc, assets: [] }); if (!p) return false; const newer = last && last.rev === (p.rev ?? ''); const doc = docFromJSON(newer ? last.doc : p.doc); const top = id === paperId ? canvas.scrollTop : 0; wipe(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name, p.rev ?? '-'); canvas.scrollTop = top; if (newer) dirty(); return true; }
@@ -438,7 +445,7 @@ const tabs: Tab[] = [
   { id: 'tab', name: 'Table', when: inTab, groups: [{ name: 'Caption', items: [{ ...capGroup.items[0], big: false, text: 'Edit caption' }, { ...capGroup.items[1], big: false, text: 'Copy reference' }] }, { name: 'Rows and columns', items: [{ label: 'Add row', big: true, icon: I.BetweenHorizontalStart, enabled: isInTable, tip: 'New row below. Also: Enter behind the last cell of a row, or Tab in the last cell', run: () => run(rows(1)) }, { label: 'Add column', big: true, icon: I.BetweenVerticalStart, enabled: isInTable, tip: 'New column to the right', run: () => run(cols(1)) }, { label: 'Delete row', text: 'Delete row', icon: I.Minus, enabled: isInTable, run: () => run(deleteRow) }, { label: 'Delete column', text: 'Delete column', icon: I.Minus, enabled: isInTable, run: () => run(deleteColumn) }] }, { name: 'Cells', items: [{ label: 'Merge cells', text: 'Merge cells', icon: I.TableCellsMerge, enabled: (s) => mergeCells(s), run: () => run(mergeCells) }, { label: 'Split cell', text: 'Split cell', icon: I.TableCellsSplit, enabled: (s) => splitCell(s), run: () => run(splitCell) }, { label: 'Header row', text: 'Header row', icon: I.PanelTop, enabled: isInTable, run: () => run(toggleHeaderRow) }] }, { name: 'Alignment', items: [{ label: 'Auto align', big: true, icon: I.WandSparkles, tip: 'Numbers on the decimal point, words on the left, and a width that fits', run: () => run(C.autoAlign) }, align('left', I.AlignLeft), align('center', I.AlignCenter), align('right', I.AlignRight), { label: 'Align on the decimal point', text: 'Decimal', icon: I.DecimalsArrowRight, run: () => run(C.setAlign('decimal')) }] }, { name: 'Table design', items: [{ gallery: LOOKS.map(([id, label]) => ({ id, label, cls: `lk lk-${id}` })), value: (s: EditorState) => C.enclosing(s, N.table_block)?.node.attrs.look ?? '', run: (v: string) => run(C.setAttr('look', v, N.table_block)) }] }, { name: 'Size', items: [{ label: 'Span two columns', big: true, icon: I.StretchHorizontal, active: attrOf('wide', N.table_block), run: toggleAttr('wide', N.table_block) }, { select: [['content', 'Fit to content'], ['column', 'Fill the width']], label: 'Table width', inline: true, value: (s: EditorState) => C.enclosing(s, N.table_block)?.node.attrs.fit ?? 'content', run: (v: string) => run(C.setAttr('fit', v, N.table_block)) }, { select: [6, 7, 8, 9, 10].map((x) => [String(x), `Text ${x} pt`] as [string, string]), label: 'Table text size', inline: true, value: (s: EditorState) => String(C.enclosing(s, N.table_block)?.node.attrs.size ?? 8), run: (v: string) => run(C.setAttr('size', Number(v), N.table_block)) }] }, { name: 'Table', items: [{ label: 'Delete', big: true, icon: I.Trash2, run: () => run(C.removeBlock(N.table_block)) }] }] },
   { id: 'eq', name: 'Equation', when: eqSel, groups: [{ name: 'Equation', items: [{ label: 'Edit', big: true, icon: I.Pencil, tip: 'Edit (double-click)', run: () => void editMath(view.state.selection.from) }, { label: 'Numbered', big: true, icon: I.Hash, enabled: (s) => !!C.enclosing(s, N.equation), active: attrOf('numbered', N.equation), run: toggleAttr('numbered', N.equation) }] }] },
 ];
-const ribbon = new Ribbon(tabs, (a) => void fileMenu(a), h('span'));
+const ribbon = new Ribbon(tabs, fileMenu, h('span'));
 
 // ---------- right click ----------
 type Way = 'all' | 'merge' | 'text' | 'picture';

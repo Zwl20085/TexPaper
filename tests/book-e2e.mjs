@@ -1,4 +1,5 @@
 // Drives a book in Chrome: node tests/book-e2e.mjs [out-dir]. Run `npm run build` first.
+import { fileAt } from './file-menu.mjs';
 import JSZip from 'jszip'; import { writeFileSync, mkdirSync } from 'node:fs'; import path from 'node:path'; import { serve, launch, built, b64 } from './e2e.mjs';
 import { BOOK } from './book-sample.mjs';
 const out = process.argv[2] || 'test-output'; mkdirSync(out, { recursive: true });
@@ -6,8 +7,8 @@ let failed = 0; const ok = (name, v, extra = '') => { if (!v) failed++; console.
 const s = serve(); const { browser, page, errors } = await launch(s.url); await built(page);
 const idle = async () => { await page.waitForTimeout(500); await page.waitForFunction(() => !/Building/.test(document.querySelector('.build').textContent), null, { timeout: 120000 }); await built(page); return page.textContent('.build'); };
 try {
-  await page.click('.tab:has-text("File")').catch(() => {}); await page.waitForTimeout(200); await page.screenshot({ path: path.join(out, 'b-file.png') });
-  await page.click('text=New book'); await page.waitForTimeout(600);
+  await fileAt(page, 'new'); await page.waitForTimeout(400); await page.screenshot({ path: path.join(out, 'b-file.png') });
+  await page.click('.fs [data-act=book]'); await page.waitForTimeout(600);
   ok('new book opens with the Book tab', await page.isVisible('.tab:has-text("Book")'));
   await page.screenshot({ path: path.join(out, 'b-new.png') }); ok('new book builds', /built in/.test(await idle()), await page.textContent('.build'));
   const probs = () => page.evaluate(() => { const l = (__app.build?.log ?? '').split('\n'); return l.flatMap((x, i) => (/^!|^l\.\d|Overfull|undefined/.test(x) ? [l.slice(i, i + 2).join(' ')] : [])).slice(0, 14).join('\n'); });

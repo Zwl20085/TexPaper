@@ -1,4 +1,5 @@
 // The backup file: written while typing, survives damage and a lost browser store. node tests/backup.mjs [out-dir]
+import { fileDo } from './file-menu.mjs';
 import path from 'node:path';
 import { serve, launch } from './e2e.mjs';
 
@@ -41,7 +42,7 @@ ok('lines are only added', f[name].length > size && f[name].length < size + 3000
 await page.evaluate(() => { __app.recorder.rename('Sample paper 2'); __app.recorder.rename('Sample paper'); }); // makes full copies
 await page.keyboard.type(' Last words.'); await page.waitForTimeout(1500); await page.evaluate(() => __app.recorder.settle());
 const file = (await read())[name];
-await page.click('.tab.file'); await page.click('.menu button:has-text("Version history")');
+await fileDo(page, 'Version history');
 await page.waitForSelector('.vpage .doc'); await page.waitForTimeout(200);
 await page.screenshot({ path: path.join(process.argv[2] || '.', 'versions.png') });
 ok('versions are listed', (await page.$$('.pick.v')).length >= 1);
@@ -77,7 +78,7 @@ ok('one file across sessions', Object.keys(f).length === 1 && /After reload/.tes
 r = await states(f[name]); ok('still sound', r.broken === 0, r.broken);
 
 // Restore in place, and undo it.
-await page.click('.tab.file'); await page.click('.menu button:has-text("Version history")'); await page.waitForSelector('.vpage .doc');
+await fileDo(page, 'Version history'); await page.waitForSelector('.vpage .doc');
 await (await page.$$('.pick.v')).at(-1).click(); await page.waitForTimeout(200); await page.click('dialog .primary'); await page.waitForTimeout(150);
 await page.keyboard.press('Control+z');
 const un = await page.evaluate(() => __app.view.state.doc.textContent); ok('restore can be undone', /After reload/.test(un), un.slice(0, 80));

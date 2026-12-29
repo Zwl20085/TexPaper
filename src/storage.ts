@@ -39,10 +39,10 @@ export async function findAsset(name: string): Promise<Asset | undefined> {
   const keys = await tx<IDBValidKey[]>('readonly', 'files', (s) => s.getAllKeys()); const k = keys.find((x) => String(x).endsWith('/' + name)); return k === undefined ? undefined : tx<Asset>('readonly', 'files', (s) => s.get(k));
 }
 /** The last words typed before a reload or crash; localStorage is the only store that writes at once. */
-const RESCUE = 'rescue';
-export const putRescue = (id: string, rev: string, doc: unknown) => { try { localStorage.setItem(RESCUE, JSON.stringify({ id, rev, doc })); } catch { /* too big: the normal save still runs */ } };
-export const takeRescue = (id: string): { rev: string; doc: unknown } | null => { const s = localStorage.getItem(RESCUE); if (!s) return null; localStorage.removeItem(RESCUE); try { const r = JSON.parse(s); return r.id === id ? r : null; } catch { return null; } };
-export const clearRescue = () => localStorage.removeItem(RESCUE);
+const RESCUE = 'rescue'; /** One for each paper: two windows may close at the same time. */ const slot = (id: string) => `${RESCUE}:${id}`;
+export const putRescue = (id: string, rev: string, doc: unknown, name: string) => { try { localStorage.setItem(slot(id), JSON.stringify({ id, rev, doc, name })); } catch { /* too big: the normal save still runs */ } };
+export const takeRescue = (id: string): { rev: string; doc: unknown; name?: string } | null => { const k = localStorage.getItem(slot(id)) ? slot(id) : RESCUE, s = localStorage.getItem(k); if (!s) return null; if (k === RESCUE && !s.startsWith(`{"id":"${id}"`)) return null; localStorage.removeItem(k); try { const r = JSON.parse(s); return r.id === id ? r : null; } catch { return null; } };
+export const clearRescue = (id: string) => localStorage.removeItem(slot(id));
 
 export function usedAssets(doc: PMNode): Set<string> {
   const u = new Set<string>(); doc.forEach((n) => { if (n.type.name === 'figure') for (const i of n.attrs.images) u.add(i.asset); if (n.type.name === 'biography' && n.attrs.photo) u.add(n.attrs.photo); }); return u;

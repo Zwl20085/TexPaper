@@ -98,13 +98,16 @@ function askClose(w) { if (!closeJobs.has(w)) closeJobs.set(w, close(w).finally(
 /** Before the paper leaves the window: asks when its file does not have the newest words. False when the person wants to stay. */
 async function settled(w) {
   const r = await ask(w, 'state', 15000); if (!real(w)) return true;
+  if (!r) { if (w.webContents.isCrashed()) return true; focus(w); const { response } = await dialog.showMessageBox(w, { type: 'warning', message: 'TexPaper does not answer in this window.', detail: 'It may still be busy. Words typed in the last seconds may not be stored yet.', buttons: ['Wait', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true }); return response === 1; }
   // For an update the paper comes back as it is, with the words that are not in its file yet, so there is nothing to ask.
-  if (!r?.dirty || installing) return true; focus(w);
-  const { response } = await dialog.showMessageBox(w, { type: 'question', message: `Save the changes to ${r.name}?`, detail: `${r.gone ? 'The file is no longer in its folder. Save writes it again.' : 'If you don’t save, the file stays as it was.'} The app still keeps this version under File, Recent papers.`, buttons: ['Save', 'Don’t save', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true });
+  if (!r.lost && (!r.dirty || installing)) return true; focus(w);
+  const { response } = await dialog.showMessageBox(w, { type: r.lost ? 'warning' : 'question', message: `Save the changes to ${r.name}?`, detail: r.lost ? 'The app could not store the newest changes. The disk may be full. If you don’t save, they are lost.' : `${r.gone ? 'The file is no longer in its folder. Save writes it again.' : 'If you don’t save, the file stays as it was.'} The app still keeps this version under File, Recent papers.`, buttons: ['Save', 'Don’t save', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true });
+  // Next time the file opens as it is, and the words that were turned down are offered.
+  const id = wins.get(w)?.id, f = files.get(id); if (response === 1 && f && !r.lost) await files.set(id, { ...f, declined: true });
   return response === 1 || (response === 0 && !!(await ask(w, 'save', 600000)));
 }
 async function close(w) {
-  const s = wins.get(w); if (!real(w) || !s) return true; if (!(await settled(w))) { quitting = false; return false; }
+  const s = wins.get(w); if (!real(w) || !s) return true; if (!(await settled(w))) { quitting = false; installing = null; return false; }
   if (!real(w)) return true; if (!w.isMinimized()) { const b = w.getNormalBounds(); try { writeFileSync(stateFile(), JSON.stringify({ width: b.width, height: b.height, max: w.isMaximized() })); } catch { /* the next start uses the usual size */ } }
   s.closing = true; session.defaultSession.flushStorageData(); w.close(); return true;
 }
@@ -119,19 +122,21 @@ const from = (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w 
 const FILTERS = [{ name: 'Papers', extensions: ['texpaper', 'zip', 'tex', 'paperbackup'] }];
 /** A file for the page. When it is the one this app last wrote or read, the page takes its own copy, which may hold newer edits. */
 async function give(p) {
-  const data = await readFile(p), h = hash(data), id = files.idOf(p), f = id && files.get(id); files.note(p, h); const same = f && f.disk === h; return { path: p, name: path.basename(p), id: same ? id : '', /** The app has its own version, and somebody else wrote the file since. */ mine: f && !same ? { id, sum: f.sum } : null, data };
+  const data = await readFile(p), h = hash(data), id = files.idOf(p), f = id && files.get(id); files.note(p, h); const same = f && f.disk === h; return { path: p, name: path.basename(p), id: same && !f.declined ? id : '', /** The app has its own version, and somebody else wrote the file since, or the person chose not to save it. */ mine: f && (!same || f.declined) ? { id, sum: f.sum, declined: same } : null, data };
 }
 function handle(name, f) { ipcMain.handle(name, (e, ...a) => f(from(e), ...a)); }
 ipcMain.on('user', (e) => { e.returnValue = { user, version: app.getVersion() }; });
 ipcMain.on('answer', (e, n, v) => { const a = asks.get(n); if (a && a.w.webContents === e.sender) { asks.delete(n); a.ok(v); } });
 handle('first', async (w) => {
-  const s = wins.get(w), p = s.first; if (!p) { const id = s.paper; s.paper = ''; return id ? { id } : null; } s.first = ''; try { return await give(p); } catch (e) { return { error: `Could not open ${path.basename(p)}: ${e.code === 'ENOENT' ? 'the file is no longer there.' : e.message}` }; }
+  const s = wins.get(w), p = s.first; if (!p) { const id = s.paper || /* loaded again, for example after a crash of the page */ s.id; s.paper = ''; return id ? { id } : null; } s.first = ''; try { return await give(p); } catch (e) { return { error: `Could not open ${path.basename(p)}: ${e.code === 'ENOENT' ? 'the file is no longer there.' : e.message}` }; }
 });
 handle('open', async (w) => { const r = await dialog.showOpenDialog(w, { filters: FILTERS, properties: ['openFile'] }); if (r.canceled) return null; const p = r.filePaths[0], id = files.idOf(p); for (const [o, s] of wins) if (o !== w && id && s.id === id) { focus(o); return null; } return give(p); });
 /** The page read this file into the paper `id`; Save goes back to it. Only files the user picked can be named. */
 handle('adopt', async (w, id, p, sum) => { if (paperIn(p) && files.seen(p)) await files.set(id, { path: p, sum, disk: files.seen(p) }); });
 handle('current', (w, id) => { const s = wins.get(w); if (s) s.id = id; const f = files.get(id); w.setTitle(f ? `${path.basename(f.path)} - ${app.name}` : app.name); return f ? stat(f.path).then(() => false, (e) => e.code === 'ENOENT').then((gone) => ({ name: path.basename(f.path), folder: path.dirname(f.path), sum: f.sum, gone })) : null; });
 handle('leave', (w) => settled(w));
+/** The file of a paper that is not open here, if it is still there. */
+handle('filed', async (_w, id) => { const f = files.get(id); return f && await stat(f.path).then(() => true, () => false) ? { name: path.basename(f.path), sum: f.sum } : null; });
 handle('save', async (w, id, data, sum, name, as) => {
   const buf = Buffer.from(data); let f = files.get(id), p = as ? '' : f?.path ?? '', there = null; const now = () => readFile(p).then(hash, (e) => (e.code === 'ENOENT' ? '' : 'unreadable'));
   if (p) {
@@ -142,10 +147,14 @@ handle('save', async (w, id, data, sum, name, as) => {
     const dir = f && (await stat(path.dirname(f.path)).catch(() => null)) ? path.dirname(f.path) : app.getPath('documents');
     const r = await dialog.showSaveDialog(w, { defaultPath: path.join(dir, name), filters: [{ name: 'Paper', extensions: ['texpaper'] }] }); if (r.canceled || !r.filePath) return null; p = paperIn(r.filePath) ? r.filePath : `${r.filePath}.texpaper`;
   }
+  // Two windows with one file would write over each other.
+  const holder = files.idOf(p); if (holder && holder !== id) for (const [o, s] of wins) if (o !== w && s.id === holder) return { error: `${path.basename(p)} is open in another window. Close it there first, or choose another name.` };
+  // A new file takes the old one's place, which a write protection does not stop on every system.
+  if (await stat(p).then((s) => !(s.mode & 0o222), () => false)) return { error: `${path.basename(p)} is read-only, so it was not saved. Save somewhere else, or remove the protection.` };
   const fresh = p !== f?.path; saving.add(id);
   // An agent may have written since the look above. Then the question comes first.
   try { if (await oneAtATime(p, async () => { if (there !== null && await now() !== there) return true; await writeWhole(p, buf); await files.set(id, { path: p, sum, disk: hash(buf) }); return false; }, 15000)) return { changed: true }; } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; } finally { saving.delete(id); }
-  app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh };
+  app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh, again: there === '' };
 });
 // An AI agent, a colleague or a sync program may write the file while the paper is open.
 const looked = new Map(), saving = new Set();
@@ -155,7 +164,7 @@ async function look() {
     const h = await readFile(f.path).then(hash, () => ''); if (!h || saving.has(s.id) || files.get(s.id)?.path !== f.path) continue; looked.set(s.id, mark); if ((h !== files.get(s.id).disk || was === 'gone') && real(w)) w.webContents.send('changed');
   }
 }
-handle('reread', async (_w, id) => { const f = files.get(id); if (!f) return null; try { const g = await give(f.path); return { ...g, id: '', own: g.id === id }; } catch { return null; } });
+handle('reread', async (_w, id) => { const f = files.get(id); if (!f) return null; try { const g = await give(f.path); return { ...g, id: '', own: g.id === id || !!g.mine?.declined }; } catch { return null; } });
 /** How a terminal or an AI agent starts the command that comes with this app. */
 handle('agent', () => { const inside = existsSync(path.join(here, 'cli')), cli = inside ? path.join(here, 'cli', 'texpaper.mjs') : path.join(here, '..', 'dist-cli', 'texpaper.mjs'), bin = process.platform === 'win32' ? path.join(path.dirname(process.execPath), 'bin', 'texpaper.cmd') : path.join(process.resourcesPath, 'bin', 'texpaper'); return { command: process.execPath, args: [cli, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' }, terminal: inside && existsSync(bin) ? bin : '' }; });
 handle('dropped', async (w, p) => { if (!paperIn(p)) return null; return give(p); });

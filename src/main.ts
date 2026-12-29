@@ -50,7 +50,7 @@ import { Voice } from './ui/voice';
 import { blankBook, isBook, sections } from './book';
 import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
 import { bookTab, bookCites } from './ui/booktab';
-import { agreed, catchUp, desk, exportTo, isPaperFile, PAPER, reopened, startDesk, sumOf, take, type Swapped } from './desktop';
+import { agreed, catchUp, desk, exportTo, isPaperFile, newest, PAPER, reopened, startDesk, sumOf, take, type Swapped } from './desktop';
 import { merge, type Merge } from './merge';
 
 const SAVED = 'Saved in this browser';
@@ -190,7 +190,7 @@ async function writeDesk(as: boolean, joined = false): Promise<boolean> {
   await voice.finish();
   // What an agent has just written comes in first, so that saving does not have to choose.
   if (!as) joined = await catchUp() || joined; const id = paperId, blob = await zipped();
-  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return writeDesk(as, joined); if (!f.error) { agreed(id, blob); fileInfo(0); } if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return writeDesk(as, joined); if (!f.error) { agreed(id, blob); fileInfo(0); } if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${f.again ? '. The file was gone from its folder, so it is written again' : ''}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
 }
 async function save(as = false) {
   if (desk) return void await saveDesk(as); await voice.finish(); const blob = await zipped(); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
@@ -241,7 +241,7 @@ const zipped = () => toZip(freshen(view.state), assets);
 /** Before another paper takes the place of this one. */
 const leave = async (): Promise<boolean> => { await voice.finish(); await flush();
   // The store is full or broken: the words are only in this window, and another paper would take their place.
-  if (edits !== savedAt) { let act: 'save' | 'go' | '' = ''; await modal('This paper is not stored', (close) => ({ body: [h('p', {}, `The ${desk ? 'app' : 'browser'} could not keep the newest changes to “${paperName}”. The disk may be full. If you go on, they are lost. Save the paper to a file first.`)], actions: [plain('Cancel', close), plain('Go on without them', () => { act = 'go'; close(); }), primary('Save as…', () => { act = 'save'; close(); })] })); const a = act as string; if (a === 'go') return true; if (a !== 'save') return false; if (desk) return saveDesk(true); await save(true); return false; }
+  if (!desk && edits !== savedAt) { let act: 'save' | 'go' | '' = ''; await modal('This paper is not stored', (close) => ({ body: [h('p', {}, `The browser could not keep the newest changes to “${paperName}”. The disk may be full. If you go on, they are lost. Save the paper to a file first.`)], actions: [plain('Cancel', close), plain('Go on without them', () => { act = 'go'; close(); }), primary('Save as…', () => { act = 'save'; close(); })] })); const a = act as string; if (a === 'go') return true; if (a !== 'save') return false; await save(true); return false; }
   return !desk || desk.leave(); };
 /** For the paper `id`: the same one again needs no question. */
 const makeRoom = async (id: string) => { if (id !== paperId) return leave(); await voice.finish(); await flush(); return true; };
@@ -264,6 +264,8 @@ async function swap(f: File, still: () => boolean, base?: File): Promise<Swapped
 }
 async function newPaper(j?: Journal) { if (!await leave()) return; wipe(); await setPaper(j ? journalPaper(j) : blankDoc(), crypto.randomUUID(), j ? `${j.short} paper` : 'Untitled paper'); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }
 async function newBook() { if (!await leave()) return; wipe(); await setPaper(blankBook(), crypto.randomUUID(), 'Untitled book'); if (!view$.nav) { view$.nav = true; applyView(); } view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }
+/** The hash of a paper in the store, as its file would have it. */
+async function storedSum(id: string): Promise<string> { const p = await loadPaper(id); if (!p) return ''; const a = new Assets(); for (const x of p.assets) a.put(x); return sumOf(await toZip(docFromJSON(p.doc), a)); }
 /** Papers without a name of their own are told apart by their title. */
 function called(p: Paper): string { const all = (n: { text?: string; content?: unknown[] }): string => n.text ?? (n.content ?? []).map((x) => all(x as typeof n)).join(''), t = /^Untitled /.test(p.name) ? all((p.doc as { content?: object[] }).content?.[0] ?? {}).trim() : ''; return t ? `${p.name}: ${t.length > 60 ? `${t.slice(0, 57)}…` : t}` : p.name; }
 async function fileMenu(a: HTMLElement) {
@@ -271,10 +273,12 @@ async function fileMenu(a: HTMLElement) {
   it(I.FilePlus, 'New', () => void newPaper()); it(I.LayoutTemplate, 'New for a journal or book…', () => void pickJournal()); it(I.BookText, 'New book', () => void newBook(), 'Wiley-IEEE Press'); it(I.FolderOpen, 'Open…', () => void openPaper(), `.${PAPER}, .zip or .tex`); it(I.Save, 'Save', () => void save(), 'Ctrl+S'); it(I.SaveAll, 'Save as…', () => void save(true)); m.append(h('hr'));
   it(I.FileText, 'Export to Word', () => void exportWord(), '.docx'); it(I.FileDown, 'Export to PDF', () => void exportPdf(), '.pdf'); it(I.FileCode, 'Export LaTeX project', () => void toZip(view.state.doc, assets, false).then((b) => download(b, fileName('zip'))), '.zip'); m.append(h('hr')); it(I.History, 'Version history…', () => void versions()); it(I.HardDriveDownload, 'Backup file…', () => void backupDialog()); m.append(h('hr')); it(I.Settings2, 'Paper details…', () => void info()); if (desk) it(I.Bot, 'Connect an AI agent…', () => void desk!.agent().then(agentDialog)); it(I.Info, 'About TexPaper', () => void aboutDialog(__BUILD__, !desktop, desk?.version)); it(I.BookOpen, 'Open the sample paper', () => void (async () => { if (!await leave()) return; wipe(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })());
   const done = popup(a, m); const every = (await listPapers().catch(() => [])).filter((p) => p.id !== paperId), old = every.slice(0, 8); if (!old.length) return; m.append(h('hr'), h('div', { class: 'hint' }, desk ? 'Recent papers' : 'Recent papers in this browser'));
-  const line = (p: Paper, shut: () => void) => h('div', { class: 'recent' }, h('button', { type: 'button', onclick: () => { shut(); void leave().then((y) => y && restore(p.id)); } }, h('span', {}, called(p)), h('small', {}, new Date(p.time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))), h('button', { type: 'button', class: 'del', 'aria-label': `Delete ${p.name}`, onclick: () => { shut(); void confirmDialog('Delete paper', `Delete “${p.name}” from this ${desk ? 'app' : 'browser'}? Files you saved elsewhere stay.`, 'Delete').then((y) => { if (y) void deletePaper(p.id); }); } }, icon(I.Trash2, 15)));
-  m.append(...old.map((p) => line(p, done))); if (every.length > old.length) it(I.Files, `All ${every.length} papers…`, () => void modal('Papers in this ' + (desk ? 'app' : 'browser'), (close) => ({ body: [h('div', { class: 'picklist papers' }, ...every.map((p) => line(p, close)))], actions: [plain('Close', close)] })));
+  const line = (p: Paper, shut: () => void) => h('div', { class: 'recent' }, h('button', { type: 'button', onclick: () => { shut(); void leave().then((y) => y && restore(p.id)); } }, h('span', {}, called(p)), h('small', {}, new Date(p.time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))), h('button', { type: 'button', class: 'del', 'aria-label': `Delete ${p.name}`, onclick: () => { shut(); void (desk?.filed(p.id) ?? Promise.resolve(null)).then((f) => confirmDialog('Delete paper', `Delete “${called(p)}” from this ${desk ? 'app' : 'browser'}? ${!desk ? 'Files you saved elsewhere stay.' : f ? `The file ${f.name} stays. Changes that are not in it are gone.` : 'It is in no file that the app knows, so it is gone for good.'}`, 'Delete')).then((y) => { if (y) void deletePaper(p.id); }); } }, icon(I.Trash2, 15)));
+  const rows = old.map((p) => line(p, done)); m.append(...rows);
+  if (desk) void (async () => { for (const [i, p] of old.entries()) { if (!m.isConnected) return; const f = await desk.filed(p.id), note = !f ? 'in no file' : f.sum !== await storedSum(p.id) ? `not all in ${f.name}` : ''; if (note) rows[i].querySelector('small')!.prepend(`${note}, `); } })(); if (every.length > old.length) it(I.Files, `All ${every.length} papers…`, () => void modal('Papers in this ' + (desk ? 'app' : 'browser'), (close) => ({ body: [h('div', { class: 'picklist papers' }, ...every.map((p) => line(p, close)))], actions: [plain('Close', close)] })));
 }
-async function restore(id: string): Promise<boolean> { const p = await loadPaper(id); if (!p) return false; const last = takeRescue(id), newer = last && last.rev === (p.rev ?? ''); const doc = docFromJSON(newer ? last.doc : p.doc); const top = id === paperId ? canvas.scrollTop : 0; wipe(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name, p.rev ?? '-'); canvas.scrollTop = top; if (newer) dirty(); return true; }
+async function restore(id: string): Promise<boolean> {
+  const last = takeRescue(id), /* A paper that could never be stored has only this. */ p = await loadPaper(id) ?? (last && { id, name: last.name ?? 'Untitled paper', time: 0, rev: last.rev, doc: last.doc, assets: [] }); if (!p) return false; const newer = last && last.rev === (p.rev ?? ''); const doc = docFromJSON(newer ? last.doc : p.doc); const top = id === paperId ? canvas.scrollTop : 0; wipe(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name, p.rev ?? '-'); canvas.scrollTop = top; if (newer) dirty(); return true; }
 
 // ---------- backup and versions ----------
 const clock = (t: number) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -596,7 +600,7 @@ async function store() {
     // Another window saved this paper meanwhile: keep both versions instead of overwriting one.
     const next = crypto.randomUUID(), put = (was: string) => savePaper({ id: paperId, name: paperName, time: Date.now(), rev: next, doc: doc.toJSON() }, [...assets.map.values()].filter((a) => used.has(a.name)), was);
     if (!(await put(rev))) { paperId = crypto.randomUUID(); rev = ''; paperName += ' (this window)'; nameBox.value = paperName; localStorage.setItem('paper', paperId); toast('This paper was also changed in another window. Your version here is now saved as a separate paper; both are in the File menu.', 12000); await put(''); }
-    rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(); if (edits === mine) keptInfo();
+    rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(paperId); if (edits === mine) keptInfo();
   } catch { saved.textContent = desk ? 'Not saved in the app. Use Save.' : 'Not saved in the browser. Use Save.'; }
 }
 window.addEventListener('storage', (e) => { if (e.key === 'dictionary') { S.relearn(); void S.refresh(view); } });
@@ -693,14 +697,14 @@ function locate(text: string) {
 splitter.addEventListener('pointerdown', (e) => { splitter.setPointerCapture(e.pointerId); const mv = (ev: PointerEvent) => { pdfPane.style.flexBasis = `${Math.min(innerWidth * 0.7, Math.max(260, innerWidth - ev.clientX))}px`; }; splitter.addEventListener('pointermove', mv); splitter.addEventListener('pointerup', () => { splitter.removeEventListener('pointermove', mv); localStorage.setItem('pw', pdfPane.style.flexBasis); }, { once: true }); });
 pdfPane.style.flexBasis = localStorage.getItem('pw') ?? '';
 addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.defaultPrevented && !document.querySelector('dialog[open]')) { const k = e.key.toLowerCase(); if (k === 's') { e.preventDefault(); void save(); } else if (k === 'f') { e.preventDefault(); openFind(); } else if (k === 'o') { e.preventDefault(); void openPaper(); } } });
-const rescue = () => { if (paperId && edits !== savedAt) putRescue(paperId, rev, view.state.doc.toJSON()); };
+const rescue = () => { if (paperId && edits !== savedAt) putRescue(paperId, rev, view.state.doc.toJSON(), paperName); };
 addEventListener('visibilitychange', () => { if (document.hidden) { rescue(); void flush(); void recorder.settle(); } }); addEventListener('pagehide', rescue); addEventListener('beforeunload', rescue);
 
 mount(); applyView(); backupUi(); void recorder.restoreFolder();
 // The browser needs a click before it lets the page write to the folder again.
 addEventListener('click', () => { if (recorder.disk === 'ask') void recorder.resume(); }, { once: true, capture: true });
-startDesk({ closing: () => voice.finish(), id: () => paperId, zip: zipped, settle: async () => { await flush(); await recorder.settle(); }, restore, open: (f) => openPaper(f, true), check: () => fileInfo(0), stored: async (id) => { const p = await loadPaper(id); if (!p) return ''; const a = new Assets(); for (const x of p.assets) a.put(x); return sumOf(await toZip(docFromJSON(p.doc), a)); }, save: () => saveDesk(false), tell: (t) => (t ? toast(t, 9000) : document.querySelector('.toast')?.remove()), badge: updInfo, swap, ask: (t, ...a) => toast(t, 60000, ...a) });
-const start = async () => { if (desk && await take(await desk.first())) return; const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return; await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
+startDesk({ closing: () => voice.finish(), id: () => paperId, zip: zipped, settle: async () => { await flush(); await recorder.settle(); }, restore, open: (f) => openPaper(f, true), check: () => fileInfo(0), lost: () => (edits !== savedAt ? paperName || 'this paper' : ''), stored: storedSum, save: () => saveDesk(false), tell: (t) => (t ? toast(t, 9000) : document.querySelector('.toast')?.remove()), badge: updInfo, swap, ask: (t, ...a) => toast(t, 60000, ...a) });
+const start = async () => { if (desk && await take(await desk.first())) return; const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return newest(id); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
 void start().then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; setTimeout(() => void warm(), 1500); });
 // ---------- the program itself ----------
 /** Loads the parts that are needed later while nobody waits, so that they work without a connection and after an update. */

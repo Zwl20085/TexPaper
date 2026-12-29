@@ -42,6 +42,7 @@ export const STYLES = (look: string, line: number): string => {
   + style('Abstract', 'Abstract', sp(0, 0) + '<w:ind w:firstLine="202"/>' + jc('both'), ff + '<w:b/><w:bCs/>' + sz(18), { next: 'IndexTerms' })
   + style('IndexTerms', 'IndexTerms', sp(160, 0) + '<w:ind w:firstLine="202"/>' + jc('both'), ff + '<w:b/><w:bCs/>' + sz(18), { next: 'Heading1' })
   + style('Text', 'Text', '<w:widowControl w:val="0"/>' + sp(0, 0, L) + '<w:ind w:firstLine="202"/>' + jc('both'), '')
+  + style('Nomenclature', 'Nomenclature', sp(0, 20) + jc('left'), '')
   + style('Heading1', 'heading 1', '<w:keepNext/>' + numPr(0, 1) + sp(240, 80) + jc('center') + '<w:outlineLvl w:val="0"/>', ff + '<w:smallCaps/>' + blue + '<w:kern w:val="28"/>', { next: 'Text' })
   + style('Heading2', 'heading 2', '<w:keepNext/>' + numPr(1, 1) + sp(120, 60) + '<w:outlineLvl w:val="1"/>', ff + '<w:i/><w:iCs/>', { next: 'Text' })
   + style('Heading3', 'heading 3', '<w:keepNext/>' + numPr(2, 1) + sp(0, 0) + jc('both') + '<w:outlineLvl w:val="2"/>', '<w:i/><w:iCs/>', { next: 'Text' })

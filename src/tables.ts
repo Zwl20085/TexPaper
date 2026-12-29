@@ -35,7 +35,7 @@ const caret = (tr: EditorState['tr'], start: number, row: number, col: number) =
 export const span = (s: EditorState) => { if (!isInTable(s)) return { rows: 1, cols: 1 }; const r = selectedRect(s); return { rows: r.bottom - r.top, cols: r.right - r.left }; };
 export const rows = (side: -1 | 1): Command => (state, dispatch) => {
   if (!isInTable(state)) return false; if (!dispatch) return true; const r = selectedRect(state), at = side < 0 ? r.top : r.bottom;
-  dispatch(caret(putRows(state, r.tableStart, at, side < 0 ? r.top : r.bottom - 1, r.bottom - r.top), r.tableStart, at, r.left)); return true;
+  dispatch(caret(putRows(state, r.tableStart, at, side < 0 ? r.top : r.bottom - 1, r.bottom - r.top), r.tableStart, at, state.doc.resolve(r.tableStart).node(-1).type === N.nomenclature ? 0 : r.left)); return true;
 };
 function putCols(state: EditorState, start: number, at: number, from: number, count: number) {
   const t = spotAt(state.doc, start), { width, height, map } = t.map; const tr = state.tr;
@@ -52,7 +52,7 @@ export const cols = (side: -1 | 1): Command => (state, dispatch) => {
 export const lastRow: Command = (state, dispatch) => {
   if (!isInTable(state)) return false; const r = selectedRect(state); dispatch?.(caret(putRows(state, r.tableStart, r.bottom, r.bottom - 1, 1), r.tableStart, r.bottom, 0)); return true;
 };
-const whole: Command = (state, dispatch) => { const { $from } = state.selection; for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === N.table_block) { dispatch?.(state.tr.delete($from.before(d), $from.after(d)).scrollIntoView()); return true; } return false; };
+const whole: Command = (state, dispatch) => { const { $from } = state.selection; for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === N.table_block || $from.node(d).type === N.nomenclature) { dispatch?.(state.tr.delete($from.before(d), $from.after(d)).scrollIntoView()); return true; } return false; };
 /** Backspace on whole rows or columns takes them away; Delete only empties the cells. */
 const backspace: Command = (state, dispatch) => { const s = state.selection; if (!(s instanceof CellSelection)) return false; const r = s.isRowSelection(), c = s.isColSelection(); return r && c ? whole(state, dispatch) : r ? deleteRow(state, dispatch) : c ? deleteColumn(state, dispatch) : false; };
 
@@ -92,7 +92,7 @@ function hit(v: EditorView, canvas: HTMLElement, x: number, y: number): Hit | nu
   const inside = lines.findIndex((r) => y >= r.top && y < r.bottom);
   if (x > right && inside >= 0) return { kind: 'end', start, i: inside, x: right, y };
   if (x < left) { const ys = [lines[0].top, ...lines.map((r) => r.bottom)], k = ys.findIndex((q) => Math.abs(q - y) <= 5); return k >= 0 ? { kind: 'addRow', start, i: k, x: left, y: ys[k] } : inside >= 0 ? { kind: 'row', start, i: inside, x: left, y } : null; }
-  if (y < box.top + 1 && x <= right) {
+  if (y < box.top + 1 && x <= right && !el.closest('.nom')) {
     // Merged cells hide some edges, so every row is asked for the edges it shows.
     const t = spotAt(v.state.doc, start), xs = new Map<number, number>(); for (let p = 0; p < t.map.map.length; p++) { const r = t.map.findCell(t.map.map[p]); if (xs.has(r.left) && xs.has(r.right)) continue; const d = v.nodeDOM(start + t.map.map[p]); if (d instanceof HTMLElement) { const q = d.getBoundingClientRect(); xs.set(r.left, q.left); xs.set(r.right, q.right); } }
     const l = [...xs].sort((a, b) => a[0] - b[0]), near = l.find(([, q]) => Math.abs(q - x) <= 5); if (near) return { kind: 'addCol', start, i: near[0], x: near[1], y: box.top }; for (let k = 0; k + 1 < l.length; k++) if (x > l[k][1] && x < l[k + 1][1]) return { kind: 'col', start, i: l[k][0], x, y: box.top };

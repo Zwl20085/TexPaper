@@ -107,6 +107,7 @@ export const placeholders = new Plugin({
       s.doc.forEach((n, pos, i) => {
         if (i < 5 && i !== 2) add(n, pos);
         else if (n.type.name === 'figure' || n.type.name === 'table_block') add(n.firstChild!, pos + 1);
+        else if (n.type.name === 'nomenclature') n.child(0).forEach((r, ro) => r.forEach((c, co, k) => { if (c.childCount === 1 && !c.firstChild!.content.size && (r.childCount < 2 || ro < 1 && !n.textContent)) d.push(Decoration.node(pos + 2 + ro + 1 + co + 1, pos + 2 + ro + 1 + co + 1 + c.firstChild!.nodeSize, { class: 'empty', 'data-placeholder': r.childCount < 2 ? 'Group' : k ? 'Meaning' : 'Symbol' })); }));
         else if (n.type.name === 'biography') n.forEach((c, o) => add(c, pos + 1 + o));
       });
       return DecorationSet.create(s.doc, d);

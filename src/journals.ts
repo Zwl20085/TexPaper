@@ -1,5 +1,6 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { blankDoc, newId, schema } from './schema';
+import { isBlankNomen, makeNomen } from './nomen';
 import { DEFAULT_LAYOUT, layoutOf, slim, type Layout } from './layout';
 
 /** What each journal asks for. Taken from its author pages; rules change, so the source is named beside them. */
@@ -27,7 +28,7 @@ export const headerName = (j: Journal) => j.name.toUpperCase();
 export function journalPaper(j: Journal): PMNode {
   const N = schema.nodes, b = blankDoc(), t = (s: string) => schema.text(s), p = (s = '') => N.paragraph.create(null, s ? t(s) : null), hd = (s: string, style = 'num') => N.heading.create({ level: 1, id: newId('sec'), style }, t(s));
   const kids: PMNode[] = [b.child(0), b.child(1), N.thanks.create(null, j.blind ? p() : [p('Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)'), p('The authors are with the Department, University, City, Country (e-mail: author@example.com).')]), b.child(3), b.child(4)];
-  if (j.nomenclature) kids.push(hd('Nomenclature', 'star'), p()); kids.push(hd('Introduction'), p(), hd('Conclusion'), p(), b.lastChild!);
+  if (j.nomenclature) kids.push(hd('Nomenclature', 'star'), makeNomen()); kids.push(hd('Introduction'), p(), hd('Conclusion'), p(), b.lastChild!);
   if (j.bios === 'required') kids.push(N.biography.create({ photo: '' }, [N.bio_name.create(), N.bio_text.create()]));
   return N.doc.create({ ...b.attrs, journal: headerName(j), issue: 'VOL. XX, NO. X, XXXX 20XX', layout: journalLayout(DEFAULT_LAYOUT, j) }, kids);
 }
@@ -50,7 +51,7 @@ export function checkPaper(doc: PMNode, pages: number): Check[] {
   if (empty) add(false, `${empty} figure${empty > 1 ? 's or tables have' : ' or table has'} no caption`);
   if (j?.bios === 'required') add(bios > 0, bios ? `${bios} author biograph${bios > 1 ? 'ies' : 'y'}` : 'Author biographies are missing'); if (j?.bios === 'later' && bios) add(false, 'Biographies are left out in the first submission');
   if (j?.blind) { const names = doc.child(1).textContent.trim() || doc.child(2).textContent.trim() || bios; add(!names, names ? 'Review is blind: author names, footnote and biographies should be empty in the first submission' : 'No author names, as blind review asks'); }
-  if (j?.nomenclature) { let has = false; doc.forEach((n) => { if (n.type.name === 'heading' && /nomenclature/i.test(n.textContent)) has = true; }); add(has, has ? 'Has a Nomenclature section' : 'A Nomenclature section before the Introduction is missing'); }
+  if (j?.nomenclature) { let has = false, bare = false; doc.forEach((n) => { if (n.type.name === 'nomenclature' && isBlankNomen(n)) bare = true; if (n.type.name === 'heading' && /nomenclature/i.test(n.textContent)) has = true; }); add(has, has ? 'Has a Nomenclature section' : 'A Nomenclature section before the Introduction is missing'); if (has && bare) add(false, 'The Nomenclature has no symbols yet'); }
   return out;
 }
 function hasInline(n: PMNode, k: string) { let hit = false; n.descendants((c) => { if (c.type.name === k) hit = true; return !hit; }); return hit; }

@@ -5,6 +5,7 @@ import { citesAt, computeNumbering, dropCapOf, dropCapPos, isContinuation, isSpa
 import { hasFormat, isBook, layoutOf, pageText, PAPER } from '../layout';
 import { glyphOf, wordText } from '../latex/chars';
 import { layoutTable } from '../latex/tableLayout';
+import { isGroup, symbolLen } from '../nomen';
 import { katexMacros } from '../latex/parse';
 import { latexToOmml } from './omml';
 import { STYLES, NUMBERING, SETTINGS, NS, BOOK_COL } from './styles';
@@ -191,6 +192,13 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     const body = cap + `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${Math.round(g.sep * 14)}" w:type="dxa"/><w:right w:w="${Math.round(g.sep * 14)}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
     return wide && !flat ? floating(body + GAP(2)) : body + GAP(10);
   }
+  /** Two columns without lines. It runs on over columns and pages, as text does. */
+  function nomen(n: PMNode): string {
+    const t = n.child(0), size = (c: PMNode) => symbolLen(c.children) * (hasMath(c) ? 6.8 : 5.4) + 10, w0 = Math.round(Math.min(COL * 0.4, 20 * Math.max(30, ...t.children.filter((r) => !isGroup(r)).map((r) => size(r.child(0)))))), w = [w0, COL - w0];
+    const tc = (width: number, c: PMNode, span = '', it = '', keep = '') => `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span}</w:tcPr>${c.children.map((p) => markChange(PARA('Nomenclature', inline(p, it), keep), p === c.lastChild ? null : p.attrs.tc)).join('')}</w:tc>`;
+    const rows = t.children.map((r) => `<w:tr><w:trPr><w:cantSplit/>${rowMark(r.attrs.tc)}</w:trPr>${isGroup(r) ? tc(COL, r.child(0), '<w:gridSpan w:val="2"/>', '<w:i/>', '<w:keepNext/><w:spacing w:before="60" w:after="20"/>') : tc(w[0], r.child(0)) + tc(w[1], r.child(1))}</w:tr>`).join('');
+    return `<w:tbl><w:tblPr><w:tblW w:w="${COL}" w:type="dxa"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid><w:gridCol w:w="${w[0]}"/><w:gridCol w:w="${w[1]}"/></w:tblGrid>${rows}</w:tbl>${GAP(2)}`;
+  }
   function equation(n: PMNode, avail = COL): string {
     const m = math(n.attrs.latex, true); if (!m && !n.attrs.numbered) return '';
     const para = `<m:oMathPara><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>${m || '<m:oMath/>'}</m:oMathPara>`;
@@ -257,6 +265,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     case 'equation': return 2 + 2 * (1 + (String(n.attrs.latex).match(/\\\\/g) ?? []).length);
     case 'figure': return n.attrs.wide ? 0 : (n.attrs.images as FigImage[]).reduce((a, x) => a + pic(x.asset, 252 * x.width) * Math.min(1, x.width), 0) + 2 + rough(n.firstChild!, 68);
     case 'table_block': return n.attrs.wide ? 0 : 4 + n.child(1).childCount;
+    case 'nomenclature': return n.child(0).children.reduce((a, r) => a + rough(r.lastChild!, 42), 0);
     case 'raw_block': return raws.get(n)?.wide ? 0 : (raws.get(n)?.h ?? 12 * String(n.attrs.latex).split('\n').length) / 12 + 1;
     case 'bullet_list': case 'ordered_list': { let s = 0; n.descendants((x) => { if (x.isTextblock) s += rough(x, 50); return !x.isTextblock; }); return s; }
     default: return 1; } };
@@ -311,6 +320,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
       case 'equation': body.push(whole(equation(n), n)); break;
       case 'figure': place(n, () => figure(n)); break;
       case 'table_block': place(n, () => table(n)); break;
+      case 'nomenclature': body.push(whole(nomen(n), n)); break;
       case 'bullet_list': case 'ordered_list': body.push(list(n, 0)); break;
       case 'raw_block': if (/^\s*(\\(clearpage|cleardoublepage|newpage|pagebreak)\b(\[\d\])?\s*)+$/.test(n.attrs.latex)) { body.push(PARA('Text', `<w:r><w:br w:type="${/clear/.test(n.attrs.latex) ? 'page' : 'column'}"/></w:r>`)); break; }
         if (/^\s*(\\(vspace|enlargethispage)\*?\s*\{[^{}]*\}\s*|\\(vfill|(small|med|big)skip|balance|nopagebreak(\[\d\])?)(?![a-zA-Z])\s*)+$/.test(n.attrs.latex)) break; // room for LaTeX's own pages

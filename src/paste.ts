@@ -1,5 +1,6 @@
 import { DOMParser as PMParser, Fragment, type Node as PMNode } from 'prosemirror-model';
 import type { Command } from 'prosemirror-state';
+import { addSymbols } from './nomen';
 import { __insertCells as insertCells, isInTable, selectedRect } from 'prosemirror-tables';
 import { fromSymbolFont } from './latex/chars';
 import { mathmlToLatex, ommlToLatex } from './mathimport';
@@ -84,12 +85,13 @@ export function rtfPictures(rtf: string): { data: Uint8Array; name: string }[] {
 }
 
 export const isGrid = (t: string) => /\t/.test(t) && t.trim().split('\n').length < 2000 && t.trim().split('\n').every((l, _i, a) => a.length === 1 || l.includes('\t'));
-const cellsOf = (html: string): PMNode[][] | null => { const d = new DOMParser().parseFromString(html, 'text/html'); const t = d.querySelector('table'); if (!t) return null; const parser = PMParser.fromSchema(schema); return [...t.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => { const f = parser.parse(c, { topNode: N.table_cell.create() }); const a = c.getAttribute('data-align') ?? 'center'; return N.table_cell.create({ align: a, colspan: Number(c.getAttribute('colspan')) || 1, rowspan: Number(c.getAttribute('rowspan')) || 1 }, f.content.size ? f.content : N.paragraph.create()); })); };
+const cellsOf = (html: string): PMNode[][] | null => { const d = new DOMParser().parseFromString(html, 'text/html'); const t = d.querySelector('table'); if (!t) return null; const rest = d.body.cloneNode(true) as HTMLElement; rest.querySelectorAll('table, style, script, title').forEach((x) => x.remove()); if (rest.textContent!.trim()) return null; // Words around the table must not get lost.
+  const parser = PMParser.fromSchema(schema); return [...t.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => { const f = parser.parse(c, { topNode: N.table_cell.create() }); const a = c.getAttribute('data-align') ?? 'center'; return N.table_cell.create({ align: a, colspan: Number(c.getAttribute('colspan')) || 1, rowspan: Number(c.getAttribute('rowspan')) || 1 }, f.content.size ? f.content : N.paragraph.create()); })); };
 export const gridCells = (t: string): PMNode[][] => t.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((l) => l.split('\t').map((c) => { const s = c.trim().replace(/^"([\s\S]*)"$/, '$1'); return N.table_cell.create({ align: 'center' }, N.paragraph.create(null, s ? schema.text(s) : null)); }));
 /** Excel or Word cells pasted inside a table fill it from the cursor, growing it when needed. */
 export function fillCells(rows: PMNode[][] | null): Command {
   return (state, dispatch) => {
-    if (!rows?.length || !isInTable(state)) return false; const rect = selectedRect(state); const width = Math.max(...rows.map((r) => r.reduce((a, c) => a + c.attrs.colspan, 0)));
+    if (!rows?.length || !isInTable(state)) return false; if (rows.some((r) => r.length > 1) && addSymbols(rows)(state, dispatch)) return true; const rect = selectedRect(state); const width = Math.max(...rows.map((r) => r.reduce((a, c) => a + c.attrs.colspan, 0)));
     const list = rows.map((r, k) => { const cells = r.map((c, i) => { const row = rect.table.maybeChild(rect.top + k), old = row?.maybeChild(Math.min(rect.left + i, (row?.childCount ?? 1) - 1)); return old?.type === N.table_header ? N.table_header.create(c.attrs, c.content) : c; }); let w = cells.reduce((a, c) => a + c.attrs.colspan, 0); while (w++ < width) cells.push(N.table_cell.createAndFill()!); return Fragment.fromArray(cells); });
     if (dispatch) insertCells(state, dispatch, rect.tableStart, rect, { width, height: rows.length, rows: list }); return true;
   };

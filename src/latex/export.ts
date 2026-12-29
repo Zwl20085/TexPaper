@@ -6,6 +6,7 @@ import { layoutTable, type Grid } from './tableLayout';
 import { prelude, documentClass } from './prelude';
 import { BOOK, isBook, layoutOf } from '../layout';
 import { printIndex } from './book';
+import { isGroup, symbolLen } from '../nomen';
 import type { Change, FigImage } from '../schema';
 
 /** Outermost first. Marks that must break across lines come last. */
@@ -190,6 +191,18 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     for (let i = 0; i < breaks.length - 1; i++) out.push(piece(breaks[i], breaks[i + 1], i > 0));
     return out.join('\n\n');
   }
+  /** The list IEEEtran has for this. The label width comes from the longest symbols; a very long one just runs into its text. */
+  function nomen(n: PMNode): string {
+    const rows = n.child(0).children.filter((r) => !(opts.final && r.attrs.tc?.kind === 'del')), wide: [number, string][] = []; const out = rows.map((r) => {
+      const tc = opts.final ? '' : change(r), pre = tc ? `\\tcitem${tc}\n` : '', one = (c: PMNode) => c.children.map((p) => inline(p)).filter(Boolean).join(' '); if (isGroup(r)) return `${pre}\\nomgroup{${one(r.child(0))}}`;
+      const sym = one(r.child(0)), text = lines(r.child(1)).map((s) => s || '~'); if (sym) {
+        const bare = r.child(0).children.map((p) => { const k: PMNode[] = []; p.forEach((c) => { if (!/^(footnote|index_mark|hard_break)$/.test(c.type.name)) k.push(c.mark(c.marks.filter((m) => m.type.name !== 'ins' && m.type.name !== 'del'))); }); return p.type.create(null, k); });
+        const len = symbolLen(bare); if (len <= 22) wide.push([len, bare.map((p) => inline(p)).join(' ')]);
+      }
+      return `${pre}\\item[${/[[\]]/.test(sym) ? `{${sym}}` : sym}] ${text.length > 1 ? text.join(' \\newline ') : text[0] === '~' ? '' : text[0]}`.trimEnd();
+    });
+    const top = [...new Set(wide.sort((a, b) => b[0] - a[0]).map((x) => x[1]))].slice(0, 4); return `\\begin{IEEEdescription}[\\IEEEusemathlabelsep\\IEEEsetlabelwidth{${top.length > 1 ? `\\shortstack{${top.map(guard).join('\\\\')}}` : top[0] ?? '\\hspace{2em}'}}]\n${out.join('\n')}\n\\end{IEEEdescription}`;
+  }
   /** Row numbers where a table taller than a page continues on the next one. */
   function split(g: Grid, height: number[]): number[] {
     const max = 610, out = [0]; let used = 0; const head = height.slice(0, g.headerRows).reduce((a, b) => a + b, 0);
@@ -235,9 +248,9 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     return f && s ? `\\begin{parfmt}{${f}}\n${s}\n\\end{parfmt}` : s;
   }
   function block(n: PMNode, pos = -1): string {
-    if (pos >= 0 && opts.skip?.has(pos)) return `\\begin{center}\\fbox{\\footnotesize LaTeX could not set this ${({ equation: 'equation', figure: 'figure', table_block: 'table' } as Record<string, string>)[n.type.name] ?? 'paragraph'}.}\\end{center}`;
+    if (pos >= 0 && opts.skip?.has(pos)) return `\\begin{center}\\fbox{\\footnotesize LaTeX could not set this ${({ equation: 'equation', figure: 'figure', table_block: 'table', nomenclature: 'nomenclature' } as Record<string, string>)[n.type.name] ?? 'paragraph'}.}\\end{center}`;
     const c = n.attrs.tc as Change | null, whole = !!c && !['paragraph', 'heading'].includes(n.type.name); if (whole && opts.final && c.kind === 'del') return '';
-    late = ['heading', 'figure', 'table_block'].includes(n.type.name) ? [] : null; ixLate = late ? [] : null; let s = '';
+    late = ['heading', 'figure', 'table_block', 'nomenclature'].includes(n.type.name) ? [] : null; ixLate = late && n.type.name !== 'nomenclature' ? [] : null; let s = '';
     if (book && n.type.name === 'heading' && n.attrs.level === 1 && n.attrs.style !== 'part') fn = 0;
     switch (n.type.name) {
       case 'heading': s = heading(n, pos); if (c) s += `\n\\tcpar${change(n)}`; break;
@@ -245,6 +258,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       case 'equation': s = equation(n); break;
       case 'figure': s = figure(n); break;
       case 'table_block': s = table(n); break;
+      case 'nomenclature': s = nomen(n); break;
       case 'bullet_list': case 'ordered_list': s = list(n); break;
       case 'raw_block': s = n.attrs.latex; break;
     }

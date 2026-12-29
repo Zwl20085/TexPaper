@@ -8,7 +8,7 @@ import { fail } from './fail';
 
 /** One piece of the paper as an agent sees it. The handle is made from the content, so it stays the same while other places change, and is gone once this one has. */
 export interface Block { handle: string; pos: number; node: PMNode; kind: string; /** "Fig. 3", "(4)", "II-A". */ num: string; /** As it reads with all tracked changes accepted. */ latex: string; changed: boolean; /** Handles of the headings above it. */ under: string[] }
-const KIND: Record<string, string> = { paragraph: 'text', heading: 'heading', equation: 'equation', figure: 'figure', table_block: 'table', bullet_list: 'list', ordered_list: 'list', raw_block: 'latex', biography: 'biography', bibliography: 'references' };
+const KIND: Record<string, string> = { paragraph: 'text', heading: 'heading', equation: 'equation', figure: 'figure', table_block: 'table', nomenclature: 'nomenclature', bullet_list: 'list', ordered_list: 'list', raw_block: 'latex', biography: 'biography', bibliography: 'references' };
 const FRONT = ['title', 'authors', 'thanks', 'abstract', 'keywords'];
 /** A node as it reads with all changes accepted, or null when nothing of it stays. */
 function accepted(n: PMNode): PMNode | null {

@@ -57,13 +57,13 @@ export async function toZip(doc: PMNode, assets: Assets): Promise<Blob> {
 export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNode; missing: string[] }> {
   let tex: string; const files = new Map<string, JSZip.JSZipObject>();
   if (/\.tex$/i.test(file.name)) tex = await file.text();
-  else if (/\.zip$/i.test(file.name)) {
+  else if (/\.(texpaper|zip)$/i.test(file.name)) {
     const z = await JSZip.loadAsync(await file.arrayBuffer()); z.forEach((p, f) => { if (!f.dir && !p.startsWith('__MACOSX')) files.set(p, f); });
     const texs = [...files.keys()].filter((p) => /\.tex$/i.test(p)); const src = new Map(await Promise.all(texs.map(async (p) => [p, await files.get(p)!.async('string')] as const)));
     const main = texs.find((p) => /(^|\/)main\.tex$/.test(p) && src.get(p)!.includes('\\documentclass')) ?? texs.find((p) => src.get(p)!.includes('\\documentclass')) ?? texs[0]; if (!main) throw new Error('This zip has no .tex file in it.');
     const dir = main.includes('/') ? main.slice(0, main.lastIndexOf('/') + 1) : ''; const expand = (s: string, d = 0): string => d > 6 ? s : s.replace(/^([^%\n]*)\\(?:input|include)\s*\{([^}]+)\}/gm, (m, pre, p) => { const t = src.get(dir + p) ?? src.get(`${dir}${p}.tex`); return t === undefined ? m : pre + expand(t, d + 1); });
     tex = expand(src.get(main)!);
-  } else throw new Error('Open a .zip or .tex file.');
+  } else throw new Error('Open a .texpaper, .zip or .tex file.');
   assets.clear(); const names = new Map<string, string>(); const missing: string[] = []; const jobs: Promise<void>[] = []; const renamed = new Map<string, string>();
   const pathFor = (p: string) => { const c = p.replace(/^\.\//, ''); const all = [...files.keys()].filter((f) => !/(^|\/)originals\//.test(f)); const re = /\.(pdf|png|jpe?g|svg)$/i; return all.find((f) => f === c || f.endsWith('/' + c)) ?? all.find((f) => re.test(f) && (f.replace(re, '') === c || f.replace(re, '').endsWith('/' + c))) ?? all.find((f) => re.test(f) && f.split('/').pop()!.replace(re, '') === c.split('/').pop()!.replace(/\.\w+$/, '')); };
   const taken = new Set<string>();

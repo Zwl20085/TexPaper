@@ -1,0 +1,42 @@
+# The visible name is productName in package.json. Keep appId as it is: Windows finds the installed copy by it.
+appId: io.github.zwl20085.texpaper
+copyright: AGPL-3.0-or-later. Not affiliated with or endorsed by IEEE or Microsoft.
+directories: { output: out, buildResources: build }
+files:
+  - main.js
+  - files.js
+  - updates.js
+  - preload.cjs
+  - build/icon.png
+  - from: ../dist
+    to: web
+electronLanguages: [en-US, en-GB, zh-CN]
+fileAssociations:
+  - { ext: texpaper, name: TexPaper paper, description: TexPaper paper, icon: build/paper, role: Editor }
+  - { ext: paperbackup, name: TexPaper backup, description: TexPaper backup, icon: build/paper, role: Editor }
+publish: { provider: github, owner: Zwl20085, repo: ieee-paper-editor, releaseType: draft }
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: build/icon.ico
+  extraFiles: &texts
+    - { from: ../LICENSE, to: LICENSE.txt }
+    - { from: ../THIRD_PARTY.md, to: THIRD_PARTY.md }
+    - { from: ../public/THIRD_PARTY_NOTICES.txt, to: THIRD_PARTY_NOTICES.txt }
+    - { from: licences, to: licences }
+nsis:
+  # For this user only, so neither the installer nor an update asks for an administrator.
+  oneClick: true
+  include: build/installer.nsh
+  perMachine: false
+  artifactName: TexPaper-Setup.${ext}
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+# Built on the Mac that uses it (build-mac.sh). "-" is a signature without a certificate, which Apple silicon needs to start a program.
+mac:
+  target: [{ target: dir }]
+  icon: build/icon.png
+  # Loose files beside the program would spoil the signature.
+  extraResources: *texts
+  identity: "-"
+  hardenedRuntime: false
+  category: public.app-category.productivity

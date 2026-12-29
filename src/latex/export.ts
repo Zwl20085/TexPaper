@@ -201,7 +201,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       }
       return `${pre}\\item[${/[[\]]/.test(sym) ? `{${sym}}` : sym}] ${text.length > 1 ? text.join(' \\newline ') : text[0] === '~' ? '' : text[0]}`.trimEnd();
     });
-    const top = [...new Set(wide.sort((a, b) => b[0] - a[0]).map((x) => x[1]))].slice(0, 4); return `\\begin{IEEEdescription}[\\raggedright\\IEEEusemathlabelsep\\IEEEsetlabelwidth{${top.length > 1 ? `\\shortstack{${top.map(guard).join('\\\\')}}` : top[0] ?? '\\hspace{2em}'}}]\n${out.join('\n')}\n\\end{IEEEdescription}`;
+    const top = [...new Set(wide.sort((a, b) => b[0] - a[0]).map((x) => x[1]))].slice(0, 4); return `\\begin{IEEEdescription}[\\rightskip=0pt plus 1fil\\relax\\IEEEusemathlabelsep\\IEEEsetlabelwidth{${top.length > 1 ? `\\shortstack{${top.map(guard).join('\\\\')}}` : top[0] ?? '\\hspace{2em}'}}]\n${out.join('\n')}\n\\end{IEEEdescription}`;
   }
   /** Row numbers where a table taller than a page continues on the next one. */
   function split(g: Grid, height: number[]): number[] {

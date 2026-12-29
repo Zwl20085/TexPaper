@@ -1,18 +1,21 @@
-# The tests of the installed app on Windows, without a release. Started by hand: Actions, "App on Windows", Run workflow.
 name: App on Windows
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  windows:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix: { sha: [49e4387, 2e3a454, 1d17c6c, 9c87c24], again: [1, 2] }
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: git checkout ${{ matrix.sha }}
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm ci && npm run build
       - run: cd desktop && npm ci
       - shell: bash
-        run: cd desktop; a=0; for t in test notify saving regress-saving versions; do echo "== $t"; node $t.mjs || a=1; done; exit $a
+        run: cd desktop; for i in 1 2 3 4 5; do echo "== ${{ matrix.sha }} round $i"; node saving.mjs '^(labels|closeSave|dontSaveThenOpen)$' || true; done

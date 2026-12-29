@@ -39,7 +39,7 @@ function hands(page) {
 }
 /** Each step gives true, or what it saw instead. */
 export async function run(steps) {
-  const s = serve(), only = new RegExp(process.argv[2] ?? '.'), queue = Object.entries(steps).filter(([n]) => only.test(n)); let failed = 0; const still = new Set(), seen = new Set();
+  const s = serve(), part = process.argv[2] ?? '', only = new RegExp(/[\\/]/.test(part) ? '' : part), queue = Object.entries(steps).filter(([n]) => only.test(n)); /* all.mjs gives a folder, not a part of a name */ if (!queue.length) { console.log(`FAIL no step is called ${part}`); process.exit(1); } let failed = 0; const still = new Set(), seen = new Set();
   await Promise.all([1, 2, 3, 4].map(async () => {
     // A browser for each: pages of one browser share their clipboard.
     const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox'] });

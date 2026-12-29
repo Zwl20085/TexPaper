@@ -15,3 +15,8 @@ export function renderMath(latex: string, display: boolean): string {
   }
   return h;
 }
+/** MathML for other programs, without the LaTeX that KaTeX adds for its own readers. */
+export function mathml(latex: string, display: boolean): string {
+  const html = katex.renderToString(wrapAlign(cleanMath(latex)), { displayMode: display, throwOnError: false, output: 'mathml', strict: 'ignore', macros: { ...macros } });
+  const m = new DOMParser().parseFromString(html, 'text/html').querySelector('math'); if (!m) return ''; m.querySelectorAll('annotation').forEach((e) => e.remove()); const sem = m.querySelector('semantics'); if (sem) sem.replaceWith(...sem.childNodes); return m.outerHTML;
+}

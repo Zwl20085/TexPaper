@@ -48,7 +48,9 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   const rels: string[] = []; const media = new Map<string, { rid: string; file: string; a: Asset; data: Uint8Array; svg?: Uint8Array }>(); const footnotes: string[] = [];
   let drawing = 1, bm = 100; const bmName = new Map<string, string>();
   const mark = (id: string) => { let n = bmName.get(id); if (!n) { n = `_Ref${400000000 + bmName.size + 1}`; bmName.set(id, n); } return n; };
-  const bookmark = (name: string, inner: string) => { const i = bm++; return `<w:bookmarkStart w:id="${i}" w:name="${name}"/>${inner}<w:bookmarkEnd w:id="${i}"/>`; };
+  // Word deletes the marks of the contents when it builds the contents anew, so those are not the ones that references use.
+  const inContents = new Set<string>(), tocName = (name: string) => name.replace('_Ref', '_Toc');
+  const bookmark = (name: string, inner0: string): string => { const i = bm++, inner = inContents.delete(name) ? bookmark(tocName(name), inner0) : inner0; return `<w:bookmarkStart w:id="${i}" w:name="${name}"/>${inner}<w:bookmarkEnd w:id="${i}"/>`; };
   const field = (code: string, shown: string, rpr = '') => { const r = rpr ? `<w:rPr>${rpr}</w:rPr>` : ''; return `<w:r>${r}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${r}<w:instrText xml:space="preserve"> ${code} </w:instrText></w:r><w:r>${r}<w:fldChar w:fldCharType="separate"/></w:r><w:r>${r}<w:t xml:space="preserve">${X(shown)}</w:t></w:r><w:r>${r}<w:fldChar w:fldCharType="end"/></w:r>`; };
 
   function rpr(marks: readonly Mark[], extra = ''): string {
@@ -252,7 +254,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   if (book) {
     body.push(PARA('Authors', inline(child(1)) + thanksRef)); endSect({ plain: true });
     // Everything the contents list has after Word updates it, since its quick update renews only the page numbers.
-    const lines: string[] = [], line = (lv: number, name: string, text: string) => lines.push(PARA(`TOC${lv}`, `<w:hyperlink w:anchor="${name}">${text}<w:r><w:tab/></w:r>${field(`PAGEREF ${name} \\h`, ' ')}</w:hyperlink>`));
+    const lines: string[] = [], line = (lv: number, name: string, text: string) => { inContents.add(name); lines.push(PARA(`TOC${lv}`, `<w:hyperlink w:anchor="${tocName(name)}">${text}<w:r><w:tab/></w:r>${field(`PAGEREF ${tocName(name)} \\h`, ' ')}</w:hyperlink>`)); };
     let r = 0; const refsLine = () => { if (r > 0 && num.refs![r].ids.length) line(2, mark(`list@${r}`), run('References')); };
     for (const [pos, label] of num.headings) { const n = doc.nodeAt(pos)!, lv = n.attrs.level as number; if (lv === 1) { refsLine(); r = num.refs!.findIndex((x) => x.from === pos); } if (lv <= 3) line(lv, mark(n.attrs.id || `h${pos}`), run(`${label.trim()}${label.trim() ? ' ' : ''}`) + inline(n.type.create(n.attrs, plainInline(n)))); }
     refsLine(); if (writers) line(1, mark('about@'), run(aboutHead)); if (indexLines(doc).length) line(1, mark('index@'), run('Index'));

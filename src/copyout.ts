@@ -1,0 +1,75 @@
+/** What Word, a mail program or a text editor finds on the clipboard: numbers, equations and pictures, not only the editor's own marks. */
+import type { Node as PMNode, Slice } from 'prosemirror-model';
+import type { EditorState } from 'prosemirror-state';
+import type { Assets } from './assets';
+import { letter } from './figures';
+import { mathml } from './math';
+import { citeText, refText } from './numbering';
+import { numberingKey } from './plugins';
+
+type Targets = Parameters<typeof citeText>[1];
+const targetsOf = (s: EditorState): Targets => numberingKey.getState(s)!.num.targets;
+const label = (t: ReturnType<Targets['get']>) => (!t ? '' : t.kind === 'fig' ? `Fig. ${t.num}. ` : t.kind === 'tab' ? `Table ${t.num}. ` : '');
+
+/** Cells are set apart by tabs and rows by lines, as in a spreadsheet. */
+export function plainText(slice: Slice, s: EditorState): string {
+  const T = targetsOf(s);
+  const leaf = (n: PMNode): string => {
+    const a = n.attrs;
+    switch (n.type.name) {
+      case 'citation': return citeText(a.ids, T);
+      case 'crossref': return refText(T.get(a.target), a.bare) + a.sub;
+      case 'footnote': return ` (${a.text})`;
+      case 'raw_inline': return a.latex;
+      case 'hard_break': return '\n';
+      case 'index_mark': return '';
+      default: return n.type.spec.leafText?.(n) ?? '';
+    }
+  };
+  const block = (n: PMNode): string => {
+    if (n.isText) return n.text!; if (n.isInline) return leaf(n); const t = T.get(n.attrs.id), k = n.content.content.map(block);
+    switch (n.type.name) {
+      case 'equation': return `$${n.attrs.latex}$${t && n.attrs.numbered ? `  (${t.num})` : ''}`;
+      case 'raw_block': return n.attrs.latex;
+      case 'table': case 'bullet_list': case 'ordered_list': case 'bibliography': return k.join('\n');
+      case 'table_row': return k.join('\t');
+      case 'table_cell': case 'table_header': return k.join(' ').replace(/\s*\n\s*/g, ' ');
+      case 'figure': case 'table_block': return label(t) + k.join('\n\n');
+      case 'bibitem': return (t && k.length ? `[${t.num}] ` : '') + k.join('');
+      default: return k.join(n.isTextblock ? '' : '\n\n');
+    }
+  };
+  return slice.content.content.map(block).join(slice.content.firstChild?.isInline ? '' : '\n\n');
+}
+
+function base64(d: Uint8Array): string { let o = ''; for (let i = 0; i < d.length; i += 32768) o += String.fromCharCode(...d.subarray(i, i + 32768)); return btoa(o); }
+function pictureData(assets: Assets, name: string): string {
+  const a = assets.get(name); if (!a) return ''; if (a.preview) return `data:image/png;base64,${base64(a.preview)}`; if (/png|jpe?g|gif/.test(a.mime)) return `data:${a.mime};base64,${base64(a.data)}`;
+  // Word takes no SVG from here, so what is on the screen is drawn once more.
+  const url = assets.url(name), im = [...document.images].find((x) => x.src === url && x.complete && x.naturalWidth); if (!im) return '';
+  const c = document.createElement('canvas'), k = 1600 / Math.max(a.w, 1); c.width = 1600; c.height = Math.max(1, Math.round(a.h * k)); const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+  try { return c.toDataURL('image/png'); } catch { return ''; }
+}
+
+/** Fills in what the editor's own marks leave empty. All of it carries data-out or stands inside an atom, so it is passed over when it comes back. */
+export function forOthers(html: string, s: EditorState, assets: Assets): string {
+  if (!/data-pm-slice/.test(html)) return html; const d = new DOMParser().parseFromString(html, 'text/html'), T = targetsOf(s); let room = 24e6;
+  const all = (q: string) => d.querySelectorAll<HTMLElement>(q), out = (tag: string, text = '') => { const e = d.createElement(tag); e.setAttribute('data-out', ''); e.textContent = text; return e; };
+  for (const e of all('[data-math]')) e.innerHTML = mathml(e.dataset.math!, false);
+  for (const e of all('[data-eq]')) { const t = T.get(e.dataset.id ?? ''), p = out('p'); p.setAttribute('align', 'center'); p.innerHTML = mathml(e.dataset.eq!, true); if (t && e.dataset.numbered !== 'false') p.append(`\u00a0\u00a0\u00a0(${t.num})`); e.append(p); }
+  for (const e of all('[data-cite]')) e.textContent = citeText(e.dataset.cite!.split(',').filter(Boolean), T);
+  for (const e of all('[data-ref]')) e.textContent = refText(T.get(e.dataset.ref!), e.dataset.bare === 'true') + (e.dataset.sub ?? '');
+  for (const e of all('[data-footnote]')) e.textContent = ` (${e.dataset.footnote})`;
+  for (const e of all('.bibitem')) { const t = T.get(e.dataset.id ?? ''); if (t && e.textContent) e.prepend(out('span', `[${t.num}] `)); }
+  for (const e of all('figure[data-images], [data-node=table]')) { const t = label(T.get(e.dataset.id ?? '')), c = e.querySelector('figcaption'); if (t && c) c.prepend(out('span', t)); }
+  for (const e of all('figure[data-images]')) {
+    let ims: { asset: string; sub?: string; width?: number }[] = []; try { ims = JSON.parse(e.dataset.images!); } catch { /* nothing to show */ }
+    const box = out('p'); box.setAttribute('align', 'center');
+    ims.forEach((im, i) => {
+      const src = pictureData(assets, im.asset), a = assets.get(im.asset); if (!a || !src || src.length > room) return; room -= src.length;
+      const g = d.createElement('img'), w = Math.round((e.dataset.wide === 'true' ? 688 : 336) * Math.min(1, im.width || 1)); g.src = src; g.width = w; g.height = Math.round(w * a.h / a.w); box.append(g); if (ims.length > 1) box.append(` (${letter(i)}) ${im.sub ?? ''} `);
+    });
+    if (box.childNodes.length) e.prepend(box);
+  }
+  return d.body.innerHTML;
+}

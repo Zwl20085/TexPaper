@@ -68,7 +68,8 @@ const nodes: Record<string, NodeSpec> = {
   paragraph: {
     content: 'inline*', group: 'block',
     attrs: { align: { default: null }, line: { default: null }, before: { default: null }, after: { default: null }, indent: { default: null }, tc: { default: null } },
-    parseDOM: [{ tag: 'p', getAttrs: (d) => { const e = d as HTMLElement; const f = e.dataset.fmt; return f ? JSON.parse(f) : null; } }],
+    // data-out: what copying adds for other programs, see copyout.ts.
+    parseDOM: [{ tag: '[data-out]', ignore: true, priority: 90 }, { tag: 'p', getAttrs: (d) => { const e = d as HTMLElement; const f = e.dataset.fmt; return f ? JSON.parse(f) : null; } }],
     toDOM: (n) => {
       const a = n.attrs, st: string[] = [];
       if (a.align) st.push(`text-align:${a.align}`); if (a.line) st.push(`line-height:${/pt$/.test(a.line) ? a.line : `${Number(a.line) * 1.2}em`}`);

@@ -42,7 +42,12 @@ await step('[a117] words that could not be stored are not dropped when another f
   // The page crashes on the way out, so only the copy for such a case is left.
   await w.evaluate(() => { dispatchEvent(new Event('beforeunload')); }); await W(300); await app.evaluate(({ session }) => session.defaultSession.flushStorageData()); await W(700); await kill(); await start(P('other.texpaper')); await menu('Untitled paper'); assert.match(await text(), /Late words/);
 });
-await step('[a118] after a power cut the newest paper opens', async () => { await type('Old paper.'); await W(2500); await menu('New'); await type('Newest paper.'); await W(1200); await kill(); await start(); await W(400); assert.match(await text(), /Newest paper/); });
+/** The note of the open paper reaches the disk later than the papers do. Here it is put back to what the disk still had, so the step does not hang on the moment of the power cut. */
+await step('[a118] after a power cut the newest paper opens', async () => {
+  const note = () => w.evaluate(() => Object.fromEntries(['paper', 'paperAt'].map((k) => [k, localStorage.getItem(k)]).filter(([, v]) => v !== null)));
+  await type('Old paper.'); await W(2000); const old = await note(); await menu('New'); await type('Newest paper.'); await W(2000); assert.notEqual((await note()).paper, old.paper);
+  await w.evaluate((o) => { for (const [k, v] of Object.entries(o)) localStorage.setItem(k, v); }, old); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.session.flushStorageData()); await W(1000); await kill(); await start(); await W(400); assert.match(await text(), /Newest paper/);
+});
 await step('[a119] what a crash left behind while saving goes at the next save', async () => { await type('One.'); await save('a'); writeFileSync(P('~a.texpaper.0a1b2c.tmp'), 'half'); const t = new Date(Date.now() - 36e5); utimesSync(P('~a.texpaper.0a1b2c.tmp'), t, t); await type(' Two.'); await save(); assert.deepEqual(readdirSync(dir).filter((x) => /tmp$/.test(x)), []); });
 await step('[a120] a window that hangs can be closed', async () => { await type('Text'); await W(900); await set({ reply: 1 }); await w.evaluate(() => { setTimeout(() => { for (;;); }, 10); }); await W(300); const g = gone(40000); await closing(); assert.equal(await g, true, 'still open after 40 s'); });
 await step('[a121] the question before replacing names the author’s own other version', async () => {

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { authorName, Files, hash, paperIn, writeWhole } from './files.js';
 import { jobFolder, runJob } from './job.js';
 import { locked as oneAtATime } from './lock.js';
+import { startNotices } from './notify.js';
 import { startUpdates } from './updates.js';
 
 const here = import.meta.dirname, ORIGIN = 'app://editor';
@@ -33,7 +34,7 @@ async function serve(req) {
 /** What each window shows: the paper, and the file it is to open first. */
 const wins = new Map();
 let files, user = '', update = null, quitting = false, installing = null;
-let lastFolder = '';
+let lastFolder = '', tell = () => {}; tell.soon = tell;
 /** The papers that were open before an update. */
 const reopenFile = () => path.join(app.getPath('userData'), 'reopen.json');
 const stateFile = () => path.join(app.getPath('userData'), 'window.json');
@@ -140,7 +141,8 @@ handle('leave', (w) => settled(w));
 handle('filed', async (_w, id) => { const f = files.get(id); return f && await stat(f.path).then(() => true, () => false) ? { name: path.basename(f.path), sum: f.sum } : null; });
 /** What this app has written since it started. */
 const ours = new Set();
-handle('save', async (w, id, data, sum, name, as) => {
+handle('save', async (w, ...a) => { const r = await save(w, ...a); if (r?.error) tell.soon(w, 'notSaved', r.error); return r; });
+async function save(w, id, data, sum, name, as) {
   const buf = Buffer.from(data); let f = files.get(id), p = as ? '' : f?.path ?? '', there = null; const now = () => readFile(p).then(hash, (e) => (e.code === 'ENOENT' ? '' : 'unreadable'));
   if (p) {
     there = await now();
@@ -158,7 +160,7 @@ handle('save', async (w, id, data, sum, name, as) => {
   // An agent may have written since the look above. Then the question comes first.
   try { if (await oneAtATime(p, async () => { if (there !== null && await now() !== there) return true; await writeWhole(p, buf); ours.add(hash(buf)); await files.set(id, { path: p, sum, disk: hash(buf) }); return false; }, 15000)) return { changed: true }; } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; } finally { saving.delete(id); }
   app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh, again: there === '' };
-});
+}
 // An AI agent, a colleague or a sync program may write the file while the paper is open.
 const looked = new Map(), saving = new Set();
 async function look() {
@@ -174,6 +176,8 @@ handle('dropped', async (w, p) => { if (!paperIn(p)) return null; return give(p)
 handle('update', () => ({ ready: !!update?.ready, coming: !!update?.coming, version: update?.version ?? '' }));
 handle('restart', () => { if (!update?.ready) return; installing = update.install; quitting = false; try { writeFileSync(reopenFile(), JSON.stringify([...wins.values()].map((s) => s.id).filter(Boolean))); } catch { /* the last paper opens */ } app.quit(); });
 handle('front', (w) => focus(w));
+/** What only the page knows. */
+handle('tell', (w, kind, name) => { if (['came', 'clash', 'exportFailed'].includes(kind)) tell(w, kind, name); });
 /** A write that failed, in words that say what to do. */
 function trouble(e, p) {
   const n = path.basename(p); if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || !existsSync(path.dirname(p))) return `The folder of ${n} is not there now. If it is on a USB stick or a network drive, connect it and save again, or save somewhere else.`;
@@ -182,9 +186,9 @@ function trouble(e, p) {
 }
 /** Exports are written here and not as a download: Word opens downloads in Protected View. */
 handle('export', async (w, data, name) => {
-  const ext = path.extname(name).slice(1), r = await dialog.showSaveDialog(w, { title: 'Export', defaultPath: path.join(lastFolder || app.getPath('documents'), path.basename(name)), filters: [{ name: { docx: 'Word document', pdf: 'PDF', zip: 'LaTeX project', paperbackup: 'Backup' }[ext] ?? 'File', extensions: [ext] }] });
+  tell(w, 'export', path.basename(name)); const ext = path.extname(name).slice(1), r = await dialog.showSaveDialog(w, { title: 'Export', defaultPath: path.join(lastFolder || app.getPath('documents'), path.basename(name)), filters: [{ name: { docx: 'Word document', pdf: 'PDF', zip: 'LaTeX project', paperbackup: 'Backup' }[ext] ?? 'File', extensions: [ext] }] });
   if (r.canceled || !r.filePath) return ''; lastFolder = path.dirname(r.filePath); const n = path.basename(r.filePath);
-  try { await writeWhole(r.filePath, Buffer.from(data)); return `Saved to ${n}`; } catch (e) { return trouble(e, r.filePath); }
+  try { await writeWhole(r.filePath, Buffer.from(data)); return `Saved to ${n}`; } catch (e) { const why = trouble(e, r.filePath); tell.soon(w, 'exportFailed', why); return why; }
 });
 
 // ---------- start ----------
@@ -212,5 +216,6 @@ async function begin() {
   user = await authorName(); const first = early || named(process.argv, process.cwd()); early = null; let again = []; try { again = JSON.parse(readFileSync(reopenFile(), 'utf8')); unlinkSync(reopenFile()); } catch { /* no update before this start */ }
   if (first || !again.length) void openWindow(first); for (const id of new Set(again)) void openWindow('', String(id));
   void (async () => { for (;;) { await new Promise((r) => setTimeout(r, 1500)); await look().catch(() => {}); } })();
-  update = startUpdates((u) => { update = u; for (const w of wins.keys()) if (real(w)) w.webContents.send('update', { ready: u.ready, coming: u.coming, version: u.version }); });
+  tell = startNotices(focus, note); let toldOf = '';
+  update = startUpdates((u) => { update = u; if (u.ready && toldOf !== u.version) { toldOf = u.version; tell([...wins.keys()].filter(real).at(-1), 'update', u.version); } for (const w of wins.keys()) if (real(w)) w.webContents.send('update', { ready: u.ready, coming: u.coming, version: u.version }); });
 }

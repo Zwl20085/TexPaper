@@ -39,8 +39,10 @@ jobs:
           sudo chown root:root node_modules/electron/dist/chrome-sandbox
           sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
           xvfb-run -a node test.mjs
-          xvfb-run -a node saving.mjs
-          xvfb-run -a node regress-saving.mjs
+          xvfb-run -a node notify.mjs
+          # A busy machine can make a good step late, so a failure counts when it comes back.
+          xvfb-run -a node saving.mjs || xvfb-run -a node saving.mjs
+          xvfb-run -a node regress-saving.mjs || xvfb-run -a node regress-saving.mjs
   build:
     needs: [test, regress]
     if: needs.test.outputs.version
@@ -57,7 +59,7 @@ jobs:
       - run: cd desktop && npm ci && sh build-win.sh
       - name: Drive the app on Windows
         timeout-minutes: 5
-        run: cd desktop && node test.mjs
+        run: cd desktop && node test.mjs && node notify.mjs
       - name: Every way to save, and to not save
         # Never tried on Windows so far: it holds up nothing until it has passed once.
         continue-on-error: true

@@ -44,6 +44,8 @@ This puts TexPaper in Applications. To update, run `git pull && sh desktop/build
 
 For the name on your tracked changes, the app reads the name from Office or your computer's account. It stays on your computer and in the files you save. The app connects to GitHub to look for updates.
 
+While you are in another program, the app sends a Windows or Mac notification when an export is ready for you to save or did not work, when saving failed, when another program or an AI agent changed your open paper, and when a new version is ready. Click it to go to the paper. You can turn them off in the notification settings of Windows or macOS.
+
 ## Run it from the code
 
 ```bash

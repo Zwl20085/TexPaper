@@ -7,6 +7,7 @@ files:
   - files.js
   - lock.js
   - updates.js
+  - notify.js
   - preload.cjs
   - job.js
   - build/icon.png

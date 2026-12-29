@@ -19,6 +19,7 @@ import { authorHue, blankDoc, docFromJSON, makeTable, newId, schema, type FigIma
 import { computeNumbering, dangling , refText } from './numbering';
 import { layoutOf, pageText, splitJournal, slim, type Layout } from './layout';
 import { Sheets, type Spot } from './sheets';
+import { firstPage } from './firstpage';
 import { checkPaper, headerName, journalLayout, journalOf, journalPaper, JOURNALS, type Journal } from './journals';
 import { breakMarks, decimals, find, findKey, gapText, goTo, jump, numbering, numberingKey, placeholders } from './plugins';
 import { nodeViews } from './nodeviews';
@@ -484,7 +485,7 @@ document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { clas
 // ---------- editor ----------
 function newState(doc: PMNode) {
   const k = C.keys({ inlineMath: () => void equation(false), equation: () => void equation(true), save: () => void save(), open: () => void openPaper(), find: () => openFind(), cite: () => void cite(), xref: () => void xref(), track: toggleTracking, onPage: () => setAlone(!alone), marks: toggleMarks, font: () => void font(), spell: spellNext, plain: () => void pasteFrom('text') });
-  return EditorState.create({ doc, plugins: [numbering, C.rules, Y.nomenPlugin(() => S.opts.auto), rowEnd, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapText, gapCursor(), tableEditing(), placeholders, decimals, chapterView(localStorage.getItem('whole') === '1'), breakMarks, S.spelling, T.trackView, voicePlugin(), find, jump] });
+  return EditorState.create({ doc, plugins: [numbering, firstPage, C.rules, Y.nomenPlugin(() => S.opts.auto), rowEnd, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapText, gapCursor(), tableEditing(), placeholders, decimals, chapterView(localStorage.getItem('whole') === '1'), breakMarks, S.spelling, T.trackView, voicePlugin(), find, jump] });
 }
 const isField = (s: EditorState) => { const p = s.selection.$from.parent; return p.isTextblock && p.type !== N.paragraph; };
 let inner = false;

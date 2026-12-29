@@ -4,11 +4,14 @@ import { readFile, stat } from 'node:fs/promises';
 import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { authorName, Files, hash, paperIn, writeWhole } from './files.js';
+import { jobFolder, runJob } from './job.js';
 import { startUpdates } from './updates.js';
 
 const here = import.meta.dirname, ORIGIN = 'app://editor';
 const web = existsSync(path.join(here, 'web')) ? path.join(here, 'web') : path.join(here, '..', 'dist');
-if (process.env.EDITOR_DATA) app.setPath('userData', process.env.EDITOR_DATA);
+const job = jobFolder();
+// A job runs beside an open app, so it must not share its folder.
+if (job) app.setPath('userData', path.join(job, 'data')); else if (process.env.EDITOR_DATA) app.setPath('userData', process.env.EDITOR_DATA);
 app.setAppUserModelId('io.github.zwl20085.texpaper');
 
 /** What went wrong, for a report. It holds no text of a paper. */
@@ -135,9 +138,21 @@ handle('save', async (w, id, data, sum, name, as) => {
     const dir = f && (await stat(path.dirname(f.path)).catch(() => null)) ? path.dirname(f.path) : app.getPath('documents');
     const r = await dialog.showSaveDialog(w, { defaultPath: path.join(dir, name), filters: [{ name: 'Paper', extensions: ['texpaper'] }] }); if (r.canceled || !r.filePath) return null; p = paperIn(r.filePath) ? r.filePath : `${r.filePath}.texpaper`;
   }
-  try { await writeWhole(p, buf); } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; }
-  const fresh = p !== f?.path; await files.set(id, { path: p, sum, disk: hash(buf) }); app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh };
+  const fresh = p !== f?.path; saving.add(id);
+  try { await writeWhole(p, buf); await files.set(id, { path: p, sum, disk: hash(buf) }); } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; } finally { saving.delete(id); }
+  app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh };
 });
+// An AI agent, a colleague or a sync program may write the file while the paper is open.
+const looked = new Map(), saving = new Set();
+async function look() {
+  for (const [w, s] of wins) {
+    const f = s.id && files.get(s.id); if (!f || !real(w) || saving.has(s.id)) continue; const st = await stat(f.path).catch(() => null); if (!st) continue; const mark = `${f.path} ${st.mtimeMs} ${st.size}`; if (looked.get(s.id) === mark) continue;
+    const h = await readFile(f.path).then(hash, () => ''); if (!h || saving.has(s.id) || files.get(s.id)?.path !== f.path) continue; looked.set(s.id, mark); if (h !== files.get(s.id).disk && real(w)) w.webContents.send('changed');
+  }
+}
+handle('reread', async (_w, id) => { const f = files.get(id); if (!f) return null; try { return { ...await give(f.path), id: '' }; } catch { return null; } });
+/** How a terminal or an AI agent starts the command that comes with this app. */
+handle('agent', () => { const inside = existsSync(path.join(here, 'cli')), cli = inside ? path.join(here, 'cli', 'texpaper.mjs') : path.join(here, '..', 'dist-cli', 'texpaper.mjs'), bin = process.platform === 'win32' ? path.join(path.dirname(process.execPath), 'bin', 'texpaper.cmd') : path.join(process.resourcesPath, 'bin', 'texpaper'); return { command: process.execPath, args: [cli, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' }, terminal: inside && existsSync(bin) ? bin : '' }; });
 handle('dropped', async (w, p) => { if (!paperIn(p)) return null; return give(p); });
 handle('update', () => ({ ready: !!update?.ready, version: update?.version ?? '' }));
 handle('restart', () => { if (!update?.ready) return; installing = update.install; quitting = false; try { writeFileSync(reopenFile(), JSON.stringify([...wins.values()].map((s) => s.id).filter(Boolean))); } catch { /* the last paper opens */ } app.quit(); });
@@ -158,7 +173,8 @@ handle('export', async (w, data, name) => {
 // ---------- start ----------
 /** The paper named on the command line, which is how Windows passes a double-clicked file. */
 const named = (argv, cwd) => { const a = argv.slice(1).find((x) => !x.startsWith('-') && /\.(texpaper|paperbackup)$/i.test(x)); return a ? path.resolve(cwd, a) : ''; };
-const locked = app.requestSingleInstanceLock(); if (!locked) app.quit();
+const locked = !job && app.requestSingleInstanceLock(); if (!locked && !job) app.quit();
+if (job) void app.whenReady().then(() => runJob(job, serve, ORIGIN));
 // A Mac hands over a double-clicked file this way, also before the app is ready.
 let early = '';
 app.on('open-file', (e, p) => { e.preventDefault(); if (early === null) void openWindow(p); else early = p; });
@@ -176,5 +192,6 @@ async function begin() {
   ses.setPermissionRequestHandler((_w, p, ok, d) => ok(allowed.has(p) && ours(d.requestingUrl))); ses.setPermissionCheckHandler((_w, p, origin) => allowed.has(p) && ours(origin));
   user = await authorName(); const first = early || named(process.argv, process.cwd()); early = null; let again = []; try { again = JSON.parse(readFileSync(reopenFile(), 'utf8')); unlinkSync(reopenFile()); } catch { /* no update before this start */ }
   if (first || !again.length) void openWindow(first); for (const id of new Set(again)) void openWindow('', String(id));
+  void (async () => { for (;;) { await new Promise((r) => setTimeout(r, 1500)); await look().catch(() => {}); } })();
   update = startUpdates((u) => { update = u; for (const w of wins.keys()) if (real(w)) w.webContents.send('update', { ready: u.ready, version: u.version }); });
 }

@@ -15,7 +15,7 @@ const LEAF = new Set(['ins', 'del', 'underline', 'strike', 'allcaps']);
 /** Characters that LaTeX would act on cannot stay in a key. */
 const citeKey = (k: string) => k.replace(/[\\{}%#~^$&,\s]+/g, '-');
 
-export interface LatexResult { tex: string; unsupported: string[]; /** Top-level node positions by output line. */ lines: [number, number][] }
+export interface LatexResult { tex: string; unsupported: string[]; /** Top-level node positions by output line. */ lines: [number, number][]; /** The LaTeX of each top-level node, by position. */ parts: [number, string][] }
 export interface LatexOptions { numbering?: Numbering; /** Blocks replaced by a marked box, because LaTeX rejected them. */ skip?: Set<number>; /** Show the paper with all tracked changes accepted. */ final?: boolean; /** Only this part of a book, from one position to another, on these pages. */ only?: { from: number; to: number; page: number }; /** Report the page of every chapter in the log. */ trace?: boolean }
 
 export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
@@ -254,8 +254,8 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
 
   // Positions of everything before a chapter that is typeset alone.
   if (opts.only) doc.nodesBetween(0, opts.only.from, (n) => { if (n.type.name === 'index_mark') ixNo++; return !n.isText; });
-  const out: string[] = []; const map: [number, number][] = []; let line = 1;
-  const push = (s: string, pos = -1) => { if (pos >= 0) map.push([line, pos]); out.push(s); line += s.split('\n').length; };
+  const out: string[] = []; const map: [number, number][] = [], parts: [number, string][] = []; let line = 1;
+  const push = (s: string, pos = -1) => { if (pos >= 0) { map.push([line, pos]); parts.push([pos, s.trimEnd()]); } out.push(s); line += s.split('\n').length; };
   const pos: number[] = []; doc.forEach((_n, o) => pos.push(o));
   if (book) return bookOut();
   const [title, authors, thanks, abstract, keywords] = [0, 1, 2, 3, 4].map((i) => doc.child(i));
@@ -287,7 +287,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   push('\\end{document}\n');
   return finish();
   function finish(): LatexResult { const body = out.join('\n'); const head = `${documentClass(setup, doc.attrs.running)}${prelude(doc, setup, body, esc)}\n\\begin{document}\n\n`; const shift = head.split('\n').length - 1;
-  return { tex: head + body, unsupported: [...bad], lines: map.map(([l, p]) => [l + shift, p]) }; }
+  return { tex: head + body, unsupported: [...bad], lines: map.map(([l, p]) => [l + shift, p]), parts }; }
 
   function refList(i: number, final = false): string {
     const byId = new Map<string, PMNode>(); doc.forEach((n) => { if (n.type.name === 'bibliography') n.forEach((b) => byId.set(b.attrs.id, b)); }); const was = refNo; refNo = i;

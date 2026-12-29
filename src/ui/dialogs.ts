@@ -1,3 +1,4 @@
+import type { Agent } from '../desktop';
 import type { Node as PMNode } from 'prosemirror-model';
 import type { ParaFormat } from '../layout';
 import type { Numbering } from '../numbering';
@@ -168,3 +169,14 @@ export async function symbolDialog(put: (c: string) => void, ok: (c: string) => 
 export const aboutDialog = (build: string, web: boolean, version = '') => modal('About TexPaper', (close) => { const a = (t: string, u: string) => h('a', { href: u, target: '_blank', rel: 'noopener' }, t); const src = 'https://github.com/Zwl20085/ieee-paper-editor'; return {
   body: [h('div', { class: 'about' }, h('img', { src: './icons/icon.svg', width: 64, height: 64, alt: '' }), h('div', {}, h('b', {}, 'TexPaper'), h('p', {}, 'Editor for IEEE Transactions papers'), h('p', { class: 'hint' }, `Version ${version ? `${version} (${build})` : build}`))), h('p', {}, 'Your papers stay on this computer. Nothing you write is sent anywhere.'), h('p', {}, 'Free software under the ', a('GNU AGPL, version 3 or later', `${src}/blob/main/LICENSE`), '. The ', a('source code', /^[0-9a-f]{7,}$/.test(build) ? `${src}/tree/${build}` : src), ' and the ', a('notices of the parts it uses', web ? './THIRD_PARTY_NOTICES.txt' : `${src}/blob/main/THIRD_PARTY.md`), ' are open to everybody. So are the ', a('sources of LaTeX and its engine', `${src}/tree/tex-sources`), '.'), h('p', { class: 'hint' }, 'Not affiliated with or endorsed by IEEE or Microsoft.')],
   actions: [primary('Close', close)] }; });
+
+/** What to paste into an AI agent, so that it can work on papers with the command inside this app. */
+export const agentDialog = (a: Agent) => modal('Connect an AI agent', (close) => {
+  const q = (s: string) => (/^[\w./:\\-]+$/.test(s) ? s : `"${s}"`), { command, args, env } = a;
+  const field = (title: string, text: string) => { const b = h('button', { type: 'button', class: 'plain', onclick: () => void navigator.clipboard.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }) }, 'Copy'); return [h('h3', {}, title), h('pre', { class: 'log', style: 'white-space:pre-wrap;word-break:break-all;max-height:30vh' }, text), b]; };
+  return { body: [h('p', {}, 'An AI agent on this computer can read your papers, change them, check them and export them. Its edits arrive as tracked changes under its own name, and you accept or reject them here. Save before you ask it for something: it works on the file.'),
+    ...field('Claude Code: run this once in a terminal', `claude mcp add --scope user ${Object.entries(env).map(([k, v]) => `--env ${k}=${v}`).join(' ')} --transport stdio texpaper -- ${[command, ...args].map(q).join(' ')}`),
+    ...field('Claude Desktop, Cursor and others: add this to their MCP settings', JSON.stringify({ mcpServers: { texpaper: { command, args, env } } }, null, 2)),
+    ...(a.terminal ? field('Agents and scripts that use a terminal', `${q(a.terminal)} help`) : []),
+    h('p', { class: 'hint' }, 'The papers stay on this computer, but an agent sends what it reads to the company that runs it.')], actions: [primary('Close', close)] };
+}, 'widedlg');

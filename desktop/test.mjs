@@ -1,6 +1,7 @@
 // Drives the app itself. Needs a build in ../dist, and a screen (xvfb-run -a on a server).
 import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -76,6 +77,22 @@ await step('closing the paper closes its preview', async () => { ({ app, w } = a
 await step('an update with the preview open closes both, and the paper comes back', async () => {
   ({ app, w } = await start()); await w.waitForFunction(() => window.__app.build?.pdf?.length > 1000, null, { timeout: 60000 }); await type(w, 'Omega '); const next = app.waitForEvent('window'); await w.click('.ph button:has-text("Second screen")'); await next; await w.waitForTimeout(800);
   await app.evaluate(({ app: a }) => globalThis.updateForTest(() => a.quit())); const gone = app.waitForEvent('close'); await w.getByRole('button', { name: /Version 9\.9\.9/ }).click(); await gone; ({ app, w } = await start()); assert.match(await text(w), /^Omega/); await set(app, { reply: 1 }); const end = app.waitForEvent('close'); await app.evaluate(({ app: a }) => a.quit()); await end;
+});
+/** The command inside the app, run the way its launcher does. */
+const inApp = process.env.APP && path.join(path.dirname(process.env.APP), 'resources', 'app.asar', 'cli', 'texpaper.mjs'), cli = (...a) => { const r = spawnSync(electron, [inApp || path.join(import.meta.dirname, '..', 'dist-cli', 'texpaper.mjs'), ...a], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+await step('an agent changes the file of an open paper: the page follows, as tracked changes', async () => {
+  const f = P('Agent paper.texpaper'), said = (re) => w.waitForFunction((r) => new RegExp(r).test(document.querySelector('.toast')?.textContent ?? ''), re, { timeout: 30000 }); cli('new', f, '--journal', 'tpel', '--title', 'First title'); cli('insert', f, '--latex', 'The losses fall by ten percent.\n\n\\begin{equation}\nx = y^2\n\\end{equation}', '--section', 'Introduction', '--no-track');
+  ({ app, w } = await start(f)); assert.match(await text(w), /First title/); const say = cli('replace', f, '--find', 'ten percent', '--with', '10\\%', '--author', 'Robo'); assert.match(say, /as tracked changes/); await said('changed by another program.*tracked change');
+  assert.deepEqual(await w.evaluate(() => { const o = []; window.__app.view.state.doc.descendants((n) => { for (const m of n.marks) if (/ins|del/.test(m.type.name)) o.push(`${m.type.name} ${m.attrs.author} ${n.text}`); }); return o; }), ['del Robo ten percent', 'ins Robo 10%']); await until(() => w.evaluate(() => document.querySelector('.saved').textContent.startsWith('Saved')), 'not stored');
+  await type(w, 'Mine '); cli('edit', f, 'keywords', '--latex', 'Losses, converters'); await said('changes here that are not in the file'); assert.match(await text(w), /^Mine First title/); assert.doesNotMatch(await text(w), /converters/);
+  await w.locator('.toast button', { hasText: 'Show the file' }).click(); await said('You see the new version'); assert.match(await text(w), /^First title.*converters/s); await w.evaluate(() => window.__app.view.focus()); await w.keyboard.press('Control+z'); assert.match(await text(w), /^Mine First title/); await w.keyboard.press('Control+y'); assert.match(await text(w), /^First title/);
+  await set(app, { reply: 1 }); await w.waitForTimeout(800); assert.deepEqual(await asked(app), []);
+});
+await step('Word and PDF files from the command are those from the buttons', async () => {
+  const f = P('Agent paper.texpaper'), said = (re) => w.waitForFunction((r) => new RegExp(r).test(document.querySelector('.toast')?.textContent ?? ''), re, { timeout: 60000 }); await w.keyboard.press('Control+s'); await said('^Saved to Agent');
+  for (const [n, ext] of [['Word', 'docx'], ['PDF', 'pdf']]) { await set(app, { saveTo: P(`button.${ext}`) }); await w.getByRole('button', { name: n, exact: true }).first().click(); await said(`^Saved to button\\.${ext}`); cli('export', f, P(`command.${ext}`)); assert(readFileSync(P(`button.${ext}`)).equals(readFileSync(P(`command.${ext}`))), ext); }
+  writeFileSync(P('dot.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#fff"/><circle cx="20" cy="20" r="9" fill="#c00"/></svg>'); assert.match(cli('add-figure', f, P('dot.svg'), '--caption', 'A dot', '--label', 'fig:dot'), /figures\/dot-\w+\.pdf/); await said('changed by another program'); assert.equal(await w.evaluate(() => window.__app.assets.map.size), 1);
+  assert.match(cli('check', f), /builds without problems, 1 page/); await w.getByRole('button', { name: 'File', exact: true }).click(); await w.getByRole('button', { name: /^Connect an AI agent/ }).click(); assert.match(await w.locator('dialog').innerText(), /claude mcp add/); if (process.env.SHOT) await w.screenshot({ path: process.env.SHOT }); await w.keyboard.press('Escape'); await set(app, { reply: 1 }); await shut(app, w);
 });
 await step('a damaged file gives a message, and the last paper is still there', async () => { writeFileSync(P('bad.texpaper'), 'not a zip'); ({ app, w } = await start(P('bad.texpaper'))); await w.waitForFunction(() => /Could not open/.test(document.querySelector('.toast')?.textContent ?? '')); assert((await text(w)).length > 50); await shut(app, w); });
 console.log('all desktop tests passed'); process.exit(0);

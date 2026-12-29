@@ -1,0 +1,4 @@
+#!/bin/sh
+# TexPaper for a terminal or an AI agent, from the installed app on a Mac.
+here=$(cd "$(dirname "$0")" && pwd)
+ELECTRON_RUN_AS_NODE=1 exec "$here/../../MacOS/TexPaper" "$here/../app.asar/cli/texpaper.mjs" "$@"

@@ -7,9 +7,12 @@ files:
   - files.js
   - updates.js
   - preload.cjs
+  - job.js
   - build/icon.png
   - from: ../dist
     to: web
+  - from: ../dist-cli
+    to: cli
 electronLanguages: [en-US, en-GB, zh-CN]
 fileAssociations:
   - { ext: texpaper, name: TexPaper paper, description: TexPaper paper, icon: build/paper, role: Editor }
@@ -18,7 +21,8 @@ publish: { provider: github, owner: Zwl20085, repo: ieee-paper-editor, releaseTy
 win:
   target: [{ target: nsis, arch: [x64] }]
   icon: build/icon.ico
-  extraFiles: &texts
+  extraFiles:
+    - { from: bin/texpaper.cmd, to: bin/texpaper.cmd }
     - { from: ../LICENSE, to: LICENSE.txt }
     - { from: ../THIRD_PARTY.md, to: THIRD_PARTY.md }
     - { from: ../public/THIRD_PARTY_NOTICES.txt, to: THIRD_PARTY_NOTICES.txt }
@@ -36,7 +40,12 @@ mac:
   target: [{ target: dir }]
   icon: build/icon.png
   # Loose files beside the program would spoil the signature.
-  extraResources: *texts
+  extraResources:
+    - { from: bin/texpaper, to: bin/texpaper }
+    - { from: ../LICENSE, to: LICENSE.txt }
+    - { from: ../THIRD_PARTY.md, to: THIRD_PARTY.md }
+    - { from: ../public/THIRD_PARTY_NOTICES.txt, to: THIRD_PARTY_NOTICES.txt }
+    - { from: licences, to: licences }
   identity: "-"
   hardenedRuntime: false
   category: public.app-category.productivity

@@ -73,6 +73,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 - **References.** Paste BibTeX and get IEEE-formatted entries.
 - **Word export.** Equations become native Word equations, citations and cross-references become Word fields, and style names and page sizes are modelled on the IEEE Transactions template.
 - **Assist, if you want it.** A separate tab checks for doubled words, unexplained abbreviations and figures you never mention, counts words against the journal's limits, and lists all your changes for the reply to the reviewers. The editor works fully without it.
+- **AI agents and scripts.** A command line and an MCP server come with the app, so an agent such as Claude Code can read a paper, change it, check it and export it. Its edits arrive as tracked changes under its own name. File > Connect an AI agent… shows how, and [docs/agents.md](docs/agents.md) has the details.
 - **Open your own LaTeX.** File > Open reads a `.tex` file or a zipped project. Anything the editor does not know is kept as a LaTeX block.
 
 | Shortcut | Does |
@@ -103,6 +104,8 @@ The app ships one pdfTeX build and one fixed set of TeX files, and dates are lef
 ## Development
 
 `npm test` runs the unit tests, and `npm run build && npm run test:e2e` drives the built app in Chrome. `node scripts/build-tex-bundle.mjs` rebuilds the TeX files and needs a local TeX Live.
+
+The command for agents is in `src/agent/`. `npm run cli` builds it into `dist-cli/texpaper.mjs`, and `npm run build` does so too.
 
 The installed app is in `desktop/`: `npm start` there runs it, `npm test` drives it, and `whats-new.md` holds the text of the next release. When `version` in `desktop/package.json` goes up on main, GitHub Actions builds the installer and leaves a draft release. Installed copies update after someone presses “Publish release” there.
 

@@ -76,7 +76,7 @@ The app ships one pdfTeX build and one fixed set of TeX files, and dates are lef
 - The current rules of IEEE Transactions on Industry Applications could not be read, so that journal uses the general IEEE ones. The journals' logos are not included.
 - An `align` with several numbers is imported as separate equations, one for each number, so they no longer line up with each other.
 - Only packages in the bundle can be used. Chinese, Japanese and Korean text is not supported by the PDF fonts; the status bar warns you.
-- Assist > Read aloud uses the voices of your browser. Some of them are online services, which receive the text that is read.
+- Assist > Read aloud uses only English voices that are installed on your computer, so the text stays there. Without such a voice it says so.
 - It does not open `.docx` files. Pasting from Word keeps headings, lists, tables and bold or italic text.
 
 ## Development

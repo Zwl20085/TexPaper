@@ -1,6 +1,7 @@
 /** The nomenclature: symbols on the left, what they mean on the right. Inside it is a table of two columns, so rows, pasting from Excel and Track Changes work as in any table. A row of one wide heading cell names a group, such as "Parameters". */
 import { Fragment, type Node as PMNode } from 'prosemirror-model';
 import { type Command, type EditorState, Plugin, TextSelection, type Transaction } from 'prosemirror-state';
+import { CellSelection, __pastedCells as pastedCells, selectedRect } from 'prosemirror-tables';
 import { closeHistory } from 'prosemirror-history';
 import { isBook } from './layout';
 import { newId, schema } from './schema';
@@ -66,7 +67,10 @@ const enter: Command = (state, dispatch) => {
 const backspace: Command = (state, dispatch) => { const at = nomenAt(state); if (!at || !state.selection.empty || at.col || state.selection.$from.parentOffset) return false; const t = at.node.child(0), row = t.child(at.row); if (!blank(row) || t.childCount < 2) return false; const tr = state.tr.delete(at.rowPos, at.rowPos + row.nodeSize); dispatch?.(cursor(tr, at.row ? at.rowPos - 1 : at.rowPos + 1, !!at.row)); return true; };
 export const nomenPlugin = (auto: () => boolean) => new Plugin({
   appendTransaction: (trs, _o, s) => (trs.some((t) => t.docChanged) ? repair(s) : null),
-  props: { handleKeyDown(v, e) {
+  props: { handlePaste(v, _e, slice) {
+    // Rows cut or copied in the paper itself: a pair is a symbol with its meaning, whatever cell the cursor is in.
+    if (!nomenAt(v.state)) return false; const got = pastedCells(slice); if (!got || got.width < 2) return false; return addSymbols(got.rows.map((r) => [...r.content]), true)(v.state, v.dispatch);
+  }, handleKeyDown(v, e) {
     if (e.ctrlKey || e.metaKey || e.altKey || v.composing || !nomenAt(v.state)) return false; if (e.key === 'Backspace' && !e.shiftKey) return backspace(v.state, v.dispatch); if (e.shiftKey || e.key !== 'Enter' && e.key !== 'Tab') return false;
     tidySymbol(auto, v.state, v.dispatch); return e.key === 'Enter' && enter(v.state, v.dispatch);
   } },
@@ -92,16 +96,21 @@ export const goNomen: Command = (state, dispatch) => {
 const SYM = /symbol|notation|variable|符号|变量/i, HEAD = /symbol|notation|variable|parameter|quantity|description|meaning|definition|name|符号|变量|参数|含义|说明|描述|名称/i, UNIT = /^\s*(units?|单位)\b/i;
 /** A table that lists symbols, for example one pasted from Word, becomes a nomenclature. */
 const tidied = (ps: readonly PMNode[]) => ps.map((p) => { const c = neat(p); return c ? para(Fragment.from(c)) : p; });
-function fromRows(rows: readonly PMNode[]): PMNode[] {
-  const first = rows[0].children, head = rows.length > 1 && first.some((c) => HEAD.test(c.textContent)) && first.every((c) => c.type === N.table_header || HEAD.test(c.textContent) || UNIT.test(c.textContent) || blank(c)), swap = head && first.length > 1 && !SYM.test(first[0].textContent) && SYM.test(first[1].textContent), unit = head ? first.findIndex((c) => UNIT.test(c.textContent)) : -1;
+function fromRows(rows: readonly PMNode[], own = false): PMNode[] {
+  const first = rows[0].children, head = !own && rows.length > 1 && first.length > 1 && first.some((c) => HEAD.test(c.textContent)) && first.every((c) => c.type === N.table_header || HEAD.test(c.textContent) || UNIT.test(c.textContent) || blank(c)), swap = head && first.length > 1 && !SYM.test(first[0].textContent) && SYM.test(first[1].textContent), unit = head ? first.findIndex((c) => UNIT.test(c.textContent)) : -1;
   return (head ? rows.slice(1) : rows).filter((r) => !blank(r)).map((r) => {
     let c = r.children; if (c.length === 1) return c[0].attrs.colspan > 1 ? groupRow(c[0].children, r.attrs.tc) : symbolRow(tidied(c[0].children), [], r.attrs.tc); const u = unit > 1 && c.length === first.length && !blank(c[unit]) ? c[unit] : null; c = c.filter((_x, i) => unit < 2 || c.length !== first.length || i !== unit); if (swap) c = [c[1], c[0], ...c.slice(2)];
     let text = joined(c.slice(1)); if (u) { const l = text.at(-1) ?? para(); text = [...text.slice(0, -1), para(l.content.append(Fragment.from(schema.text(l.content.size ? ' (' : '('))).append(joined([u])[0].content).append(Fragment.from(schema.text(')'))))]; } return symbolRow(tidied(c[0].children), text, r.attrs.tc);
   });
 }
+/** With cells selected that hold nothing, as after cutting them, whole rows come in for theirs. */
+const emptied = (cells: PMNode[][], own: boolean): Command => (state, dispatch) => {
+  const s = state.selection; if (!(s instanceof CellSelection) || s.$anchorCell.node(-2).type !== N.nomenclature) return false; const r = selectedRect(state), t = r.table.children, old = t.slice(r.top, r.bottom); if (!old.every((x) => blank(x) && !x.attrs.tc)) return false;
+  const rows = fromRows(cells.map((c) => N.table_row.create(null, c)), own); if (!rows.length) return false; if (!dispatch) return true; const size = (l: readonly PMNode[]) => l.reduce((a, x) => a + x.nodeSize, 0), from = r.tableStart + size(t.slice(0, r.top)); const tr = state.tr.replaceWith(from, from + size(old), rows); dispatch(cursor(tr, from + size(rows) - 1, true)); return true;
+};
 /** Rows of cells pasted at the caret come in as new symbols. Nothing that was there is lost. */
-export const addSymbols = (cells: PMNode[][]): Command => (state, dispatch) => {
-  const at = nomenAt(state); if (!at || !(state.selection instanceof TextSelection)) return false; const rows = fromRows(cells.map((c) => N.table_row.create(null, c))); if (!rows.length) return false; if (!dispatch) return true;
+export const addSymbols = (cells: PMNode[][], own = false): Command => (state, dispatch) => {
+  const at = nomenAt(state); if (!at || !(state.selection instanceof TextSelection)) return emptied(cells, own)(state, dispatch); const rows = fromRows(cells.map((c) => N.table_row.create(null, c)), own); if (!rows.length) return false; if (!dispatch) return true;
   const row = at.node.child(0).child(at.row), end = at.rowPos + row.nodeSize, from = blank(row) && !row.attrs.tc ? at.rowPos : end; const tr = state.tr.replaceWith(from, end, rows); dispatch(cursor(tr, from + rows.reduce((a, r) => a + r.nodeSize, 0) - 1, true)); return true;
 };
 /** "V_dc  DC-link voltage": the symbol ends at a tab, at a wide gap, at a sign, or at the first space. */

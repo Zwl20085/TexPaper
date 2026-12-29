@@ -5,8 +5,8 @@ const last = async () => (await body()).at(-1), write = async (x, want) => { awa
 
 await step('[AF1] a sentence begins with a capital, i becomes I, no space before a comma', async () => { await write('i think the converter works , and i have tested it . the loss is low, e.g. in Fig. 3 and by Smith et al. here. three-phase ', 'I think the converter works, and I have tested it. The loss is low, e.g. in Fig. 3 and by Smith et al. here. Three-phase '); });
 await step('[AF2] Ctrl+Z takes back the correction, keeps the typed text, and it stays so', async () => {
-  await type('i '); is(await last(), 'paragraph: I '); await K('Control+z'); is(await last(), 'paragraph: i '); await K('Backspace'); await type(' is the current '); is(await last(), 'paragraph: i is the current ');
-  await K('Control+z'); is(await last(), 'paragraph: i ');
+  await type('gain '); is(await last(), 'paragraph: Gain '); await K('Control+z'); is(await last(), 'paragraph: gain '); await K('Backspace'); await type(' is high '); is(await last(), 'paragraph: gain is high ');
+  await K('Control+z'); is(await last(), 'paragraph: gain ');
 });
 await step('[AF3] Enter ends a word too', async () => { await type('yes .'); await K('Enter'); await type('it works'); await K('Enter'); is((await body()).slice(-3), ['paragraph: Yes.', 'paragraph: It works', 'paragraph: ']); });
 await step('[AF4] “where” after an equation stays small', async () => { await put([p('The voltage is'), eq('v=Ri'), p()]); await write('where the current is ', 'where the current is '); });

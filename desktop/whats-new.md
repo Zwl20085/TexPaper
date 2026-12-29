@@ -1,4 +1,5 @@
 - **No lost text when you cut and paste**: select all, cut and paste brings back the whole paper, and a passage with equations, tables or figures keeps them when it goes into a caption, a cell, a footnote or a reference.
+- **An equation stays when you go on typing**: the letter typed right after inserting an equation no longer takes its place.
 - Dragging text, arranging figures with several pictures, and choosing a font color are easier.
 - Nomenclature: rows pasted from Excel or Word keep symbol and meaning apart, and meanings are set left.
 - The finished page and the editing page agree better: the first-page footnote stands at the foot of the left column. In Word files, a formula alone in its paragraph stays in the line.

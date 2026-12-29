@@ -297,7 +297,9 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         const cap = pos === capAt ? dropCapOf(n) : null; const f = n.attrs; let xml: string;
         const spacing = [f.before != null && `w:before="${tw(f.before)}"`, f.after != null && `w:after="${tw(f.after)}"`, f.line && (/pt$/.test(f.line) ? `w:line="${tw(parseFloat(f.line))}" w:lineRule="exact"` : `w:line="${Math.round(252 * Number(f.line))}" w:lineRule="auto"`)].filter(Boolean).join(' ');
         const flush = isContinuation(prev, n) || book && prev?.type.name === 'heading' || cap || f.align === 'center' || f.align === 'right'; const ind = f.indent != null ? tw(f.indent) : flush ? 0 : null;
-        const fmt = (hasFormat(n) && spacing ? `<w:spacing ${spacing}/>` : '') + (ind != null ? `<w:ind w:firstLine="${ind}"/>` : '') + (f.align ? `<w:jc w:val="${f.align === 'justify' ? 'both' : f.align}"/>` : '');
+        // A first paragraph of one line leaves room for the second line of its large letter.
+        const lone = cap && f.after == null && n.content.size < 46 && !n.textContent.includes('\n') ? 'w:after="240"' : '', gap = [hasFormat(n) ? spacing : '', lone].filter(Boolean).join(' ');
+        const fmt = (gap ? `<w:spacing ${gap}/>` : '') + (ind != null ? `<w:ind w:firstLine="${ind}"/>` : '') + (f.align ? `<w:jc w:val="${f.align === 'justify' ? 'both' : f.align}"/>` : '');
         if (cap) {
           const mk = n.firstChild!.marks.find((m) => m.type.name === 'ins'); const let1 = run(cap.letter, '<w:b/><w:position w:val="-3"/><w:sz w:val="56"/>'); const word = run(cap.upper ? cap.rest.toUpperCase() : cap.rest); const t = (x: string) => (mk ? track(x, { kind: 'ins', author: mk.attrs.author, date: mk.attrs.date }) : x);
           body.push(`<w:p><w:pPr><w:pStyle w:val="Text"/><w:keepNext/><w:framePr w:dropCap="drop" w:lines="2" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/><w:spacing w:line="480" w:lineRule="exact"/><w:ind w:firstLine="0"/></w:pPr>${t(let1)}</w:p>`);

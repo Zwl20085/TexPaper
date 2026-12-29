@@ -4,7 +4,7 @@ import { h, icon } from './dom';
 
 export interface Item { label: string; icon?: IconNode; text?: string; tip?: string; big?: boolean; run: (el: HTMLElement) => void; active?: (s: EditorState) => boolean; enabled?: (s: EditorState) => boolean; cls?: string }
 export type Entry = Item | { select: [string, string][]; value: (s: EditorState) => string; run: (v: string) => void; label: string; /** Sits in a row of small buttons. */ inline?: boolean; enabled?: (s: EditorState) => boolean } | { gallery: { id: string; label: string; cls: string; tip?: string }[]; value: (s: EditorState) => string; run: (v: string) => void } | 'break';
-export interface Group { name: string; items: Entry[]; /** The small button in the lower right corner, which opens the full dialog. */ more?: { tip: string; run: () => void } }
+export interface Group { name: string; items: Entry[]; when?: (s: EditorState) => boolean; /** The small button in the lower right corner, which opens the full dialog. */ more?: { tip: string; run: () => void } }
 export interface Tab { id: string; name: string; groups: Group[]; when?: (s: EditorState) => boolean }
 
 export class Ribbon {
@@ -24,7 +24,7 @@ export class Ribbon {
     const inner = h('div', { class: 'inner' }, h('div', { class: 'gi' }, ...this.items(tab, g.items)), h('div', { class: 'gn' }, h('span', {}, g.name), g.more && h('button', { type: 'button', class: 'more', title: g.more.tip, 'aria-label': g.more.tip, onclick: g.more.run }, icon(ArrowDownRight, 12))));
     const first = g.items.find((x): x is Item => typeof x === 'object' && 'icon' in x && !!x.icon);
     const fold = h('button', { type: 'button', class: 'big fold', title: g.name, 'aria-label': `${g.name} group`, 'aria-haspopup': 'true', onclick: () => (el.classList.contains('drop') ? this.shut?.() : this.drop(el, inner)) }, first ? icon(first.icon!, 26) : h('span', { class: 'aa' }, 'Aa'), h('span', {}, g.name, icon(ChevronDown, 11) as unknown as Node));
-    const el = h('div', { class: 'group' }, fold, inner); return el;
+    const el = h('div', { class: 'group' }, fold, inner); if (g.when) this.upd.push({ tab, f: (s) => { const off = !g.when!(s); if (el.hidden !== off) { el.hidden = off; this.fit(); } } }); return el;
   }
   private shut: (() => void) | null = null;
   /** Opens a folded group below its button. */

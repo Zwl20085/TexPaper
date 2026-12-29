@@ -33,8 +33,8 @@ export function bookNumbering(doc: PMNode): Numbering {
     switch (n.type.name) {
       case 'text': return false;
       case 'heading': {
-        const { level, id, style } = n.attrs; if (style === 'part') { const num = roman(++part); headings.set(pos, `Part ${num}`); put(id, { kind: 'sec', num, pos, text: n.textContent, word: 'Part' }); return true; }
-        if (level === 1) refs.push({ from: pos, ids: [], targets: new Map() });
+        const { level, id, style } = n.attrs; if (level === 1) refs.push({ from: pos, ids: [], targets: new Map() });
+        if (style === 'part') { const num = roman(++part); headings.set(pos, `Part ${num}`); put(id, { kind: 'sec', num, pos, text: n.textContent, word: 'Part' }); return true; }
         if (style === 'star') { headings.set(pos, ''); sig.push('*' + level); return true; }
         let num: string;
         if (level === 1) { if (style === 'appendix' || app) app++; else chap++; h.fill(0); fig = tab = eq = alg = 0; num = top(); } else { h[level - 1]++; for (let i = level; i < 4; i++) h[i] = 0; num = [top(), ...h.slice(1, level)].join('.'); }

@@ -21,10 +21,10 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 \def\labelenumi{\theenumi)}\def\labelenumii{\theenumii)}\def\labelenumiii{\theenumiii)}
 \def\bk@app{\appendixname}
 % Chapter number above the title, both flush left.
-\def\@makechapterhead#1{{\parindent\z@\raggedright\hyphenpenalty\@M\normalfont\bfseries
+\def\@makechapterhead#1{{\def\baselinestretch{1}\parindent\z@\raggedright\hyphenpenalty\@M\normalfont\bfseries
 \ifnum\c@secnumdepth>\m@ne\if@mainmatter\Large\ifx\@chapapp\bk@app\appendixname\space\fi\thechapter\par\nobreak\vskip 10\p@\fi\fi
 \interlinepenalty\@M\huge #1\par\nobreak\vskip 28\p@}}
-\def\@makeschapterhead#1{{\parindent\z@\raggedright\hyphenpenalty\@M\normalfont\bfseries\interlinepenalty\@M\huge #1\par\nobreak\vskip 28\p@}}
+\def\@makeschapterhead#1{{\def\baselinestretch{1}\parindent\z@\raggedright\hyphenpenalty\@M\normalfont\bfseries\interlinepenalty\@M\huge #1\par\nobreak\vskip 28\p@}}
 \renewcommand\section{\@startsection{section}{1}{\z@}{-3ex \@plus -1ex \@minus -.2ex}{1.4ex \@plus.2ex}{\normalfont\large\bfseries\raggedright}}
 \renewcommand\subsection{\@startsection{subsection}{2}{\z@}{-2.6ex\@plus -1ex \@minus -.2ex}{1ex \@plus .2ex}{\normalfont\normalsize\bfseries\raggedright}}
 \renewcommand\subsubsection{\@startsection{subsubsection}{3}{\z@}{-2.2ex\@plus -1ex \@minus -.2ex}{.8ex \@plus .2ex}{\normalfont\normalsize\bfseries\itshape\raggedright}}
@@ -44,7 +44,7 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 % References that no chapter cites, and the description of the book: kept in this file, not printed.
 \newenvironment{sparerefs}{\setbox\z@\vbox\bgroup\let\bibitem\@gobble}{\egroup}
 \newenvironment{abstract}{\setbox\z@\vbox\bgroup}{\egroup}\newenvironment{IEEEkeywords}{\setbox\z@\vbox\bgroup}{\egroup}
-\newcommand{\aboutauthors}{\unnumchapter{About the Author}}
+\newcommand{\aboutauthors}{\unnumchapter{About the Author}}\newcommand{\abouttheauthors}{\unnumchapter{About the Authors}}
 \newenvironment{IEEEbiography}[2][]{\par\medskip\noindent\begin{minipage}[t]{1.1in}\vspace{0pt}#1\end{minipage}\hfill\begin{minipage}[t]{\dimexpr\linewidth-1.2in\relax}\vspace{0pt}\textbf{#2} }{\end{minipage}\par\bigskip}
 \newenvironment{IEEEbiographynophoto}[1]{\par\medskip\noindent\textbf{#1} }{\par\bigskip}
 % \ixpages{1,4,9}: the pages of the marks ix:1, ix:4 and ix:9, each page once.

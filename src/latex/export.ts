@@ -206,7 +206,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   let appendix = false, main = false;
   /** In a book the levels move up by one: chapter, section, subsection, subsubsection. */
   function bookHeading(n: PMNode, pos: number): string {
-    const { level, style } = n.attrs, text = inline(n); let pre = ''; if (level === 1 && style !== 'part') refNo = num.refs!.findIndex((r) => r.from === pos);
+    const { level, style } = n.attrs, text = inline(n); let pre = ''; if (level === 1) refNo = num.refs!.findIndex((r) => r.from === pos);
     if (level === 1 && !main && !opts.only && style !== 'star') { main = true; pre = '\\mainmatter\n'; }
     if (style === 'appendix' && !appendix) { appendix = true; pre += '\\appendix\n'; }
     if (style === 'part') return `${pre}\\part{${text}}\n${label(n.attrs.id)}`; if (level === 1 && style === 'star') return `${pre}\\unnumchapter{${text}}`;
@@ -308,14 +308,14 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       if (first.type.name === 'heading' && ['star', 'part'].includes(first.attrs.style)) doc.forEach((n, p) => { if (p >= part!.from) return; if (n.type.name === 'heading' && n.attrs.level === 1 && !['star', 'part'].includes(n.attrs.style)) { lead.fig = lead.tab = lead.eq = 0; } else if (n.type.name === 'figure') lead.fig++; else if (n.type.name === 'table_block') lead.tab++; else if (n.type.name === 'equation' && n.attrs.numbered) lead.eq++; });
       push(`${main ? '\\mainmatter' : '\\frontmatter'}\n${appendix ? '\\appendix\n' : ''}\\setcounter{part}{${h[1]}}\\setcounter{chapter}{${h[0]}}\\setcounter{page}{${part!.page}}${lead.fig ? `\\setcounter{figure}{${lead.fig}}` : ''}${lead.tab ? `\\setcounter{table}{${lead.tab}}` : ''}${lead.eq ? `\\setcounter{equation}{${lead.eq}}` : ''}`);
     }
-    let bios = false; const close = () => { const s = refList(refNo); if (s) push(s); };
+    let bios = false, people = 0; doc.forEach((n) => { if (n.type.name === 'biography' && (n.textContent.trim() || n.attrs.photo)) people++; }); const close = () => { const s = refList(refNo); if (s) push(s); };
     doc.forEach((n, o, i) => {
       if (i < 5 || !has(o)) return; const k = n.type.name;
       if (k === 'heading' && n.attrs.level === 1 && !(part && o === part.from)) close();
       if (k === 'bibliography') { if (!part) { close(); const s = refList(0, true); if (s) push(s, o); } }
       else if (k === 'biography') {
         if (!n.textContent.trim() && !n.attrs.photo) return; const env = n.attrs.photo ? 'IEEEbiography' : 'IEEEbiographynophoto', opt = n.attrs.photo ? `[{\\includegraphics[width=1in,height=1.25in,clip,keepaspectratio]{figures/${n.attrs.photo}}}]` : '';
-        push(`${bios ? '' : '\\aboutauthors\n'}\\begin{${env}}${opt}{${inline(n.child(0))}}\n${inline(n.child(1))}\n\\end{${env}}\n`, o); bios = true;
+        push(`${bios ? '' : people > 1 ? '\\abouttheauthors\n' : '\\aboutauthors\n'}\\begin{${env}}${opt}{${inline(n.child(0))}}\n${inline(n.child(1))}\n\\end{${env}}\n`, o); bios = true;
       } else {
         const s = block(n, o); if (!s) return; const next = i + 1 < doc.childCount ? doc.child(i + 1) : null, plain = !s.startsWith('\\begin{parfmt}');
         push(s + (opts.trace && k === 'heading' && n.attrs.level === 1 ? `\n\\typeout{TEXPAPER ${o} \\arabic{page}}` : '') + (next && plain && (next.type.name === 'equation' && !next.attrs.tc && k === 'paragraph' || isContinuation(n, next)) ? '' : '\n'), o);

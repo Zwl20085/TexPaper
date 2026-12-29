@@ -1,6 +1,7 @@
 import { Fragment, type Mark, type Node as PMNode } from 'prosemirror-model';
 import { schema, newId, type Change, type FigImage } from '../schema';
 import { accents, commandChars, fromGreekKeys, mathChars } from './chars';
+import { citesAt, citeText, computeNumbering, refText } from '../numbering';
 import { DEFAULT_LAYOUT, slim, splitJournal, type Layout } from '../layout';
 
 const N = schema.nodes, M = schema.marks;
@@ -57,7 +58,7 @@ export const safeKey = (k: string) => k.trim().replace(/[\\{}%#~^$&,\s]+/g, '-')
 const SWITCH: Record<string, () => Mark> = { bf: STYLE.textbf, bfseries: STYLE.textbf, it: STYLE.textit, itshape: STYLE.textit, em: STYLE.textit, tt: STYLE.texttt, ttfamily: STYLE.texttt };
 const TRANSPARENT = new Set(['mbox', 'hbox', 'textrm', 'textnormal', 'text', 'protect', 'centerline']);
 const IGNORED = new Set(['centering', 'noindent', 'indent', 'small', 'footnotesize', 'scriptsize', 'normalsize', 'large', 'Large', 'tiny', 'maketitle', 'newpage', 'clearpage', 'IEEEpeerreviewmaketitle',
-  'hfill', 'hfil', 'vfill', 'smallskip', 'medskip', 'bigskip', 'balance', 'relax', 'leavevmode', 'par', 'rm', 'normalfont', 'upshape', 'mdseries', 'raggedright', 'raggedleft', 'arraybackslash', 'allowbreak', 'unskip', 'ignorespaces', 'selectfont', 'sloppy', 'IEEEQED', 'suppressfloats', 'frontmatter', 'mainmatter', 'backmatter', 'tableofcontents', 'listoffigures', 'listoftables', 'aboutauthors', 'printindex', 'makeindex', 'break', 'nobreak', '/']);
+  'hfill', 'hfil', 'vfill', 'smallskip', 'medskip', 'bigskip', 'balance', 'relax', 'leavevmode', 'par', 'rm', 'normalfont', 'upshape', 'mdseries', 'raggedright', 'raggedleft', 'arraybackslash', 'allowbreak', 'unskip', 'ignorespaces', 'selectfont', 'sloppy', 'IEEEQED', 'suppressfloats', 'frontmatter', 'mainmatter', 'backmatter', 'tableofcontents', 'listoffigures', 'listoftables', 'aboutauthors', 'abouttheauthors', 'printindex', 'makeindex', 'break', 'nobreak', '/']);
 const IGNORED_ARG = new Set(['vspace', 'hspace', 'vskip', 'pagestyle', 'thispagestyle', 'bibliographystyle', 'label', 'pagenumbering', 'IEEEoverridecommandlockouts', 'enlargethispage', 'hyphenation']);
 
 export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNode[] {
@@ -126,7 +127,7 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
       }
       push(N.crossref.create({ target: g, bare, sub: sf?.[1] ?? '' })); i = e; continue;
     }
-    if (cmd === 'footnote') { const [g, e] = arg(s, i); push(N.footnote.create({ text: subText(g) })); i = e; continue; }
+    if (cmd === 'footnote') { const [g, e] = arg(s, i); push(N.footnote.create({ text: subText(g, true) })); i = e; continue; }
     if (cmd === 'url' || cmd === 'nolinkurl' || cmd === 'path') { const [g, e] = arg(s, i); buf += g.replace(/\\([_%#&~])/g, '$1'); i = e; continue; }
     if (cmd === 'href') { const [, e1] = arg(s, i); const [g, e] = arg(s, e1); sub(g, cur); i = e; continue; }
     if (TRANSPARENT.has(cmd)) { if (s[i] === '{') { const [g, e] = arg(s, i); sub(g, cur); i = e; } continue; }
@@ -261,7 +262,8 @@ function caption(body: string, labels: Map<string, string>, prefix: string) {
   for (const m of body.matchAll(/(\\index\{(?:[^{}]|\{[^{}]*\})*\})\\label\{ix:\d+\}/g)) content = content.append(Fragment.fromArray(inlineFromLatex(m[1])));
   return { id, content };
 }
-const subText = (t: string) => inlineFromLatex(t.replace(/\\label\s*\{[^}]*\}/g, '')).map((n) => (n.isText ? n.text : n.type.name === 'inline_math' ? `$${n.attrs.latex}$` : '')).join('').replaceAll(SPACE, ' ').trim();
+/** Notes are plain text: what they point at is held as \uE000…\uE001 until everything has its number. */
+const subText = (t: string, refs = false) => inlineFromLatex(t.replace(/\\label\s*\{[^}]*\}/g, '')).map((n) => (n.isText ? n.text : n.type.name === 'inline_math' ? `$${n.attrs.latex}$` : refs && n.type.name === 'crossref' ? `\uE000${n.attrs.bare ? 'b' : 'r'}${n.attrs.sub ? `(${n.attrs.sub})` : ''}|${n.attrs.target}\uE001` : refs && n.type.name === 'citation' ? `\uE000c|${n.attrs.ids.join()}\uE001` : '')).join('').replaceAll(SPACE, ' ').trim();
 function figureNode(body: string, wide: boolean, labels: Map<string, string>, asset: (p: string) => string): PMNode | null {
   if (/\\begin\{(tikzpicture|algorithm|tabular)/.test(body) || !/\\includegraphics/.test(body) && body.replace('\\fbox{\\rule{0pt}{1in}\\hspace{2in}}', '').replace(/\\(caption|label)\b\s*(\[[^\]]*\])?\{([^{}]|\{([^{}]|\{[^{}]*\})*\})*\}|\\\w+|\[\w+\]/g, '').trim()) return null;
   const cap = caption(body, labels, 'fig'); const images: FigImage[] = []; const full = wide ? 516 : 252;
@@ -397,7 +399,13 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const head = front.map(remap), main = content.map(remap);
   if (wantBib && !bibitems.length && opts.bib) bibitems.push(...opts.bib([...new Set(cited)]));
   const l = slim(setup); const attrs = { ...(Object.keys(l).length ? { layout: l } : {}), ...(journal || mb || book ? { journal } : {}), ...(mb || book ? { issue } : {}), running, preamble };
-  return N.doc.create(attrs, [...head, ...main, N.bibliography.create(null, bibitems), ...bios.map(remap)]);
+  const made = N.doc.create(attrs, [...head, ...main, N.bibliography.create(null, bibitems), ...bios.map(remap)]);
+  let held = false; made.descendants((n) => { if (n.type.name === 'footnote' && n.attrs.text.includes('\uE000')) held = true; return !held; }); if (!held) return made;
+  const num = computeNumbering(made); const fill = (n: PMNode, pos: number): PMNode => {
+    if (n.type.name === 'footnote') return N.footnote.create({ text: n.attrs.text.replace(/\uE000([brc])([^|]*)\|([^\uE001]*)\uE001/g, (_m: string, k: string, sf: string, id: string) => (k === 'c' ? citeText(id.split(','), citesAt(num, pos)) : refText(num.targets.get(labels.get(id) ?? id), k === 'b') + sf)) }, null, n.marks);
+    if (n.isLeaf) return n; const kids: PMNode[] = []; n.forEach((c, o) => kids.push(fill(c, pos + 1 + o))); return n.copy(Fragment.fromArray(kids));
+  };
+  return fill(made, -1);
 }
 function matchEnd(s: string, i: number, env: string): number {
   const o = `\\begin{${env}}`, c = `\\end{${env}}`; let d = 1;

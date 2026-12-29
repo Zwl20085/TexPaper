@@ -24,6 +24,8 @@ button, input, select, textarea { font: inherit; color: inherit; } button { curs
 .page:is([data-look=tie], [data-look=tii]) :is(.pf-title, .pf-authors, .pf-abstract, .pf-keywords, .pf-thanks, .hd1, .hd2, figcaption, .sheets, .bio) { font-family: var(--mk), Helvetica, Arial, "Liberation Sans", sans-serif; } .page:is([data-look=tie], [data-look=tii]) .sheets { font-family: var(--mk), Helvetica, Arial, "Liberation Sans", sans-serif; } .page[data-look=tii] :is(.pf-title, .hd1) { color: #004393; }
 
 /* A book: one column, Wiley's text block, chapters on new pages. */
+.page[data-look=book] .doc .hd + p { text-indent: 0; }
+.group[hidden] { display: none !important; }
 .onech > :not(.ch-on, .ch-on ~ *), .onech > .ch-off, .onech > .ch-off ~ * { display: none !important; }
 /* The whole book, or a very long chapter, is one long column without page breaks. */
 .page[data-look=book]:not(.web) .doc.flow { background: #fff; columns: auto; column-count: auto; height: auto; } .allch > * { content-visibility: auto; contain-intrinsic-size: auto 60pt; } .allch > .hd1 { margin-top: 60pt; }

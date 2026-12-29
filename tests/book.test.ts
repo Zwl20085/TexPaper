@@ -75,7 +75,13 @@ describe('books', () => {
     expect(sections(doc, num).map((s) => `${s.kind}:${s.label}:${s.title}`)).toEqual(['front::Title page', 'chapter::Preface', 'part:Part I:Basics', 'chapter:1:Introduction', 'chapter:2:Control', 'chapter:Appendix A:Proofs', 'end::References and author']);
   });
   it('typesets one chapter with the numbers of the whole book', () => {
-    const s = sections(doc, num)[4]; const t = toLatex(doc, { only: { from: s.from, to: s.to, page: 9 } }).tex; expect(t).toContain('\\setcounter{chapter}{1}\\setcounter{page}{9}'); expect(t).toContain('ch3@a'); expect(t).not.toContain('Thanks to all');
+    const s = sections(doc, num)[4]; const t = toLatex(doc, { only: { from: s.from, to: s.to, page: 9 } }).tex; expect(t).toContain('\\setcounter{chapter}{1}\\setcounter{page}{9}'); expect(t).toContain('ch4@a'); expect(t).not.toContain('Thanks to all');
+  });
+  it('keeps the numbers a note points at', () => {
+    const notes: string[] = []; parseLatex(SRC.replace('Text with $x$.', 'Text\\footnote{See Section~\\ref{s211}, \\eqref{e3} and \\cite{a}.}. \\cite{b,a}')).descendants((n) => { if (n.type.name === 'footnote') notes.push(n.attrs.text); }); expect(notes).toEqual(['See Section 2.1.1, (A.1) and [2].']);
+  });
+  it('prints the references of a chapter before a part once', () => {
+    const t = toLatex(parseLatex(SRC.replace('\\chapter{Control}', '\\part{More}\\label{p2}\n\\chapter{Control}'))).tex; expect(t.match(/begin\{thebibliography\}/g)!.length).toBe(2);
   });
   it('makes a new book', () => { const b = blankBook(); b.check(); parseLatex(toLatex(b).tex).check(); });
 });

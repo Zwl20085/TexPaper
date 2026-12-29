@@ -234,9 +234,10 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   /** A field that Word fills in itself; the lines shown until then come from here. */
   const filled = (code: string, lines: string[]) => { const b = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> ${code} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`, e = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'; if (!lines.length) lines = [PARA('Text', '')]; lines[0] = lines[0].replace('</w:pPr>', () => '</w:pPr>' + b); lines.push(PARA('Text', e)); return lines.join(''); };
   const plainHead = (t: string, toc = true) => PARA('Heading1', run(t), '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' + (toc ? '' : '<w:outlineLvl w:val="9"/>'));
+  const plainInline = (n: PMNode) => { const a: PMNode[] = []; n.forEach((c) => { if (c.type.name !== 'index_mark' && c.type.name !== 'footnote') a.push(c); }); return a; };
   if (book) {
     body.push(PARA('Authors', inline(child(1)) + thanksRef)); endSect({ plain: true });
-    const lines: string[] = []; for (const [pos, label] of num.headings) { const n = doc.nodeAt(pos)!, lv = n.attrs.level as number; if (lv > 3) continue; const name = mark(n.attrs.id || `h${pos}`); lines.push(PARA(`TOC${lv}`, `<w:hyperlink w:anchor="${name}">${run(`${label.trim()}${label.trim() ? ' ' : ''}${n.textContent}`)}<w:r><w:tab/></w:r>${field(`PAGEREF ${name} \\h`, ' ')}</w:hyperlink>`)); }
+    const lines: string[] = []; for (const [pos, label] of num.headings) { const n = doc.nodeAt(pos)!, lv = n.attrs.level as number; if (lv > 3) continue; const name = mark(n.attrs.id || `h${pos}`); lines.push(PARA(`TOC${lv}`, `<w:hyperlink w:anchor="${name}">${run(`${label.trim()}${label.trim() ? ' ' : ''}`)}${inline(n.type.create(n.attrs, plainInline(n)))}<w:r><w:tab/></w:r>${field(`PAGEREF ${name} \\h`, ' ')}</w:hyperlink>`)); }
     body.push(plainHead('Contents', false)); body.push(filled('TOC \\o "1-3" \\h \\z \\t "Part Title,1,Reference Head,2"', lines));
   }
 
@@ -272,8 +273,9 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
       case 'heading': {
         if (book && n.attrs.level === 1) {
           endChapter(); endSect(); if (n.attrs.style !== 'star') main = true;
+          chap = num.refs!.findIndex((r) => r.from === pos); citing = citesAt(num, pos + 1); open = true;
           if (n.attrs.style === 'part') { byName = false; body.push(markChange(PARA('PartTitle', bookmark(mark(n.attrs.id || `h${pos}`), inline(n))), n.attrs.tc)); break; }
-          chap = num.refs!.findIndex((r) => r.from === pos); citing = citesAt(num, pos + 1); open = true; starred = n.attrs.style === 'star'; if (!starred) for (const k of Object.keys(last)) last[k] = 0;
+          starred = n.attrs.style === 'star'; if (!starred) for (const k of Object.keys(last)) last[k] = 0;
           // The running head of odd pages is the section, where one starts soon enough to be this chapter's own.
           byName = false; for (let j = i + 1, text = 0; j < doc.childCount && text < 1800; j++) { const x = doc.child(j); if (x.type.name === 'heading') { byName = x.attrs.level === 2; break; } if (x.type.name === 'bibliography') break; text += x.textContent.length + (x.isTextblock ? 0 : 900); }
         }
@@ -289,7 +291,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         if (isSpare(doc, i)) break;
         const cap = pos === capAt ? dropCapOf(n) : null; const f = n.attrs; let xml: string;
         const spacing = [f.before != null && `w:before="${tw(f.before)}"`, f.after != null && `w:after="${tw(f.after)}"`, f.line && (/pt$/.test(f.line) ? `w:line="${tw(parseFloat(f.line))}" w:lineRule="exact"` : `w:line="${Math.round(252 * Number(f.line))}" w:lineRule="auto"`)].filter(Boolean).join(' ');
-        const flush = isContinuation(prev, n) || cap || f.align === 'center' || f.align === 'right'; const ind = f.indent != null ? tw(f.indent) : flush ? 0 : null;
+        const flush = isContinuation(prev, n) || book && prev?.type.name === 'heading' || cap || f.align === 'center' || f.align === 'right'; const ind = f.indent != null ? tw(f.indent) : flush ? 0 : null;
         const fmt = (hasFormat(n) && spacing ? `<w:spacing ${spacing}/>` : '') + (ind != null ? `<w:ind w:firstLine="${ind}"/>` : '') + (f.align ? `<w:jc w:val="${f.align === 'justify' ? 'both' : f.align}"/>` : '');
         if (cap) {
           const mk = n.firstChild!.marks.find((m) => m.type.name === 'ins'); const let1 = run(cap.letter, '<w:b/><w:position w:val="-3"/><w:sz w:val="56"/>'); const word = run(cap.upper ? cap.rest.toUpperCase() : cap.rest); const t = (x: string) => (mk ? track(x, { kind: 'ins', author: mk.attrs.author, date: mk.attrs.date }) : x);
@@ -311,7 +313,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         if (n.childCount) body.push(PARA('ReferenceHead', run('References')));
         n.forEach((b) => { flush(); used += rough(b, 62) * 0.8; body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b)))); }); break;
       case 'biography': {
-        if (book) { if (!n.textContent.trim() && !n.attrs.photo) break; if (prev?.type.name !== 'biography' || !bios) { bios = true; endSect(); byName = false; body.push(plainHead('About the Author')); } }
+        if (book) { if (!n.textContent.trim() && !n.attrs.photo) break; if (prev?.type.name !== 'biography' || !bios) { bios = true; endSect(); byName = false; body.push(plainHead(doc.children.filter((x) => x.type.name === 'biography' && x.textContent.trim()).length > 1 ? 'About the Authors' : 'About the Author')); } }
         const ph = n.attrs.photo ? image(n.attrs.photo, 1440, 1800) : null; let pic = '';
         if (ph) { const [ext, rest] = ph.xml.split('|'); pic = `<w:r><w:drawing><wp:anchor distT="0" distB="45720" distL="0" distR="114300" simplePos="0" relativeHeight="${251658240 + pos}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>left</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>${ext}<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/>${rest}</wp:anchor></w:drawing></w:r>`; }
         body.push(PARA('Biography', pic + inline(n.child(0), '<w:b/>') + run(' ') + inline(n.child(1)))); break;

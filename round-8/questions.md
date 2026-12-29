@@ -14,3 +14,13 @@
 5. Running heads: chapter title on even pages, section title on odd pages, none on the first page of a chapter?
 
 Please send the PDF that Word saves of both files, and a list of what differs.
+
+## machine-book.docx (`machine-book-latex.pdf` shows how it should look), optional
+
+The results of `trial-book.docx` are enough, but this longer file has figures, subfigures, an algorithm, long equations and two parts. If there is time:
+
+1. Does it open without a repair message?
+2. Do captions and references read Figure 1.1, Table 2.1, (2.1), and (A.1) in the appendix, before and after Ctrl+A and F9?
+3. Are all figures, subfigures, the algorithm and the long equations complete and inside the text area?
+4. Running heads on ordinary even pages: chapter title? On ordinary odd pages: section title?
+5. Is there an empty page before Part I or Part II?

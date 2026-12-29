@@ -11,7 +11,7 @@ import { fold, PageMap, readInk, type Ops, type PageInk, type Scope, type Spot }
 export interface Made { doc: PMNode; scope: Scope; parts: { from: number; to: number; page: number; count: number }[]; /** Only this part of what is on screen was built anew. */ slot?: number }
 interface Part { /** The chapter as printed, with places counted from its start. */ doc: PMNode; scope: Scope; /** Where it stands in the paper now. */ from: number; to: number; page: number; count: number; inks: Map<number, PageInk>; map: PageMap | null; gap: Gap | null; reading: Promise<void> | null }
 const cut = (d: PMNode, from: number, to: number): PMNode => { if (from <= 0 && to >= d.content.size) return d; const l: PMNode[] = []; d.forEach((n, o) => { if (o >= from && o < to) l.push(n); }); return d.type.create(d.attrs, Fragment.fromArray(l)); };
-interface Host { view(): EditorView; /** Double-click on something that has its own dialog. */ open(pos: number, n: PMNode): void; menu(x: number, y: number): void; alone(): boolean }
+interface Host { view(): EditorView; /** Double-click on something that has its own dialog. */ open(pos: number, n: PMNode): void; /** A plain click. */ click(pos: number, node: boolean): void; menu(x: number, y: number): void; alone(): boolean }
 interface Item { c: string; pos: number; n: PMNode; del: boolean; ins: boolean }
 /** How the paper differs from the page that is shown: one stretch, with what was taken out and put in. */
 interface Gap { from: number; to: number; newTo: number; fresh: Item[]; /** Letters that are still there, but struck now. */ struck: number[] }
@@ -114,9 +114,9 @@ export class PageEditor {
   }
   private down(e: PointerEvent) {
     if (e.button !== 0) return; const at = this.at(e); if (!at) return; this.active = true; this.goalX = null; const v = this.host.view(), from = e.shiftKey ? v.state.selection.anchor : at.pos; if (e.detail === 3) { const $p = v.state.doc.resolve(at.pos); if ($p.parent.isTextblock) { this.select($p.start(), $p.end()); v.focus(); return; } } if (e.detail === 2) return;
-    this.select(from, at.pos, at.node && !e.shiftKey); v.focus(); if (at.node) return; const h = this.pdf.host; let far = false;
-    const go = (m: PointerEvent) => { if (!far && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 4) return; far = true; const to = this.at(m); if (to) this.select(from, to.node && to.pos >= from ? to.pos + (v.state.doc.nodeAt(to.pos)?.nodeSize ?? 0) : to.pos); };
-    const up = () => { removeEventListener('pointermove', go); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); h.style.userSelect = ''; }; addEventListener('pointermove', go); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    this.select(from, at.pos, at.node && !e.shiftKey); v.focus(); const h = this.pdf.host; let far = false;
+    const go = (m: PointerEvent) => { if (at.node && !e.shiftKey) { far ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) >= 4; return; } if (!far && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 4) return; far = true; const to = this.at(m); if (to) this.select(from, to.node && to.pos >= from ? to.pos + (v.state.doc.nodeAt(to.pos)?.nodeSize ?? 0) : to.pos); };
+    const up = (u: PointerEvent) => { removeEventListener('pointermove', go); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); h.style.userSelect = ''; if (!far && u.type === 'pointerup' && e.detail < 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) this.host.click(at.pos, at.node); }; addEventListener('pointermove', go); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   }
   private double(e: MouseEvent) {
     const at = this.at(e); if (!at) return; const v = this.host.view(), n = at.node ? v.state.doc.nodeAt(at.pos) : null; if (n && !n.isText) return this.host.open(at.pos, n); const $p = v.state.doc.resolve(at.pos); if (!$p.parent.isTextblock) return; const t = $p.parent.textBetween(0, $p.parent.content.size, undefined, '\ufffc'), w = /[\p{L}\p{N}_'’]/u; let a = $p.parentOffset, b = a; while (a > 0 && w.test(t[a - 1])) a--; while (b < t.length && w.test(t[b])) b++; this.select($p.start() + a, $p.start() + b); v.focus();

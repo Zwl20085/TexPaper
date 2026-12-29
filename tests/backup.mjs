@@ -9,7 +9,9 @@ const ok = (n, v, x = '') => { if (!v) failed++; console.log(`${v ? 'ok  ' : 'FA
 
 // The private file system stands in for a folder; it has the same interface.
 await page.evaluate(() => { window.showDirectoryPicker = () => navigator.storage.getDirectory(); });
-const read = () => page.evaluate(async () => {
+// The app may be replacing the file at that moment.
+const read = async () => { for (let i = 0; ; i++) try { return await readOnce(); } catch (e) { if (i > 5) throw e; await page.waitForTimeout(150); } };
+const readOnce = () => page.evaluate(async () => {
   const d = await navigator.storage.getDirectory(); const o = {};
   for await (const [k, h] of d.entries()) if (h.kind === 'file') o[k] = await (await h.getFile()).text();
   return o;

@@ -24,6 +24,7 @@ const cache = new WeakMap<PMNode, Word[]>();
 export function wordsOf(b: PMNode): Word[] {
   let out = cache.get(b); if (out) return out; out = []; let text = '';
   b.forEach((n) => { text += !n.isText ? '\ufffc'.repeat(n.nodeSize) : n.marks.some((m) => m.type === M.code || m.type === M.del || m.type === M.sup || m.type === M.sub) ? '\ufffb'.repeat(n.text!.length) : n.text; });
+  text = text.replace(/(?:\b(?:https?|ftp):\/\/|\bwww\.|\bdoi:)[^\s\ufffc]*/gi, (u) => '\ufffb'.repeat(u.length));
   for (const t of text.matchAll(/[^\s\ufffc—–/()[\]]+/g)) {
     if (/[@\\_=]|\w\.\w|:\/\/|\d/.test(t[0]) || t[0].includes('\ufffb')) continue;
     for (const w of t[0].matchAll(/[A-Za-zÀ-ɏ]+(?:['’][A-Za-z]+)*/g)) { const x = w[0].replace(/['’]s$/, ''); if (x.length < 3 || /[a-zÀ-ɏ]?[A-Z].*[A-Z]|[a-z][A-Z]/.test(x)) continue; const from = t.index! + w.index!; out.push({ from, to: from + x.length, word: x.replace('’', "'") }); }

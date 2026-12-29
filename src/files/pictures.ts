@@ -510,22 +510,22 @@ async function fromSvg(
     ? await toPdf(await lightPhotos(s.el), s.w, s.h).catch(() => null)
     : null;
   const same = pdf && (await alike(pdf, c, textAreas(s.el, s.w, s.h)).catch(() => false));
-  // Finer than the PDF can show: as sharp as print needs. Word still gets the drawing.
+  // PDF viewers and Word draw no line thinner than about a dot of the screen, so a fine mesh would turn black in both.
+  // The paper then holds only the picture, as sharp as print needs. Without a PDF to judge by, Word still gets the drawing.
   if (large && !same) {
-    const z = scale(4300) / k;
-    if (z > 1) {
-      const [f, q] = canvasOf(c.width * z, c.height * z);
-      q.drawImage(img, 0, 0, f.width, f.height);
-      const keep = orig.data ?? new TextEncoder().encode(s.html ?? text);
-      return said({
-        ext: '.png',
-        mime: 'image/png',
-        data: await encode(f),
-        w: f.width,
-        h: f.height,
-        orig: { name: orig.name, mime: orig.mime, data: keep },
-      });
-    }
+    const z = Math.max(1, scale(4300) / k);
+    const [f, q] = canvasOf(c.width * z, c.height * z);
+    q.drawImage(img, 0, 0, f.width, f.height);
+    return said({
+      ext: '.png',
+      mime: 'image/png',
+      data: await encode(f),
+      w: f.width,
+      h: f.height,
+      orig: pdf
+        ? undefined
+        : { name: orig.name, mime: orig.mime, data: orig.data ?? new TextEncoder().encode(s.html ?? text) },
+    });
   }
   const keep = orig.data ?? (same || !s.html ? new TextEncoder().encode(text) : undefined);
   const o = keep && { name: orig.name, mime: orig.mime, data: keep };

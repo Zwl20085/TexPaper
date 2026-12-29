@@ -204,4 +204,20 @@ await step('[large6] small pictures come in as before, without a card', async ()
   );
   need(r.name && !r.note && !r.busy, r);
 });
+await step('[large7] a fine mesh goes to Word as a picture, since Word would draw its thin lines black', async () => {
+  let s = '';
+  for (let i = 0; i < 130; i++)
+    for (let j = 0; j < 130; j++) {
+      const [x, y] = [20 + i * 2.9, 20 + j * 2.9];
+      const fill = `#${(((i + j) >> 3) * 7 + 16).toString(16)}80c0`;
+      for (const d of [`M${x} ${y}h2.9l-2.9 2.9z`, `M${x + 2.9} ${y}v2.9h-2.9z`])
+        s += `<path d="${d}" style="fill:${fill};stroke:#000000;stroke-width:0.03;stroke-linejoin:round"/>\n`;
+    }
+  const src = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="420" viewBox="0 0 420 420">${s}</svg>`;
+  const r = await add('mesh.svg', Buffer.from(src));
+  need(src.length > 2e6 && r.mime === 'image/png' && r.w === 4300 && !r.orig && /sharp picture/.test(r.note), r);
+  await openAgain();
+  const d = await word();
+  need(!d.names.some((f) => /media\/.*\.svg$/.test(f)), d.names);
+});
 await done();

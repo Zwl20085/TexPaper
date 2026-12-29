@@ -216,8 +216,9 @@ async function openPaper(file?: File): Promise<void> {
   const tmp = new Assets(); try { const r = await openFile(f, tmp); wipe(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(texpaper|zip|tex)$/i, '')); if (isBook(r.doc) && !view$.nav) { view$.nav = true; applyView(); } if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
 }
 /** The file of the open paper was written by an AI agent or somebody else: its text comes in as one step, which Undo takes back. */
+let composed = 0; document.addEventListener('compositionend', () => { composed = Date.now(); }, true); // The editor reads the composed letters from the page a moment later.
 async function swap(f: File, still: () => boolean, base?: File): Promise<Swapped> {
-  const tmp = new Assets(), before = view.state.doc; let r, old; try { r = await openFile(f, tmp); old = base && await openFile(base, new Assets()); } catch { return 'bad'; } if (!still() || view.state.doc !== before || view.composing) return 'busy';
+  const tmp = new Assets(), before = view.state.doc; let r, old; try { r = await openFile(f, tmp); old = base && await openFile(base, new Assets()); } catch { return 'bad'; } if (!still() || view.state.doc !== before || view.composing || Date.now() - composed < 300) return 'busy';
   const m: Merge | null = merge(old?.doc ?? before, before, r.doc); if (!m) return 'both';
   for (const a of tmp.map.values()) if (!assets.get(a.name) || assets.get(a.name)!.data.length !== a.data.length) assets.put(a); const top = canvas.scrollTop, had = T.changes(before).length;
   // Only the blocks that differ are touched, so the cursor and the rest of the page stay.

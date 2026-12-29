@@ -99,6 +99,7 @@ describe('commands for AI agents', () => {
     const f = await paper(), no = (n: string, a: object, re: RegExp) => expect(op(n, { file: f, ...a })).rejects.toThrow(re); await op('replace', { file: f, find: 'Losses fall', with: 'Gains rise' }); expect(await words(f)).toContain('Gains rise by');
     await no('replace', { find: '$x$', with: '$x' }, /no partner/); await no('edit', { block: 'title', latex: 'A $5 part' }, /no partner/); await no('insert', { latex: 'With \\(x here.' }, /do not match/); await op('insert', { file: f, latex: 'It costs \\$5.\n\nAnd $a \\$ b$.' });
     await no('add_references', { bibtex: '@article{ok1, title={Whole}}\n@article{cut, author={Li, W.}, title={Broke' }, /entry cut is cut off/); expect(await op('add_references', { file: f, bibtex: '@misc{t1, title="A (b) {C}", year=2020}' })).toMatch(/t1 has no author\./);
+    expect(await op('insert', { file: f, latex: 'Some text \\label{eq:lost}.' })).toMatch(/Left out: \\label\{eq:lost\}/); expect(await op('insert', { file: f, latex: '\\subsection{Kept}\n\\label{sec:kept}' })).not.toContain('Left out');
     await no('read', { max: Number('abc') }, /number above 0/); await no('export', { to: P('none/x.tex') }, /there is no folder/); const bad = P('bad.texpaper'); writeFileSync(bad, 'not a zip'); await expect(op('read', { file: bad })).rejects.toThrow(/damaged, or it is not a paper\.$/);
     const { chmodSync } = await import('node:fs'); chmodSync(f, 0o444); await no('edit', { block: 'title', latex: 'New' }, /read-only/); chmodSync(f, 0o644);
   });

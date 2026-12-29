@@ -8,6 +8,7 @@ import { toDocx } from '../src/docx/export';
 import { toLatex } from '../src/latex/export';
 import { parseLatex } from '../src/latex/parse';
 import { cases, difference } from './cases/content';
+import list from './regressions.json';
 
 // jsdom has no Blob.stream, which the LaTeX worker reads its files with.
 globalThis.Blob = NodeBlob as never;
@@ -25,8 +26,11 @@ const KNOWN: Record<string, RegExp> = Object.fromEntries([
 ]);
 const letters = (d: PMNode) => d.textBetween(0, d.content.size, '', () => '').normalize('NFKC').replace(/[\s\u200b]/g, '').replace(/[“”"’‘'`]+/g, "'");
 
+/** Still open: such a paper has to fail. When it passes, take "open" out of regressions.json. */
+const open = new Set((list as { id: string; open?: boolean }[]).filter((r) => r.open).map((r) => r.id));
+
 describe('papers that once went wrong', () => {
-  for (const c of cases as { name: string; bugs: string[]; make: () => PMNode; pdf?: RegExp[] }[]) it(`${c.bugs.map((b: string) => `[${b}] `).join('')}${c.name}`, async () => {
+  for (const c of cases as { name: string; bugs: string[]; make: () => PMNode; pdf?: RegExp[] }[]) (c.bugs.some((b) => open.has(b)) ? it.fails : it)(`${c.bugs.map((b: string) => `[${b}] `).join('')}${c.name}`, async () => {
     const assets = new Assets(); assets.put({ name: 'q.png', mime: 'image/png', data: picture, width: 1, height: 1 } as never); const doc = c.make(); doc.check(); const bad: string[] = [];
     const { tex, unsupported } = toLatex(doc), back = parseLatex(tex); back.check(); const d = difference(doc, back); if (d) bad.push(`saved and opened: ${d}`); if (letters(doc) !== letters(back)) bad.push(`words lost: ${letters(doc).length} letters, ${letters(back).length} after opening`); if (toLatex(back).tex !== toLatex(parseLatex(toLatex(back).tex)).tex) bad.push('the second save differs');
     const { pdf, log } = await typeset(tex, assets, new Set(tex.includes('q.png') ? ['q.png'] : [])); if (!pdf) bad.push('no PDF');

@@ -157,11 +157,16 @@ async function saveDesk(as: boolean): Promise<boolean> {
 }
 async function save(as = false) {
   if (desk) return void await saveDesk(as); const blob = await toZip(view.state.doc, assets); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
-  if (picker) try {
-    if (!handle || as) handle = await picker({ suggestedName: fileName(PAPER), types: [{ description: 'Paper', accept: { 'application/zip': [`.${PAPER}`] } }] });
-    const w = await handle.createWritable(); await w.write(blob); await w.close(); toast(`Saved to ${handle.name}`); return;
-  } catch (e) { if ((e as Error).name === 'AbortError') return; handle = null; }
-  download(blob, fileName(PAPER));
+  const copy = () => { const n = fileName(PAPER); download(blob, n); handed(blob, n, 'Paper'); };
+  if (!picker) return copy();
+  let to = as ? null : handle;
+  if (!to) try { to = await picker({ suggestedName: fileName(PAPER), types: [{ description: 'Paper', accept: { 'application/zip': [`.${PAPER}`] } }] }); } catch (e) { if ((e as Error).name !== 'AbortError') copy(); return; }
+  // The file stays the paper's file when it cannot be written just now: the next save tries it again.
+  const id = paperId, write = async (to: FileSystemFileHandle): Promise<void> => { if (id !== paperId) return; const blob = await toZip(view.state.doc, assets); try { const w = await to.createWritable(); await w.write(blob); await w.close(); handle = to; toast(`Saved to ${to.name}`); } catch (e) {
+    const n = (e as Error).name, why = n === 'NoModificationAllowedError' || n === 'InvalidStateError' ? 'Another program is using it' : n === 'NotAllowedError' ? 'The browser was not allowed to write to it' : n === 'NotFoundError' ? 'It is no longer in its folder' : n === 'QuotaExceededError' ? 'The disk is full' : 'It could not be written';
+    toast(`Not saved: ${to.name} still holds the older version. ${why}.`, 60000, ['Try again', () => void write(to)], ['Save as…', () => void save(true)], ['Download a copy', copy]);
+  } };
+  await write(to);
 }
 type Saver = (o: object) => Promise<FileSystemFileHandle>;
 /** Says where a file went, and offers another place for it. */

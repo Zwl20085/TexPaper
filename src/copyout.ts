@@ -1,6 +1,6 @@
 /** What Word, a mail program or a text editor finds on the clipboard: numbers, equations and pictures, not only the editor's own marks. */
 import type { Node as PMNode, Slice } from 'prosemirror-model';
-import type { EditorState } from 'prosemirror-state';
+import { TextSelection, type EditorState } from 'prosemirror-state';
 import type { Assets } from './assets';
 import { letter } from './figures';
 import { clipboardOmml } from './docx/omml';
@@ -56,6 +56,9 @@ function pictureData(assets: Assets, name: string): string {
 export function forOthers(html: string, s: EditorState, assets: Assets): string {
   if (!/data-pm-slice/.test(html)) return html; const d = new DOMParser().parseFromString(html, 'text/html'), T = targetsOf(s); let room = 24e6;
   const all = (q: string) => d.querySelectorAll<HTMLElement>(q), out = (tag: string, text = '') => { const e = d.createElement(tag); e.setAttribute('data-out', ''); e.textContent = text; return e; };
+  // A part of one paragraph is words only: with a paragraph around them they would break a sentence of Word in two.
+  const { $from, $to } = s.selection, first = d.body.firstElementChild, inside = s.selection instanceof TextSelection && $from.parentOffset > 0;
+  if (first && d.body.childElementCount === 1 && first.hasAttribute('data-pm-slice') && s.selection instanceof TextSelection && $from.sameParent($to) && (inside || $to.parentOffset < $to.parent.content.size)) { const e = d.createElement('span'); for (const a of first.attributes) if (a.name === 'data-refs') e.setAttribute(a.name, a.value); e.setAttribute('data-pm-slice', '0 0 []'); e.append(...first.childNodes); first.replaceWith(e); }
   // Word reads the first form, everything else the second. These comments don't survive in a document, so they are put in at the end.
   const forms: string[] = [], math = (latex: string, display: boolean) => { const w = clipboardOmml(latex, display, macrosNow()), m = mathml(latex, display); forms.push(w ? `<!--[if gte msEquation 12]>${w}<![endif]--><![if !msEquation]>${m}<![endif]>` : m); return `\ue000${forms.length - 1}\ue001`; };
   for (const e of all('[data-math]')) e.textContent = math(e.dataset.math!, false);
@@ -63,6 +66,10 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
   for (const e of all('[data-cite]')) e.textContent = citeText(e.dataset.cite!.split(',').filter(Boolean), T);
   for (const e of all('[data-ref]')) e.textContent = refText(T.get(e.dataset.ref!), e.dataset.bare === 'true') + (e.dataset.sub ?? '');
   for (const e of all('[data-footnote]')) e.textContent = ` (${e.dataset.footnote})`;
+  const nums = new Map<string, string>(); s.doc.descendants((n, pos) => { if (n.type.name === 'heading' && n.attrs.id) nums.set(n.attrs.id, numberingKey.getState(s)!.num.headings.get(pos) ?? ''); return !n.isTextblock; });
+  const lead = (e: HTMLElement, tag: string, t: string) => { if (t && e.textContent!.trim() && !(inside && e === first)) e.prepend(out(tag, t)); };
+  for (const e of all('h2, h3, h4, h5')) lead(e, 'span', (nums.get(e.dataset.id ?? '') ?? '').replace(/^Appendix \w+$/, '$&. '));
+  for (const [k, t] of [['abstract', 'Abstract'], ['keywords', 'Index Terms']]) for (const e of all(`[data-node=${k}]`)) { lead(e, 'span', '\u2014'); lead(e, 'em', t); }
   for (const e of all('.bibitem')) { const t = T.get(e.dataset.id ?? ''); if (t && e.textContent) e.prepend(out('span', `[${t.num}] `)); }
   for (const e of all('figure[data-images], [data-node=table]')) { const t = label(T.get(e.dataset.id ?? '')), c = e.querySelector('figcaption'); if (t && c) c.prepend(out('span', t)); }
   for (const e of all('figure[data-images]')) {
@@ -74,6 +81,8 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
     });
     if (box.childNodes.length) e.prepend(box);
   }
+  // Without a font Word takes its own, which is a Chinese one in a Chinese Word.
+  if (first?.isConnected) for (const e of all('p, li, td, th, h1, h2, h3, h4, h5, figcaption, .pf, .bibitem')) e.setAttribute('style', [e.getAttribute('style'), "font-family:'Times New Roman',Times,serif"].filter(Boolean).join(';'));
   const body = d.body.innerHTML.replace(/\ue000(\d+)\ue001/g, (_m, i) => forms[Number(i)]);
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns:m="http://schemas.microsoft.com/office/2004/12/omml" xmlns="http://www.w3.org/TR/REC-html40"><body>${body}</body></html>`;
 }

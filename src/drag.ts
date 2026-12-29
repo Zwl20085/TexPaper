@@ -103,6 +103,12 @@ export const overPic = (v: EditorView, e: { clientX: number; clientY: number }) 
 export function dragging(v: EditorView) {
   N.figure.spec.disableDropCursor = (view: EditorView, _p: unknown, e: DragEvent) => overPic(view, e);
   let mark: HTMLElement | null = null; const clear = () => { mark?.classList.remove('pbefore', 'pafter', 'pover', 'punder'); mark = null; };
+  // A quick hand moves many pixels at once. The editor then takes the drag for a new selection, so it does not see the first moves over something that can be dragged.
+  v.dom.addEventListener('mousedown', (e) => {
+    const down = (v as unknown as { input: { mouseDown: { mightDrag: unknown } | null } }).input.mouseDown; if (e.button || !down?.mightDrag) return; const s = v.dom.ownerDocument.getSelection(), was = [s?.anchorNode, s?.anchorOffset, s?.focusNode, s?.focusOffset]; let left = 8;
+    const move = (m: MouseEvent) => { if (!(m.buttons & 1) || Math.abs(m.clientX - e.clientX) > 8 && !left-- || [s?.anchorNode, s?.anchorOffset, s?.focusNode, s?.focusOffset].some((x, i) => x !== was[i])) return done(); m.stopPropagation(); }, done = () => { for (const t of ['mouseup', 'dragstart', 'blur']) window.removeEventListener(t, done, true); window.removeEventListener('mousemove', move, true); };
+    window.addEventListener('mousemove', move, true); for (const t of ['mouseup', 'dragstart', 'blur']) window.addEventListener(t, done, true);
+  });
   v.dom.addEventListener('dragstart', (e) => {
     const d = held(v); if (!d) return; carryRefs(e.dataTransfer, v.state.doc); if (!d.node && v.state.selection instanceof NodeSelection) d.node = v.state.selection; if (d.node) { if (d.node.node.type === N.figure) { const el = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest('.pic'), i = el ? [...el.parentElement!.children].indexOf(el) : -1; if (i >= 0) d.pic = i; } return; }
     const b = blocksOf(v.state); if (b) Object.assign(d, b);

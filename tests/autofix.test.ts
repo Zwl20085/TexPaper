@@ -19,10 +19,11 @@ test('no capital for variables, units and names with small letters', () => same(
 test('a block that goes on with a sentence keeps its small letter', () => same(['where the gain is '], { opens: false }));
 test('i alone', () => {
   expect(typed('i think so. i am here, and i have it, so i’m sure ')).toBe('I think so. I am here, and I have it, so I’m sure ');
+  expect(typed('i propose this. i found it. ')).toBe('I propose this. I found it. ');
   same(['The current i is large, and i and v are small ', 'For node i and j ', 'The index (i) of phase i, ', 'Both j and i have a limit ', 'That is, i.e. the first ']);
 });
 test('spaces around commas and full stops', () => {
-  expect(typed('We use GaN , SiC ; and Si . It works : yes ! Is it ? No ')).toBe('We use GaN, SiC; and Si. It works: yes! Is it? No ');
+  expect(typed('We use GaN , SiC ; and Si . It works : yes ! Is it ? Si . No ')).toBe('We use GaN, SiC; and Si. It works: yes! Is it? Si. No ');
   expect(typed('It is [1] , and \ufffc , here,, too  many  spaces ')).toBe('It is [1], and \ufffc, here, too many spaces ');
   expect(typed('The voltage,current and power;torque work.The rest ')).toBe('The voltage, current and power; torque work. The rest ');
   same(['A gain of .5 and x := 3 at 1 : 2 ', 'The set (a,b) of 1,000 and Vdc,ref in file.m ', 'See ieee.org/a,b ', 'Name     here ']);

@@ -9,7 +9,8 @@ const N = schema.nodes;
 /** `<img src="…">` whose bytes are at hand, or null when the clipboard only names a file. */
 export interface Pasted { html: string; images: { id: string; src: string }[] }
 
-const NUMBER = /^\s*(?:\d+(?:\.\d+)*[.)]?|[IVX]+\.|[A-Z]\.|Appendix [A-Z][.:]?)[\s\u00a0]+(?=\S)/;
+// "2.1 Method" and "3 Results" carry a typed number; "2 kW Prototype" and "3 Phase Inverter" do not.
+const NUMBER = /^\s*(?:\d+\.\d+(?:\.\d+)*[.)]?(?=\s+[A-Z])|\d+[.)]|\d+(?=\s+[A-Z][a-z]{2,})(?!\s+(?:Phase|Level|Stage|Step|Port|Switch|Leg|Bit|Dimension|Pole|Slot|Phases|Levels)\b)|[IVX]+\.|[A-Z]\.|Appendix [A-Z][.:]?)[\s\u00a0]+(?=\S)/;
 const el = (d: Document, tag: string, attrs: Record<string, string>) => { const e = d.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 
 /** Turns what Word, Excel, PowerPoint and web pages put on the clipboard into this editor's own markup. */
@@ -26,9 +27,13 @@ export function readHtml(html: string, inTable = false): Pasted {
   for (const m of d.querySelectorAll('math')) { const t = mathmlToLatex(m).trim(); if (t) m.replaceWith(math(d, t, m.getAttribute('display') === 'block')); else m.remove(); }
   // Greek typed with Word's Symbol font arrives as Latin letters.
   for (const s of d.querySelectorAll('[style*="Symbol" i], font[face="Symbol" i], [style*="mso-char-type:symbol" i]')) {
-    const st = s.getAttribute('style') ?? ''; if (/mso-list:\s*Ignore/i.test(st) || s.closest('[style*="mso-list:Ignore" i]') || !(/(^|[;\s])font-family:\s*["']?Symbol\b/i.test(st) || /mso-char-type:\s*symbol/i.test(st) && /Symbol/.test(st) || s.getAttribute('face'))) continue;
+    const st = s.getAttribute('style') ?? ''; if (/mso-list:\s*Ignore/i.test(st) || s.querySelector('[style*="mso-list:Ignore" i]') || s.closest('[style*="mso-list:Ignore" i]') || !(/(^|[;\s])font-family:\s*["']?Symbol\b/i.test(st) || /mso-char-type:\s*symbol/i.test(st) && /Symbol/.test(st) || s.getAttribute('face'))) continue;
     const w = d.createTreeWalker(s, NodeFilter.SHOW_TEXT); while (w.nextNode()) w.currentNode.textContent = fromSymbolFont(w.currentNode.textContent ?? '');
   }
+  for (const s of d.querySelectorAll('[style*="mso-text-raise" i]')) { const v = parseFloat(/mso-text-raise:\s*(-?[\d.]+)/i.exec(s.getAttribute('style') ?? '')?.[1] ?? '0'); if (v && !s.closest('sub,sup')) { const w = d.createElement(v < 0 ? 'sub' : 'sup'); w.append(...s.childNodes); s.append(w); } }
+  // Word puts its footnotes at the end and links to them.
+  for (const f of d.querySelectorAll('[id^="ftn"], [id^="edn"]')) { const a = d.querySelector(`a[href$="#_${f.id}"]`); const t = (f.textContent ?? '').replace(/\s+/g, ' ').trim().replace(/^\[?\w+\]?\s*/, ''); if (a && !f.contains(a)) { a.replaceWith(el(d, 'span', { 'data-footnote': t })); const box = f.parentElement; f.remove(); if (box && /footnote-list|endnote-list/i.test(box.getAttribute('style') ?? '')) box.remove(); } }
+  for (const x of d.querySelectorAll('[style*="footnote-list" i], [style*="endnote-list" i]')) x.remove();
   wordLists(d);
   for (const e of d.querySelectorAll('h1,h2,h3,h4,h5')) { const w = d.createTreeWalker(e, NodeFilter.SHOW_TEXT); const t = w.nextNode(); if (t && !(e as HTMLElement).dataset.id) t.textContent = (t.textContent ?? '').replace(/\s*\n\s*/g, ' ').replace(NUMBER, ''); }
   for (const c of d.querySelectorAll('td,th')) { const p = c.querySelector('p,div'); const a = (c.getAttribute('align') || (c as HTMLElement).style.textAlign || p?.getAttribute('align') || (p as HTMLElement | null)?.style.textAlign || (/(^|;)\s*text-align:\s*(\w+)/.exec(c.getAttribute('style') ?? '')?.[2] ?? '')).toLowerCase(); if (['left', 'right', 'center'].includes(a)) c.setAttribute('data-align', a); else if (/^[\s\d.,+−–-]*$/.test(c.textContent ?? '') === false && c.closest('table')?.querySelector('[class^="xl"]')) c.setAttribute('data-align', 'left'); }
@@ -49,14 +54,15 @@ const math = (d: Document, latex: string, block: boolean) => (block ? el(d, 'div
 
 /** Word marks list items with a style, not with <ul> or <ol>. */
 function wordLists(d: Document) {
-  const LV = /mso-list:\s*l\d+\s+level(\d+)/i; const done = new Set<Element>();
+  const LV = /mso-list:\s*(?:l\d+)\s+level(\d+)/i; const done = new Set<Element>(), marks = new Map<Element, boolean>();
   for (const p of [...d.querySelectorAll('p,h1,h2,h3,h4')]) {
     if (done.has(p)) continue; const st = p.getAttribute('style') ?? ''; if (!LV.test(st)) continue; const heading = /^H\d$/.test(p.tagName);
     const run: { e: Element; level: number; ordered: boolean }[] = [];
     for (let e: Element | null = p; e && LV.test(e.getAttribute('style') ?? '') && (heading ? e === p : e.tagName === 'P'); e = e.nextElementSibling) {
-      const mark = [...e.querySelectorAll('[style*="mso-list" i]')].find((x) => /mso-list:\s*Ignore/i.test(x.getAttribute('style') ?? '')); const t = (mark?.textContent ?? '').replace(/[\s\u00a0]/g, ''); mark?.remove(); done.add(e); run.push({ e, level: Number(LV.exec(e.getAttribute('style') ?? '')![1]), ordered: /^[([]?([0-9]+|[a-z]{1,4}|[A-Z]{1,4})[.)\]]/.test(t) });
+      const mark = [...e.querySelectorAll('[style*="mso-list" i]')].find((x) => /mso-list:\s*Ignore/i.test(x.getAttribute('style') ?? '')); const t = (mark?.textContent ?? '').replace(/[\s\u00a0]/g, ''); mark?.remove(); done.add(e); run.push({ e, level: Number(LV.exec(e.getAttribute('style') ?? '')![1]), ordered: marks.get(e) ?? /^[([]?([0-9]+|[a-z]{1,4}|[A-Z]{1,4})[.)\]]/.test(t) });
     }
-    if (heading) continue; const root = d.createElement(run[0].ordered ? 'ol' : 'ul'); p.before(root); const stack = [{ list: root as Element, level: run[0].level }];
+    if (heading) continue; for (const [k, r] of run.entries()) if (k && r.level <= run[0].level && r.ordered !== run[0].ordered) { for (const x of run.splice(k)) done.delete(x.e), marks.set(x.e, x.ordered); break; }
+    const root = d.createElement(run[0].ordered ? 'ol' : 'ul'); p.before(root); const stack = [{ list: root as Element, level: run[0].level }];
     for (const r of run) {
       while (stack.length > 1 && r.level < stack.at(-1)!.level) stack.pop();
       if (r.level > stack.at(-1)!.level) { const li = stack.at(-1)!.list.lastElementChild; if (li) { const l = d.createElement(r.ordered ? 'ol' : 'ul'); li.append(l); stack.push({ list: l, level: r.level }); } }
@@ -91,12 +97,17 @@ export function fillCells(rows: PMNode[][] | null): Command {
 export const fillFromHtml = (html: string) => fillCells(cellsOf(readHtml(html, true).html));
 export function tableFromGrid(t: string): PMNode { const rows = gridCells(t), w = Math.max(...rows.map((r) => r.length)); return N.table_block.create({ id: newId('tab') }, [N.caption.create(), N.table.create(null, rows.map((r, i) => { while (r.length < w) r.push(N.table_cell.createAndFill()!); return N.table_row.create(null, i ? r : r.map((c) => N.table_header.create(c.attrs, c.content))); }))]); }
 
+const FIRST = /(?:^|[\s(])(?:zero|high|low|grid|three|two|single|dual|half|full|soft|hard|real|line|dc|ac|on|off|self|non|power|phase|closed|open|current|voltage|wide|long|short|steady|state|large|small|second|first|fast|slow|well|model|data|cross|duty|cycle|series|side|loss|band|frequency|order|loop|level|end|mode|peak|time|feed|field|fault|gate|heat|hot|cost|load|mid|multi|neutral|point|pulse|rare|signal|sine|space|switched|third|water|air|e|x|d|q)-$/i;
+/** Whether a hyphen at a line end belongs to the word: it does in "zero-voltage-/switching". */
+function keepHyphen(before: string, next: string, all: string): boolean {
+  const a = /(\S+)-$/.exec(before)?.[1] ?? '', b = /^[a-z]+/.exec(next)?.[0] ?? ''; const has = (w: string) => all.toLowerCase().includes(w.toLowerCase()); if (has(`${a.split('-').pop()}-${b}`)) return true; if (has(a.split('-').pop() + b)) return false; return a.includes('-') || FIRST.test(before);
+}
 /** Plain text: joins the lines a PDF viewer broke, and mends words hyphenated at line ends. */
 export function reflow(t: string, single: boolean): string {
   t = t.replace(/\r\n?/g, '\n'); const lines = t.split('\n'); const full = lines.filter((l) => l.trim()); if (full.length < 2) return t;
   const len = full.map((l) => l.trim().length).sort((a, b) => a - b), mid = len[len.length >> 1]; const wrapped = full.length > 2 && mid >= 28 && mid <= 140 && full.filter((l) => !/[.:;?!]["”)]?\s*$/.test(l)).length > full.length * 0.45;
   if (!wrapped && !single) return t; let out = '';
-  lines.forEach((l, i) => { const s = l.trim(); if (!s) { if (!single && !/\n$/.test(out)) out += '\n'; return; } out += s; const next = lines[i + 1]?.trim(); if (next === undefined || !next) return; if (/[a-z]-$/.test(s) && /^[a-z]/.test(next)) out = out.slice(0, -1); else if (!single && /[.?!]["”)]?$/.test(s) && s.length < mid * 0.8) out += '\n'; else out += /[-–/]$/.test(s) ? '' : ' '; });
+  lines.forEach((l, i) => { const s = l.trim(); if (!s) { if (!single && !/\n$/.test(out)) out += '\n'; return; } out += s; const next = lines[i + 1]?.trim(); if (next === undefined || !next) return; if (/[a-z]-$/.test(s) && /^[a-z]/.test(next)) { if (!keepHyphen(s, next, t)) out = out.slice(0, -1); } else if (!single && /[.?!]["”)]?$/.test(s) && s.length < mid * 0.8) out += '\n'; else out += /[-–/]$/.test(s) ? '' : ' '; });
   return single ? out.replace(/\s*\n\s*/g, ' ') : out;
 }
 

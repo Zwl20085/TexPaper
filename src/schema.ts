@@ -10,9 +10,9 @@ export const newId = (prefix: string) =>
   `${prefix}:${(Date.now() % 1e8).toString(36)}${(counter++ % 1296).toString(36)}`;
 
 /** Who made a tracked change, and when. `kind` is used on whole blocks and paragraph ends. */
-export interface Change { kind: 'ins' | 'del'; author: string; date: string }
+export interface Change { kind: 'ins' | 'del'; author: string; date: string; /** The insertion that somebody else then deleted. */ was?: Change }
 /** A steady colour for each reviewer, as Word does. */
-export const authorHue = (a: string) => { let h = 7; for (const c of a) h = (h * 31 + c.codePointAt(0)!) % 997; return [355, 215, 145, 285, 25, 185, 320, 90][h % 8]; };
+export const authorHue = (a: string) => { let h = 7; for (const c of a) h = (h * 31 + c.codePointAt(0)!) % 997; return [355, 215, 145, 285, 25, 185, 320, 260][h % 8]; };
 const when = (d: string) => (d ? new Date(d).toLocaleString() : '');
 const tcAttrs = (tc: Change | null): Record<string, string> => (tc ? { 'data-tc': tc.kind, 'data-tcv': JSON.stringify(tc), title: `${tc.kind === 'ins' ? 'Inserted' : 'Deleted'} by ${tc.author || 'unknown'} ${when(tc.date)}` } : {});
 const change = (kind: 'ins' | 'del'): MarkSpec => ({

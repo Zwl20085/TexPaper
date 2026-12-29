@@ -55,6 +55,18 @@ const findChunk = (d: Uint8Array, name: string) => { for (let i = 8; i + 8 < d.l
 const dataUrl = (svg: string) => { let s = ''; const u = new TextEncoder().encode(svg); for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return `data:image/svg+xml;base64,${btoa(s)}`; };
 const NSVG = 'http://www.w3.org/2000/svg';
 /** Gives the drawing a real size, and turns HTML labels (draw.io) into SVG text. */
+/** Draws every <use> out in full. PDF writers clip shared shapes to a guessed box, and minus signs and axis ticks vanish. */
+function inlineUses(d: Document, el: Element) {
+  for (let round = 0; round < 6; round++) {
+    const uses = [...el.querySelectorAll('use')].filter((u) => !u.closest('defs,symbol,clipPath,mask,pattern,marker')); if (!uses.length || uses.length > 60000) return;
+    for (const u of uses) {
+      const id = (u.getAttribute('href') ?? u.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? u.getAttribute('xlink:href') ?? '').replace(/^#/, ''); const t = id && d.getElementById(id); if (!t || t.contains(u)) { u.remove(); continue; }
+      const g = d.createElementNS(NSVG, 'g'); for (const a of [...u.attributes]) if (!/^(x|y|width|height|href|xlink:href|id)$/.test(a.name)) g.setAttribute(a.name, a.value); const x = parseFloat(u.getAttribute('x') ?? '') || 0, y = parseFloat(u.getAttribute('y') ?? '') || 0; let move = x || y ? ` translate(${x} ${y})` : ''; let c = t.cloneNode(true) as Element; c.removeAttribute('id');
+      if (t.localName === 'symbol' || t.localName === 'svg') { const vb = (t.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number), w = parseFloat(u.getAttribute('width') ?? '') || vb[2], h = parseFloat(u.getAttribute('height') ?? '') || vb[3]; if (vb.length === 4 && vb[2] && vb[3]) { const k = Math.min(w / vb[2], h / vb[3]); move += ` translate(${(w - k * vb[2]) / 2} ${(h - k * vb[3]) / 2}) scale(${k}) translate(${-vb[0]} ${-vb[1]})`; } const n = d.createElementNS(NSVG, 'g'); for (const a of [...t.attributes]) if (/^(fill|stroke|style|class|opacity|font)/.test(a.name)) n.setAttribute(a.name, a.value); n.append(...c.childNodes); c = n; }
+      if (move) g.setAttribute('transform', `${u.getAttribute('transform') ?? ''}${move}`.trim()); g.append(c); u.replaceWith(g);
+    }
+  }
+}
 function cleanSvg(src: string): { el: SVGSVGElement; w: number; h: number; /** The drawing with its HTML labels untouched. */ html: string | null } {
   src = src.replace(/<!DOCTYPE[^>[]*(\[[^\]]*\])?[^>]*>/i, (m) => { const e = [...m.matchAll(/<!ENTITY\s+(\w+)\s+"([^"]*)"/g)]; ents = Object.fromEntries(e.map((x) => [x[1], x[2]])); return ''; }).replace(/&(\w+);/g, (m, n) => ents[n] ?? ({ nbsp: '\u00a0' } as Record<string, string>)[n] ?? m);
   let d = new DOMParser().parseFromString(src, 'image/svg+xml'); if (d.querySelector('parsererror')) { const h = new DOMParser().parseFromString(src, 'text/html').querySelector('svg'); if (!h) throw new Error('This SVG could not be read.'); d = new DOMParser().parseFromString(new XMLSerializer().serializeToString(h), 'image/svg+xml'); }
@@ -72,6 +84,7 @@ function cleanSvg(src: string): { el: SVGSVGElement; w: number; h: number; /** T
     else { x0 = n('x') + (mid ? (w > 1 ? w / 2 : 0) : 2); y0 = n('y') + (h > 1 ? (mid ? h / 2 - tall / 2 + px * 0.35 : px) : px * 0.35); }
     lines.forEach((l, i) => { const s = d.createElementNS(NSVG, 'tspan'); s.setAttribute('x', String(x0)); s.setAttribute('y', String(y0 + i * px * 1.2)); s.textContent = l; t.append(s); }); f.replaceWith(t);
   }
+  inlineUses(d, el);
   const unit = (v: string | null) => { const m = /^\s*([\d.]+)\s*(px|pt|in|cm|mm|pc|em)?\s*$/.exec(v ?? ''); return m ? Number(m[1]) * ({ pt: 4 / 3, in: 96, cm: 37.8, mm: 3.78, pc: 16, em: 16 } as Record<string, number>)[m[2]] || Number(m[1]) : 0; };
   let w = unit(el.getAttribute('width')), h = unit(el.getAttribute('height')); const vb = (el.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
   if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) { if (!w && !h) { w = vb[2]; h = vb[3]; } else if (!w) w = (h * vb[2]) / vb[3]; else if (!h) h = (w * vb[3]) / vb[2]; }
@@ -86,7 +99,7 @@ async function fromSvg(src: string, orig: { name: string; mime: string; data?: U
   // The untouched source is drawn when it holds HTML labels, since the browser sets those exactly.
   let img: HTMLImageElement; try { img = await decode(dataUrl(s.html ?? text)); } catch { img = await decode(dataUrl(text)); }
   const [c, g] = canvasOf(s.w * k, s.h * k); g.drawImage(img, 0, 0, c.width, c.height); const png = await encode(c);
-  const pdf = await toPdf(s.el, s.w, s.h).catch(() => null); const same = pdf && (await alike(pdf, c).catch(() => false));
+  const pdf = COVERED.test([...s.el.querySelectorAll('text')].map((t) => t.textContent).join('')) ? await toPdf(s.el, s.w, s.h).catch(() => null) : null; const same = pdf && (await alike(pdf, c, textAreas(s.el, s.w, s.h)).catch(() => false));
   const keep = orig.data ?? (same || !s.html ? new TextEncoder().encode(text) : undefined); const o = keep && { name: orig.name, mime: orig.mime, data: keep };
   return same ? { ext: '.pdf', mime: 'application/pdf', data: pdf, w: c.width, h: c.height, preview: png, orig: o } : { ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, orig: o };
 }
@@ -109,13 +122,25 @@ async function toPdf(el: SVGSVGElement, w: number, h: number): Promise<Uint8Arra
   return new Uint8Array(pdf.output('arraybuffer'));
 }
 /** True when the vector file looks like the drawing on screen; otherwise the exact picture is used. */
-async function alike(pdf: Uint8Array, c: HTMLCanvasElement): Promise<boolean> {
+/** Areas that hold text, as fractions of the drawing. Letters may sit a hair apart in the PDF, which has no kerning. */
+function textAreas(el: SVGSVGElement, w: number, h: number): [number, number, number, number][] {
+  const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden'; const c = el.cloneNode(true) as SVGSVGElement; host.append(c); document.body.append(host); const o = c.getBoundingClientRect();
+  const r = [...c.querySelectorAll('text')].map((t) => { const b = t.getBoundingClientRect(), m = Math.max(b.height, 8) * 0.8; return [(b.left - o.left - m) / w, (b.top - o.top - m / 3) / h, (b.right - o.left + m) / w, (b.bottom - o.top + m / 3) / h] as [number, number, number, number]; }); host.remove(); return r;
+}
+const COVERED = /^[\s\x20-\x7e\u00a0-\u017f\u0370-\u03ff\u2010-\u2027\u2030-\u203a\u2070-\u209f\u20ac\u2100-\u2126\u2190-\u22ff\u25a0-\u25ff]*$/;
+async function alike(pdf: Uint8Array, c: HTMLCanvasElement, areas: [number, number, number, number][]): Promise<boolean> {
   const r = await rasterPdf(pdf.slice(), 900); const W = 150, H = Math.max(20, Math.round((150 * c.height) / c.width)); const px = (s: HTMLCanvasElement) => { const [t, g] = canvasOf(W, H); g.drawImage(s, 0, 0, W, H); void t; return g.getImageData(0, 0, W, H).data; };
   const a = px(c), b = px(r.c); let ink = 0, diff = 0, worst = 0; const B = 10, cell = new Map<number, [number, number]>();
   for (let i = 0; i < a.length; i += 4) { const x = (i / 4) % W, y = Math.floor(i / 4 / W); let d = 0, n = 0; for (let k = 0; k < 3; k++) { d += a[i + k] - b[i + k]; n += 255 - a[i + k]; } const id = Math.floor(y / B) * 1000 + Math.floor(x / B); const e = cell.get(id) ?? [0, 0]; e[0] += d / 3; e[1] += n / 3; cell.set(id, e); ink += n / 3; diff += Math.abs(d) / 3; }
   // Each 10 × 10 patch must hold about as much ink in both.
   for (const [d] of cell.values()) worst = Math.max(worst, Math.abs(d) / (B * B)); if (location.search.includes('debug')) console.log('vector check', ink, diff / Math.max(ink, 1), worst);
-  return diff <= Math.max(ink * 0.6, 200) && worst < 22;
+  if (diff > Math.max(ink * 0.6, 200) || worst >= 22) return false;
+  // Small marks matter most: a lost minus sign or decimal point changes a number.
+  const Wd = 1400, Hd = Math.max(20, Math.round((Wd * c.height) / c.width)); const full = await rasterPdf(pdf.slice(), Wd); const dark = (s: HTMLCanvasElement, min: number) => { const [, g] = canvasOf(Wd, Hd); g.drawImage(s, 0, 0, Wd, Hd); const p = g.getImageData(0, 0, Wd, Hd).data, o = new Uint8Array(Wd * Hd); for (let i = 0; i < o.length; i++) o[i] = 765 - p[i * 4] - p[i * 4 + 1] - p[i * 4 + 2] > min ? 1 : 0; return o; };
+  const skip = new Uint8Array(Wd * Hd); for (const [a0, b0, a1, b1] of areas) for (let y = Math.max(0, Math.floor(b0 * Hd)); y < Math.min(Hd, b1 * Hd); y++) skip.fill(1, y * Wd + Math.max(0, Math.floor(a0 * Wd)), y * Wd + Math.max(0, Math.min(Wd, Math.ceil(a1 * Wd))));
+  const R = 3; const missing = (x: Uint8Array, y: Uint8Array) => { let n = 0; for (let i = 0; i < x.length; i++) { if (!x[i] || skip[i]) continue; const cx = i % Wd, cy = (i / Wd) | 0; let near = false; for (let v = Math.max(0, cy - R); v <= Math.min(Hd - 1, cy + R) && !near; v++) for (let u = Math.max(0, cx - R); u <= Math.min(Wd - 1, cx + R); u++) if (y[v * Wd + u]) { near = true; break; } if (!near) n++; } return n; };
+  if (location.search.includes('debug')) (window as never as Record<string, unknown>).__cmp = [c.toDataURL(), full.c.toDataURL()];
+  const lost = missing(dark(c, 260), dark(full.c, 60)), extra = missing(dark(full.c, 260), dark(c, 60)); if (location.search.includes('debug')) console.log('vector check, small marks', lost, extra); return lost <= 4 && extra <= 40;
 }
 export async function rasterPdf(data: Uint8Array, width: number) {
   const { pdfjs } = await import('./pdfjs'); const task = pdfjs.getDocument({ data }); const doc = await task.promise; const page = await doc.getPage(1); const v1 = page.getViewport({ scale: 1 }), v = page.getViewport({ scale: Math.min(12, width / v1.width) });

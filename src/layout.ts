@@ -5,9 +5,9 @@ export interface Layout {
   journal: string; look: 'ieee' | 'tie' | 'tii'; paper: 'letter' | 'a4';
   /** First-page header; empty repeats the journal line. */
   first: string; footer: string; firstFooter: string; pageNum: 'header' | 'footer' | 'none';
-  dropCap: boolean; line: number; markup: 'show' | 'final';
+  dropCap: boolean; line: number; markup: 'show' | 'final'; /** Track changes is on for this paper. */ track: boolean;
 }
-export const DEFAULT_LAYOUT: Layout = { journal: '', look: 'ieee', paper: 'letter', first: '', footer: '', firstFooter: '', pageNum: 'header', dropCap: true, line: 1, markup: 'show' };
+export const DEFAULT_LAYOUT: Layout = { journal: '', look: 'ieee', paper: 'letter', first: '', footer: '', firstFooter: '', pageNum: 'header', dropCap: true, line: 1, markup: 'show', track: false };
 export const layoutOf = (doc: PMNode): Layout => ({ ...DEFAULT_LAYOUT, ...(doc.attrs.layout as Partial<Layout>) });
 /** Only what differs from the defaults is stored. */
 export const slim = (l: Partial<Layout>): Partial<Layout> => Object.fromEntries(Object.entries(l).filter(([k, v]) => k in DEFAULT_LAYOUT && v !== DEFAULT_LAYOUT[k as keyof Layout]));

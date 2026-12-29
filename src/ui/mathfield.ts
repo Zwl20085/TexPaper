@@ -1,12 +1,14 @@
 import type { MathField } from './dialogs';
 
 /** Letter shortcuts that get in the way of names such as V_in, V_th, I_CC and t_sec. */
-const OFF = 'in !in th sh ch lb lg tg ctg cth cotg sec ii jj ee oo AA EE !EE NN ZZ QQ RR CC xx xin sint del grad arg mod && $ ∑'.split(' ');
+const OFF = '!in in th sh ch lb lg tg ctg cth cotg sec ii jj ee oo AA EE !EE NN ZZ QQ RR CC xin sint del grad arg mod && $ ∑'.split(' ');
 const BIG = /\\(sum|prod|int|iint|oint|lim|max|min|bigcup|bigcap|limsup|liminf|coprod)\s*(\^(\{[^{}]*\}|.))?_\{?[^{}]*\}?$/;
 
 /** Makes typing behave as in Word: an operator after a subscript goes back to the line. */
 export function wireMathfield(mf: MathField) {
-  const s = { ...mf.inlineShortcuts }; for (const k of OFF) delete s[k]; Object.assign(s, { sum: '\\sum', int: '\\int', prod: '\\prod', log: '\\log', lim: '\\lim', '∆': '\\Delta', '∂': '\\partial', 'Ω': '\\Omega', '∑': '\\sum' }); mf.inlineShortcuts = s;
+  const s = { ...mf.inlineShortcuts }; for (const k of OFF) delete s[k]; Object.assign(s, { sum: '\\sum', int: '\\int', prod: '\\prod', log: '\\log', lim: '\\lim', xx: { after: 'digit+closefence+space', value: '\\times' }, '∆': '\\Delta', '∂': '\\partial', 'Ω': '\\Omega', '∑': '\\sum' }); mf.inlineShortcuts = s;
+  // A command typed as \alpha is finished when the focus goes to a button.
+  mf.closest('dialog')?.addEventListener('pointerdown', (e) => { if (!mf.contains(e.target as Node) && document.activeElement === mf) mf.executeCommand(['complete', 'accept-all']); }, true);
   mf.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     if (e.key === '|') { e.preventDefault(); e.stopPropagation(); mf.insert('\\vert ', { focus: true }); return; }
@@ -20,6 +22,7 @@ export function wireMathfield(mf: MathField) {
 
 /** Tidies what the visual field wrote: empty boxes go, and word subscripts stand upright as IEEE asks. */
 export function polishTyped(s: string, old: string): string {
+  s = s.replace(/\\([dt]?frac)(?![a-zA-Z]|\s*[{\d\\a-z])/g, '\\$1{}{}').replace(/\\sqrt(?![a-zA-Z]|\s*[[{\d\\])/g, '\\sqrt{}');
   s = s.replace(/\\placeholder\{([^{}]*)\}/g, '$1').replace(/_\{\}/g, '').replace(/\^\{\}/g, '').replace(/\\differentialD\s*/g, 'd').replace(/\\exponentialE/g, 'e').replace(/\\imaginaryI/g, 'i').replace(/\\imaginaryJ/g, 'j').replace(/\\vert(?=[^a-zA-Z]|$)\s*/g, '|').replace(/\\vert\s+/g, '|');
   return s.replace(/_\{([A-Za-z,\\ ]{2,})\}/g, (all, b: string) => {
     if (old.includes(all) || /\\(?!(max|min|int|sum|pi|sup|inf|lim|sec|ln|log|deg|det|arg)(?![a-zA-Z]))/.test(b)) return all;

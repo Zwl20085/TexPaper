@@ -25,13 +25,14 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   const num = computeNumbering(doc); const { targets } = num; const macros = katexMacros(doc.attrs.preamble); const warnings: string[] = [];
   const setup = layoutOf(doc); const sheet = PAPER[setup.paper]; let tcId = 5000;
   /** Turns finished WordprocessingML into a tracked insertion or deletion. */
+  const at = (c: Change) => `w:id="${tcId++}" w:author="${X(c.author || 'Author')}"${/^\d{4}-\d\d-\d\dT/.test(c.date) ? ` w:date="${c.date.slice(0, 19)}Z"` : ''}`;
   function track(xml: string, c: Change, marks = false): string {
-    const at = () => `w:id="${tcId++}" w:author="${X(c.author || 'Author')}"${/^\d{4}-\d\d-\d\dT/.test(c.date) ? ` w:date="${c.date.slice(0, 19)}Z"` : ''}`; const T = c.kind;
-    let out = xml.replace(/<w:r>[\s\S]*?<\/w:r>|<m:oMathPara>[\s\S]*?<\/m:oMathPara>|<m:oMath>[\s\S]*?<\/m:oMath>/g, (r) => `<w:${T} ${at()}>${T === 'del' ? r.replace(/<(\/?)w:t(?=[ >])/g, '<$1w:delText').replace(/<(\/?)w:instrText(?=[ >])/g, '<$1w:delInstrText') : r}</w:${T}>`);
-    if (marks) out = out.replace(/(?:<w:rPr>((?:(?!<w:rPr>).)*?)<\/w:rPr>)?<\/w:pPr>/g, (_m, r: string | undefined) => `<w:rPr><w:${T} ${at()}/>${r ?? ''}</w:rPr></w:pPr>`).replace(/<\/w:trPr>/g, () => `<w:${T} ${at()}/></w:trPr>`);
+    const T = c.kind;
+    let out = xml.replace(/<w:r>[\s\S]*?<\/w:r>|<m:oMathPara>[\s\S]*?<\/m:oMathPara>|<m:oMath>[\s\S]*?<\/m:oMath>/g, (r) => `<w:${T} ${at(c)}>${T === 'del' ? r.replace(/<(\/?)w:t(?=[ >])/g, '<$1w:delText').replace(/<(\/?)w:instrText(?=[ >])/g, '<$1w:delInstrText') : r}</w:${T}>`);
+    if (marks) out = out.replace(/(?:<w:rPr>((?:(?!<w:rPr>).)*?)<\/w:rPr>)?<\/w:pPr>/g, (_m, r: string | undefined) => `<w:rPr><w:${T} ${at(c)}/>${r ?? ''}</w:rPr></w:pPr>`).replace(/<\/w:trPr>/g, () => `<w:${T} ${at(c)}/></w:trPr>`);
     return out;
   }
-  const markChange = (xml: string, c: Change | null) => { if (!c) return xml; const i = xml.lastIndexOf('</w:pPr>'); return i < 0 ? xml : `${xml.slice(0, i)}<w:rPr><w:${c.kind} w:id="${tcId++}" w:author="${X(c.author || 'Author')}"${/^\d{4}-/.test(c.date) ? ` w:date="${c.date.slice(0, 19)}Z"` : ''}/></w:rPr>${xml.slice(i)}`; };
+  const markChange = (xml: string, c: Change | null) => { if (!c) return xml; const i = xml.lastIndexOf('</w:pPr>'); return i < 0 ? xml : `${xml.slice(0, i)}<w:rPr>${c.was ? `<w:ins ${at(c.was)}/>` : ''}<w:${c.kind} ${at(c)}/></w:rPr>${xml.slice(i)}`; };
   const rels: string[] = []; const media = new Map<string, { rid: string; file: string; a: Asset; data: Uint8Array; svg?: Uint8Array }>(); const footnotes: string[] = [];
   let drawing = 1, bm = 100; const bmName = new Map<string, string>();
   const mark = (id: string) => { let n = bmName.get(id); if (!n) { n = `_Ref${400000000 + bmName.size + 1}`; bmName.set(id, n); } return n; };
@@ -92,7 +93,8 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         case 'footnote': out += note(PARA('FootnoteText', c.attrs.text.split(/(\$[^$]+\$)/).map((x: string) => (/^\$.+\$$/.test(x) ? math(x.slice(1, -1), false) : run(x))).join(''))); break;
         case 'raw_inline': out += run(c.attrs.latex, '<w:highlight w:val="yellow"/>'); warnings.push(`LaTeX kept as highlighted text: ${c.attrs.latex.slice(0, 60)}`); break;
       }
-      const tc = c.marks.find((m) => m.type.name === 'ins' || m.type.name === 'del'); if (tc) out = out.slice(0, start) + track(out.slice(start), { kind: tc.type.name as 'ins' | 'del', author: tc.attrs.author, date: tc.attrs.date });
+      const of = (k: 'ins' | 'del') => { const m = c.marks.find((x) => x.type.name === k); return m ? { kind: k, author: m.attrs.author, date: m.attrs.date } as Change : null; }; const ins = of('ins'), del = of('del');
+      if (ins || del) { let x = track(out.slice(start), (del ?? ins)!); if (del && ins) x = x.replace(/<w:del [\s\S]*?<\/w:del>/g, (d) => `<w:ins ${at(ins)}>${d}</w:ins>`); out = out.slice(0, start) + x; }
     });
     return out;
   }
@@ -241,7 +243,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   put('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OD}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
   put('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${X(child(0).textContent)}</dc:title></cp:coreProperties>`);
   put('word/document.xml', root('document', `<w:body>${body.join('')}${sect(2, '<w:type w:val="continuous"/>')}</w:body>`));
-  put('word/styles.xml', STYLES(setup.look, setup.line)); put('word/numbering.xml', NUMBERING(listNums.join(''))); put('word/settings.xml', SETTINGS(tcId > 5000));
+  put('word/styles.xml', STYLES(setup.look, setup.line)); put('word/numbering.xml', NUMBERING(listNums.join(''))); put('word/settings.xml', SETTINGS(tcId > 5000 || setup.track));
   const sep = (id: number, t: string) => `<w:footnote w:type="${t}" w:id="${id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:${t}/></w:r></w:p></w:footnote>`;
   put('word/footnotes.xml', root('footnotes', sep(-1, 'separator') + sep(0, 'continuationSeparator') + footnotes.join('')));
   const TAB = '<w:r><w:tab/></w:r>', PG = field('PAGE', '1');

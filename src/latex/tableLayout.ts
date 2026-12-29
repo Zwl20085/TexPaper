@@ -1,7 +1,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 
 export interface Cell { node: PMNode; row: number; col: number; rs: number; cs: number; header: boolean; align: string }
-export interface Grid { rows: number; cols: number; cells: Cell[]; headerRows: number; widths: number[] | null; natural: number[]; /** Space on each side of a cell, in points. */ sep: number; /** Digits to pad on the left and right, for columns lined up on the decimal point. */ pads: Map<PMNode, [string, string]> }
+export interface Grid { /** Rows made of header cells only; merged cells can push the header line further down. */ headCells: number; rows: number; cols: number; cells: Cell[]; headerRows: number; widths: number[] | null; natural: number[]; /** Space on each side of a cell, in points. */ sep: number; /** Digits to pad on the left and right, for columns lined up on the decimal point. */ pads: Map<PMNode, [string, string]> }
 
 const textLen = (n: PMNode) => {
   let best = 0;
@@ -45,6 +45,7 @@ export function layoutTable(table: PMNode, available: number, size = 8, fit = 'c
   const cols = Math.max(1, ...taken.map((t) => t.length)), rows = table.childCount;
   let headerRows = 0;
   while (headerRows < rows && cells.filter((c) => c.row === headerRows).every((c) => c.header) && cells.some((c) => c.row === headerRows)) headerRows++;
+  const headCells = headerRows;
   // A merged header cell can reach further down than the first row.
   for (let more = headerRows > 0; more;) { const end = Math.max(...cells.filter((c) => c.row < headerRows && c.header).map((c) => c.row + c.rs)); more = end > headerRows && end < rows; if (more) headerRows = end; }
   const natural = Array(cols).fill(10);
@@ -74,5 +75,5 @@ export function layoutTable(table: PMNode, available: number, size = 8, fit = 'c
     }
     widths = widths.map((w) => Math.round(w * 10) / 10);
   } else if (fit === 'column') widths = natural.map((w) => Math.floor((w * room * 10) / sum) / 10);
-  return { rows, cols, cells, headerRows, widths, natural, sep, pads };
+  return { headCells, rows, cols, cells, headerRows, widths, natural, sep, pads };
 }

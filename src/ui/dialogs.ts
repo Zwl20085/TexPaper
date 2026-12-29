@@ -29,7 +29,7 @@ export async function equationDialog(init: MathResult): Promise<MathResult | nul
     const num = h('input', { type: 'checkbox', checked: init.numbered }), disp = h('input', { type: 'checkbox', checked: init.display });
     // The visual field reports edits a moment late, so read it directly when closing.
     let mf0 = ''; const pull = () => polishTyped(mf.getValue('latex'), init.latex);
-    const ok = () => { if (visual(src.value) && document.activeElement === mf) mf.executeCommand(['complete', 'accept-all']); if (visual(src.value) && document.activeElement === mf && pull() !== mf0) src.value = pull(); out = { latex: src.value.trim(), numbered: num.checked, display: disp.checked }; close(); };
+    const ok = () => { if (visual(src.value) && document.activeElement === mf) mf.executeCommand(['complete', 'accept-all']); if (visual(src.value) && document.activeElement !== src && pull() !== mf0) src.value = pull(); out = { latex: src.value.trim(), numbered: num.checked, display: disp.checked }; close(); };
     src.addEventListener('input', () => { if (visual(src.value)) { from = 'src'; mf.setValue(src.value, { silenceNotifications: true }); from = null; } show(); });
     mf.addEventListener('input', () => { if (from) return; src.value = pull(); show(); });
     const enter = (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || (e.target === mf && !e.shiftKey))) { e.preventDefault(); e.stopPropagation(); ok(); } }; mf.addEventListener('keydown', enter, true); src.addEventListener('keydown', enter);

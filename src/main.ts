@@ -14,7 +14,7 @@ import { addColumnAfter, addRowAfter, deleteColumn, deleteRow, isInTable, mergeC
 import { DOMSerializer, type MarkType, type Node as PMNode } from 'prosemirror-model';
 import * as I from 'lucide';
 import { Assets } from './assets';
-import { blankDoc, docFromJSON, makeTable, newId, schema, type FigImage } from './schema';
+import { authorHue, blankDoc, docFromJSON, makeTable, newId, schema, type FigImage } from './schema';
 import { computeNumbering, dangling } from './numbering';
 import { layoutOf } from './layout';
 import { find, findKey, goTo, jump, numbering, numberingKey, placeholders } from './plugins';
@@ -30,6 +30,7 @@ import { Ribbon, type Tab } from './ui/ribbon';
 import { h, icon, popup, toast } from './ui/dom';
 import { citeDialog, confirmDialog, equationDialog, infoDialog, listDialog, logDialog, textDialog, xrefDialog } from './ui/dialogs';
 import { fillCells, fillFromHtml, gridCells, isGrid, readHtml, reflow, rtfPictures, splitRefs, tableFromGrid } from './paste';
+import * as T from './track';
 import { sampleDoc } from './sample';
 
 const N = schema.nodes, M = schema.marks;
@@ -40,7 +41,7 @@ const run = (c: Command) => { c(view.state, view.dispatch, view); view.focus(); 
 
 // ---------- layout ----------
 const nameBox = h('input', { class: 'name', 'aria-label': 'Paper name', spellcheck: false, onchange: () => { paperName = nameBox.value.trim() || 'Untitled paper'; nameBox.value = paperName; dirty(); } });
-const saved = h('span', { class: 'saved', role: 'status' }); const words = h('span'); const buildInfo = h('button', { class: 'build', type: 'button', onclick: () => showProblem() }); const zoomLab = h('span', { class: 'zl' });
+const saved = h('span', { class: 'saved', role: 'status' }); const words = h('span'); const buildInfo = h('button', { class: 'build', type: 'button', onclick: () => showProblem() }); const trackInfo = h('button', { class: 'build', type: 'button', title: 'Turn Track Changes on or off', onclick: () => void toggleTracking() }); const zoomLab = h('span', { class: 'zl' });
 const page = h('div', { class: 'page' }); const canvas = h('main', { class: 'canvas' }, page); const outline = h('nav', { class: 'outline', 'aria-label': 'Navigation' }); const pdfHost = h('div', { class: 'pdfhost' }); const splitter = h('div', { class: 'splitter', role: 'separator', 'aria-orientation': 'vertical' });
 const pdfPane = h('aside', { class: 'pdfpane' }, h('div', { class: 'ph' }, h('b', {}, 'LaTeX page'), h('span', { class: 'hint' }, 'Double-click text to find it in the editor')), pdfHost); const findBar = h('div', { class: 'findbar', hidden: true });
 const qa = (ic: I.IconNode, t: string, f: () => void) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: f, onmousedown: (e: Event) => e.preventDefault() }, icon(ic, 16));
@@ -75,7 +76,7 @@ async function xref() { const r = await xrefDialog(num()); view.focus(); if (r) 
 const pick = (accept: string, multiple = false) => new Promise<File[]>((ok) => { const i = h('input', { type: 'file', accept, multiple }); i.onchange = () => ok([...(i.files ?? [])]); i.oncancel = () => ok([]); i.click(); });
 const PICS = '.png,.jpg,.jpeg,.svg,.svgz,.pdf,.emf,.wmf,.emz,.wmz,.tif,.tiff,.gif,.webp,.bmp';
 async function addPictures(files: File[]): Promise<FigImage[]> {
-  const out: FigImage[] = []; for (const f of files) try { out.push({ asset: await assets.add(f, f.name), width: 1, sub: '' }); } catch (e) { toast((e as Error).message); }
+  const out: FigImage[] = []; for (const f of files) try { const name = await assets.add(f, f.name), a = assets.get(name); out.push({ asset: name, width: 1, sub: '' }); if (a?.mime === 'image/png' && /\.(svgz?|emf|emz|wmf|wmz)$/i.test(f.name)) toast(`${f.name} uses effects that PDF drawings cannot hold, so the PDF shows it as a ${a.w}-pixel-wide picture.`, 8000); } catch (e) { toast((e as Error).message); }
   const w = out.length > 1 ? 0.48 : 1; return out.map((i) => ({ ...i, width: w }));
 }
 async function figure(files?: File[]) { const images = await addPictures(files ?? await pick(PICS, true)); if (images.length) run(C.insertBlock(N.figure.create({ id: newId('fig'), images }, N.caption.create()))); }
@@ -133,6 +134,10 @@ function applyView() { document.body.classList.toggle('nopdf', !view$.pdf); docu
 const zoom = (d: number) => { view$.zoom = Math.min(2, Math.max(0.5, Math.round((view$.zoom + d) * 10) / 10)); applyView(); };
 const align = (a: string, ic: I.IconNode) => ({ label: `Align ${a}`, icon: ic, run: () => run(C.setAlign(a)) });
 const exportGroup = { name: 'Export', items: [{ label: 'Word', big: true, icon: I.FileText, tip: 'Export to Word (.docx)', run: () => void exportWord(), cls: 'word' }, { label: 'PDF', big: true, icon: I.FileDown, tip: 'Export to PDF', run: () => void exportPdf() }] };
+const hasChanges = (s: EditorState) => T.trackKey.getState(s)!.find().length > 0;
+async function askName(): Promise<boolean> { const n = await textDialog('Your name', T.author.name, { hint: 'Shown on every change you make while Track Changes is on, here and in Word.' }); if (n?.trim()) T.author.name = n; view.focus(); return !!T.author.name; }
+async function toggleTracking() { const on = !T.isTracking(view.state); if (on && !T.author.name && !await askName()) return; view.dispatch(T.setLayout(view.state, on ? { track: true, markup: 'show' } : { track: false })); view.focus(); toast(on ? `Track Changes is on. Changes are marked as ${T.author.name}.` : 'Track Changes is off.'); }
+async function settleAll(yes: boolean) { const n = T.changes(view.state.doc).length; if (await confirmDialog(yes ? 'Accept all changes' : 'Reject all changes', `${yes ? 'Accept' : 'Reject'} ${n} change${n === 1 ? '' : 's'} in the whole paper? Undo brings them back.`, yes ? 'Accept all' : 'Reject all')) run(T.decideAll(yes)); }
 const tabs: Tab[] = [
   { id: 'home', name: 'Home', groups: [
     { name: 'Font', items: [mark(M.strong, I.Bold, 'Bold', 'Bold (Ctrl+B)'), mark(M.em, I.Italic, 'Italic', 'Italic (Ctrl+I)'), mark(M.underline, I.Underline, 'Underline', 'Underline (Ctrl+U)'), 'break', mark(M.sub, I.Subscript, 'Subscript', 'Subscript (Ctrl+=)'), mark(M.sup, I.Superscript, 'Superscript', 'Superscript (Ctrl+Shift+=)'), { label: 'Clear formatting', icon: I.RemoveFormatting, run: () => run(C.clearFormat) }] },
@@ -146,6 +151,8 @@ const tabs: Tab[] = [
     { name: 'Links', items: [{ label: 'Citation', big: true, icon: I.Quote, run: () => void cite() }, { label: 'Cross-reference', big: true, icon: I.Link, tip: 'Cross-reference (Ctrl+Shift+R)', run: () => void xref() }] },
     { name: 'Other', items: [{ label: 'Footnote', text: 'Footnote', icon: I.Superscript, run: () => void textDialog('Footnote', '').then((t) => { if (t?.trim()) run(C.insertInline(N.footnote.create({ text: t.trim() }))); }) }, { label: 'Author biography', text: 'Author biography', icon: I.CircleUser, run: () => void biography() }, { label: 'LaTeX code', text: 'LaTeX code', icon: I.Code, run: () => void textDialog('LaTeX code', '', { code: true, ok: 'Insert', hint: 'This code goes into the PDF as is. Word export leaves it as highlighted text.' }).then((t) => { if (t?.trim()) run(C.insertBlock(N.raw_block.create({ latex: t }))); }) }] }] },
   { id: 'refs', name: 'References', groups: [{ name: 'Citations', items: [{ label: 'Insert citation', big: true, icon: I.Quote, run: () => void cite() }, { label: 'Add references', big: true, icon: I.BookPlus, tip: 'Paste BibTeX or plain references', run: () => void addRefs() }] }, { name: 'Captions', items: [{ label: 'Cross-reference', big: true, icon: I.Link, run: () => void xref() }] }, { name: 'Paper', items: [{ label: 'Paper details', big: true, icon: I.Settings2, tip: 'Journal name and page headers', run: () => void info() }] }] },
+  { id: 'review', name: 'Review', groups: [{ name: 'Tracking', items: [{ label: 'Track Changes', big: true, icon: I.FilePenLine, tip: 'Record every insertion and deletion (Ctrl+Alt+T)', active: T.isTracking, run: () => void toggleTracking() }, { label: 'Your name', big: true, icon: I.CircleUser, tip: 'The name shown on your changes', run: () => void askName() }, { select: [['show', 'All markup'], ['final', 'Final, no markup']], label: 'Markup shown', value: (s: EditorState) => layoutOf(s.doc).markup, run: (v: string) => run((s, d) => { d?.(T.setLayout(s, { markup: v })); return true; }) }] },
+    { name: 'Changes', items: [{ label: 'Previous', big: true, icon: I.ChevronUp, enabled: hasChanges, run: () => run(T.goChange(-1)) }, { label: 'Next', big: true, icon: I.ChevronDown, enabled: hasChanges, run: () => run(T.goChange(1)) }, { label: 'Accept', big: true, icon: I.Check, tip: 'Accept this change and go to the next', enabled: hasChanges, run: () => run(T.decide(true)) }, { label: 'Reject', big: true, icon: I.X, tip: 'Reject this change and go to the next', enabled: hasChanges, run: () => run(T.decide(false)) }, { label: 'Accept all', text: 'Accept all changes', icon: I.CheckCheck, enabled: hasChanges, run: () => void settleAll(true) }, { label: 'Reject all', text: 'Reject all changes', icon: I.Undo, enabled: hasChanges, run: () => void settleAll(false) }] }] },
   { id: 'view', name: 'View', groups: [{ name: 'Views', items: [{ label: 'Two columns', big: true, icon: I.Columns2, enabled: () => CSS.supports('column-wrap', 'wrap'), active: () => !view$.web, run: () => { view$.web = false; applyView(); } }, { label: 'One column', big: true, icon: I.AlignJustify, active: () => view$.web, run: () => { view$.web = true; applyView(); } }] }, { name: 'Show', items: [{ label: 'Navigation', big: true, icon: I.PanelLeft, active: () => view$.nav, run: () => { view$.nav = !view$.nav; applyView(); } }, { label: 'LaTeX page', big: true, icon: I.PanelRight, active: () => view$.pdf, run: () => { view$.pdf = !view$.pdf; applyView(); } }] }, { name: 'Zoom', items: [{ label: 'Zoom out', big: true, icon: I.ZoomOut, run: () => zoom(-0.1) }, { label: 'Zoom in', big: true, icon: I.ZoomIn, run: () => zoom(0.1) }] }, { name: 'Source', items: [{ label: 'LaTeX log', big: true, icon: I.ScrollText, run: () => void logDialog(build?.log ?? 'Not built yet.') }] }] },
   { id: 'fig', name: 'Figure', when: inFig, groups: [{ name: 'Pictures', items: [{ label: 'Add picture', big: true, icon: I.ImagePlus, run: () => void morePictures() }, { label: 'Subcaptions', big: true, icon: I.Captions, enabled: (s) => (C.enclosing(s, N.figure)?.node.attrs.images.length ?? 0) > 1, run: () => void subcaptions() }] }, { name: 'Size', items: [{ label: 'Span two columns', big: true, icon: I.StretchHorizontal, active: attrOf('wide', N.figure), run: toggleAttr('wide', N.figure) }, ...[0.5, 0.75, 1].map((w) => ({ label: `${w * 100}%`, text: `${w * 100}% width`, run: () => { const e = C.enclosing(view.state, N.figure); if (e) run(C.setAttr('images', e.node.attrs.images.map((i: FigImage) => ({ ...i, width: w })), N.figure)); } }))] }, { name: 'Figure', items: [{ label: 'Delete', big: true, icon: I.Trash2, run: () => run(C.removeBlock(N.figure)) }] }] },
   { id: 'tab', name: 'Table', when: inTab, groups: [{ name: 'Rows and columns', items: [{ label: 'Add row', big: true, icon: I.BetweenHorizontalStart, enabled: isInTable, run: () => run(addRowAfter) }, { label: 'Add column', big: true, icon: I.BetweenVerticalStart, enabled: isInTable, run: () => run(addColumnAfter) }, { label: 'Delete row', text: 'Delete row', icon: I.Minus, enabled: isInTable, run: () => run(deleteRow) }, { label: 'Delete column', text: 'Delete column', icon: I.Minus, enabled: isInTable, run: () => run(deleteColumn) }] }, { name: 'Cells', items: [{ label: 'Merge cells', text: 'Merge cells', icon: I.TableCellsMerge, enabled: (s) => mergeCells(s), run: () => run(mergeCells) }, { label: 'Split cell', text: 'Split cell', icon: I.TableCellsSplit, enabled: (s) => splitCell(s), run: () => run(splitCell) }, { label: 'Header row', text: 'Header row', icon: I.PanelTop, enabled: isInTable, run: () => run(toggleHeaderRow) }] }, { name: 'Alignment', items: [align('left', I.AlignLeft), align('center', I.AlignCenter), align('right', I.AlignRight)] }, { name: 'Design', items: [{ label: 'All borders', big: true, icon: I.Grid3x3, active: (s) => C.enclosing(s, N.table_block)?.node.attrs.look === 'grid', run: () => run(C.setAttr('look', C.enclosing(view.state, N.table_block)?.node.attrs.look === 'grid' ? 'three' : 'grid', N.table_block)) }, { label: 'Span two columns', big: true, icon: I.StretchHorizontal, active: attrOf('wide', N.table_block), run: toggleAttr('wide', N.table_block) }] }, { name: 'Table', items: [{ label: 'Delete', big: true, icon: I.Trash2, run: () => run(C.removeBlock(N.table_block)) }] }] },
@@ -163,12 +170,12 @@ function closeFind() { findBar.hidden = true; setFind({ query: '' }, false); vie
 fq.addEventListener('input', () => setFind({ query: fq.value, index: 0 })); fcase.addEventListener('change', () => setFind({ matchCase: fcase.checked })); fq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }); findBar.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFind(); });
 const fb = (t: string, f: () => void) => h('button', { type: 'button', class: 'plain', onclick: f }, t); findBar.append(fq, fb('Previous', () => step(-1)), fb('Next', () => step(1)), fc, h('label', {}, fcase, ' Match case'), fr, fb('Replace', () => replace(false)), fb('Replace all', () => replace(true)), h('span', { class: 'grow' }), h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: closeFind }, '×'));
 
-document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { class: 'work' }, outline, canvas, splitter, pdfPane), h('footer', { class: 'status' }, words, buildInfo, h('span', { class: 'grow' }), h('button', { type: 'button', 'aria-label': 'Zoom out', onclick: () => zoom(-0.1) }, '−'), zoomLab, h('button', { type: 'button', 'aria-label': 'Zoom in', onclick: () => zoom(0.1) }, '+')));
+document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { class: 'work' }, outline, canvas, splitter, pdfPane), h('footer', { class: 'status' }, words, buildInfo, trackInfo, h('span', { class: 'grow' }), h('button', { type: 'button', 'aria-label': 'Zoom out', onclick: () => zoom(-0.1) }, '−'), zoomLab, h('button', { type: 'button', 'aria-label': 'Zoom in', onclick: () => zoom(0.1) }, '+')));
 
 // ---------- editor ----------
 function newState(doc: PMNode) {
-  const k = C.keys({ inlineMath: () => void equation(false), equation: () => void equation(true), save: () => void save(), open: () => void openPaper(), find: () => openFind(), cite: () => void cite(), xref: () => void xref() });
-  return EditorState.create({ doc, plugins: [numbering, C.rules, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapCursor(), tableEditing(), placeholders, find, jump] });
+  const k = C.keys({ inlineMath: () => void equation(false), equation: () => void equation(true), save: () => void save(), open: () => void openPaper(), find: () => openFind(), cite: () => void cite(), xref: () => void xref(), track: () => void toggleTracking() });
+  return EditorState.create({ doc, plugins: [numbering, C.rules, keymap(k), keymap(baseKeymap), history(), dropCursor({ color: '#1f5fa8', width: 2 }), gapCursor(), tableEditing(), placeholders, T.trackView, find, jump] });
 }
 const isField = (s: EditorState) => { const p = s.selection.$from.parent; return p.isTextblock && p.type !== N.paragraph; };
 let inner = false;
@@ -190,6 +197,8 @@ function paste(e: ClipboardEvent): boolean {
   const rtf = cd.getData('text/rtf'); void withPictures(got.html, got.images, rtf ? rtfPictures(rtf) : [], pics); return true;
 }
 function insertHtml(html: string) {
+  // A list goes on lines of its own, not into the end of a sentence.
+  const { $from, empty } = view.state.selection, list = /^\s*<(ul|ol)\b/.test(html); if (list && empty && $from.depth === 1 && $from.parent.type === N.paragraph && $from.parent.content.size) { const end = $from.parentOffset === $from.parent.content.size; let tr = view.state.tr.split($from.pos); if (!end) tr = tr.split($from.pos); tr = tr.setSelection(TextSelection.create(tr.doc, $from.pos + 2)); view.dispatch(tr); }
   inner = true; try { view.pasteHTML(html); } finally { inner = false; }
   // The cursor must be able to leave a figure or table pasted at the very end.
   const b = C.bibPos(view.state.doc), last = view.state.doc.resolve(b).nodeBefore; if (last && ['table_block', 'figure', 'raw_block'].includes(last.type.name)) view.dispatch(view.state.tr.insert(b, N.paragraph.create()));
@@ -212,17 +221,29 @@ const imageFiles = (l: FileList | undefined | null) => [...(l ?? [])].filter((f)
 function mount() {
   view = new EditorView(page, {
     state: newState(blankDoc()), nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)), attributes: { class: 'doc', spellcheck: 'true', lang: 'en', 'aria-label': 'Paper' }, transformPastedHTML: (t) => (inner || /data-pm-slice/.test(t) ? t : readHtml(t).html.replace(/<figure[^>]*data-pending[^>]*>/g, '<figure>')), transformPastedText: (t) => reflow(t, isField(view.state)),
-    dispatchTransaction(tr) { view.updateState(view.state.apply(tr)); if (tr.docChanged) { if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } lazyUi(); },
+    transformPasted: T.cleanSlice, handleDOMEvents: { compositionstart(v) { const t = T.composing(v.state); if (t) v.dispatch(t); return false; } },
+    dispatchTransaction(tr0) { const tr = T.tracked(tr0, view.state); view.updateState(view.state.apply(tr)); if (tr.docChanged) { if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } lazyUi(); },
     handlePaste(_v, e) { return paste(e); },
+    handleClickOn(v, _p, n, pos, e) { if (n.type !== N.figure || !(e.target as HTMLElement).closest('.pics')) return false; v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos))); return true; },
     handleDrop(v, e) { const all = [...(e.dataTransfer?.files ?? [])]; if (!all.length) return false; const p = all.find((x) => /\.(zip|tex)$/i.test(x.name)); if (p) { void openPaper(p); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
   });
+  canvas.addEventListener('scroll', () => { card.hidden = true; }, { passive: true }); view.dom.addEventListener('blur', () => { card.hidden = true; });
   // Clicking the empty part of the paper puts the cursor at the nearest text.
   canvas.addEventListener('dragover', (e) => e.preventDefault()); canvas.addEventListener('drop', (e) => { if (!e.defaultPrevented) e.preventDefault(); });
 }
 
 // ---------- background work: never on the keystroke itself ----------
 let uiT = 0, saveT: ReturnType<typeof setTimeout> | undefined, buildT: ReturnType<typeof setTimeout> | undefined, docT: ReturnType<typeof setTimeout> | undefined;
-function lazyUi() { if (!uiT) uiT = requestAnimationFrame(() => { uiT = 0; ribbon.update(view.state); }); }
+function lazyUi() { if (!uiT) uiT = requestAnimationFrame(() => { uiT = 0; ribbon.update(view.state); trackUi(); }); }
+/** The card beside a tracked change: who, when, accept or reject. */
+const card = h('div', { class: 'chgcard', hidden: true, onmousedown: (e: Event) => e.preventDefault() }); document.body.append(card);
+function trackUi() {
+  const s = view.state, l = layoutOf(s.doc); trackInfo.textContent = l.track ? 'Track Changes: on' : ''; trackInfo.hidden = !l.track; page.classList.toggle('final', l.markup === 'final');
+  const c = hasChanges(s) && l.markup === 'show' && view.hasFocus() ? T.current(s) : null; card.hidden = !c; if (!c) return;
+  const b = (t: string, y: boolean) => h('button', { type: 'button', class: y ? 'primary' : 'plain', onclick: () => run(T.decide(y)) }, t);
+  const words1 = c.text.replace(/¶/g, ' ¶ ').trim(); card.style.setProperty('--h', String(authorHue(c.author))); card.replaceChildren(h('b', {}, c.author), h('small', {}, new Date(c.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })), h('p', {}, `${c.kind === 'ins' ? 'Added' : 'Deleted'}: ${c.what && c.what !== 'paragraph' ? c.what : words1.length > 90 ? words1.slice(0, 90) + '…' : words1}`), h('div', {}, b('Accept', true), b('Reject', false)));
+  const at = view.coordsAtPos(Math.min(s.selection.head, s.doc.content.size)), box = canvas.getBoundingClientRect(); if (at.bottom < box.top || at.top > box.bottom) { card.hidden = true; return; } card.style.top = `${Math.min(at.bottom + 14, box.bottom - card.offsetHeight - 6)}px`; card.style.left = `${Math.max(box.left + 6, Math.min(at.left - 30, box.right - card.offsetWidth - 20))}px`;
+}
 let edits = 0, savedAt = 0, rev = ''; const peers = 'BroadcastChannel' in window ? new BroadcastChannel('ieee-paper-editor') : null;
 function dirty() { edits++; saved.textContent = 'Saving…'; clearTimeout(saveT); saveT = setTimeout(() => void flush(), 500); clearTimeout(docT); docT = setTimeout(afterDoc, 350); schedule(); }
 let writing: Promise<void> = Promise.resolve();

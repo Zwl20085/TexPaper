@@ -1,0 +1,56 @@
+import { baseKeymap, joinBackward, splitBlock } from 'prosemirror-commands';
+import { type Node as PMNode } from 'prosemirror-model';
+import { type Command, EditorState, TextSelection } from 'prosemirror-state';
+import { beforeEach, expect, test } from 'vitest';
+import { parseLatex } from '../src/latex/parse';
+import { toLatex } from '../src/latex/export';
+import { author, changes, decideAll, isTracking, setLayout, tracked } from '../src/track';
+import { schema } from '../src/schema';
+
+const store = new Map<string, string>(); beforeEach(() => { globalThis.localStorage ??= { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) } as never; author.name = 'Super Visor'; });
+const N = schema.nodes;
+const p = (...t: (string | PMNode)[]) => N.paragraph.create(null, t.map((x) => (typeof x === 'string' ? schema.text(x) : x)));
+const base = () => N.doc.create(null, [N.title.create(null, schema.text('Title')), N.authors.create(), N.thanks.create(null, p()), N.abstract.create(null, schema.text('Abstract text here.')), N.keywords.create(), N.heading.create({ id: 'sec:a' }, schema.text('Intro')), p('First paragraph of text.'), p('Second ', N.inline_math.create({ latex: 'x' }), ' paragraph.'), N.bullet_list.create(null, [N.list_item.create(null, p('one')), N.list_item.create(null, p('two'))]), N.equation.create({ latex: 'a=b', id: 'eq:1' }), p('Third one.'), p('Last one.'), N.bibliography.create(null, N.bibitem.create({ id: 'r' }, schema.text('Ref one.')))]);
+const start = () => { let s = EditorState.create({ doc: base() }); s = s.apply(setLayout(s, { track: true })); expect(isTracking(s)).toBe(true); return s; };
+const flat = (d: PMNode) => { const o: string[] = []; d.forEach((n, _p, i) => { if (i > 4) o.push(JSON.stringify(n.toJSON()).replace(/"tc":null,?/g, '').replace(/"id":"[^"]*",?/g, '')); }); return o; };
+const text = (d: PMNode) => d.textBetween(0, d.content.size, '\n', '*').replace(/\n+/g, '\n').trim();
+const all = (s: EditorState, yes: boolean) => { let r = s; decideAll(yes)(s, (t) => { r = s.apply(t); }); return r.doc; };
+
+test('typing, deleting, Enter and joining are recorded and can be undone or kept', () => {
+  let s = start(); const run = (f: Command) => f(s, (t) => { s = s.apply(tracked(t, s)); }); const at = (t: string, o = 0) => { let r = -1; s.doc.descendants((n, pos) => { if (n.isText && n.text!.includes(t)) r = pos + n.text!.indexOf(t) + o; }); return r; };
+  const type = (x: string) => { for (const c of x) s = s.apply(tracked(s.tr.insertText(c), s)); };
+  s = s.apply(s.tr.setSelection(TextSelection.create(s.doc, at('paragraph of')))); type('new '); expect(s.selection.head).toBe(at('new ') + 4); run(splitBlock); type('Q'); expect(changes(s.doc).length).toBe(1); expect(changes(s.doc)[0].text).toBe('new ¶Q');
+  // Backspace over one's own text removes it, over old text strikes it.
+  const bs = () => { const h = s.selection.head; if (s.selection.$from.parentOffset === 0) run(joinBackward); else s = s.apply(tracked(s.tr.delete(h - 1, h), s)); };
+  bs(); bs(); expect(text(s.doc)).toContain('First new paragraph'); for (let i = 0; i < 6; i++) bs(); expect(text(s.doc)).toContain('First paragraph'); expect(changes(s.doc).map((c) => c.kind + c.text)).toEqual(['delt ']); expect(text(all(s, true))).toContain('Firsparagraph'); expect(flat(all(s, false))).toEqual(flat(base()));
+  void baseKeymap;
+});
+test('replacing a selection strikes the old words and adds the new', () => {
+  let s = start(); const from = s.doc.content.size; void from; let a = 0; s.doc.descendants((n, pos) => { if (n.isText && n.text === 'Third one.') a = pos; }); s = s.apply(s.tr.setSelection(TextSelection.create(s.doc, a, a + 5))); s = s.apply(tracked(s.tr.insertText('F'), s)); s = s.apply(tracked(s.tr.insertText('g'), s));
+  expect(changes(s.doc).map((c) => c.kind + c.text)).toEqual(['delThird', 'insFg']); expect(text(all(s, true))).toContain('Fg one.'); expect(flat(all(s, false))).toEqual(flat(base()));
+});
+test('random edits: accept gives the plain edit, reject gives the original', () => {
+  let seed = 7; const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; }; let done = 0;
+  for (let round = 0; round < 1500; round++) {
+    let s = start(), q = EditorState.create({ doc: base() }); const lo = q.doc.child(0).nodeSize + q.doc.child(1).nodeSize + q.doc.child(2).nodeSize + q.doc.child(3).nodeSize + q.doc.child(4).nodeSize, hi = q.doc.content.size - q.doc.lastChild!.nodeSize;
+    const a = lo + 1 + rnd(hi - lo - 2), b = Math.min(hi - 1, a + rnd(40)); const op = rnd(5), sel = TextSelection.between(q.doc.resolve(a), q.doc.resolve(b));
+    const act = (st: EditorState) => { const t = st.tr.setSelection(TextSelection.between(st.doc.resolve(a), st.doc.resolve(b))); const st2 = st.apply(t); switch (op) { case 0: return [st2, st2.tr.insertText('XY')] as const; case 1: return [st2, st2.tr.deleteSelection()] as const; case 2: { let r = st2.tr; splitBlock(st2, (x) => { r = x; }); return [st2, r] as const; } case 3: return [st2, st2.tr.replaceSelectionWith(N.figure.create({ id: 'fig:z' }, N.caption.create()))] as const; default: return [st2, st2.tr.replaceSelection(schema.nodes.doc.create(null, [...Array(5).keys()].map((i) => q.doc.child(i)).concat([p('P one'), p('P two'), N.bibliography.create()])).slice(lo + 1, lo + 12))] as const; } };
+    const [q2, qt] = act(q), [s2, st] = act(s); q = q2.apply(qt); s = s2.apply(tracked(st, s2)); s.doc.check(); done++;
+    const info = `round ${round} op ${op} ${sel.from}-${sel.to}\n${text(s.doc)}`; expect(flat(all(s, false)), 'reject ' + info).toEqual(flat(base())); expect(text(all(s, true)).replace(/\n/g, '|'), 'accept ' + info).toBe(text(q.doc).replace(/\n/g, '|'));
+    if (round % 25 === 0) { const back = parseLatex(toLatex(s.doc).tex); const l = (d: PMNode) => changes(d).map((c) => c.kind + c.text.replace(/\s+/g, '')); expect(l(back), info).toEqual(l(s.doc)); }
+  }
+  expect(done).toBe(1500);
+});
+
+test('long sessions by two people: rejecting everything gives the original', () => {
+  let seed = 99; const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >> 8) % n; };
+  for (let round = 0; round < 150; round++) {
+    let s = start(); const log: string[] = [];
+    for (let k = 0; k < 14; k++) {
+      author.name = rnd(3) ? 'Super Visor' : 'Other One'; let lo = 0; for (let i = 0; i < 5; i++) lo += s.doc.child(i).nodeSize; const hi = s.doc.content.size - s.doc.lastChild!.nodeSize; const a = lo + 1 + rnd(hi - lo - 2), b = Math.min(hi - 1, a + (rnd(2) ? rnd(12) : 0));
+      s = s.apply(s.tr.setSelection(TextSelection.between(s.doc.resolve(a), s.doc.resolve(b)))); const op = rnd(4); let t = s.tr; if (!s.selection.$from.parent.isTextblock) continue; if (op === 0) t = t.insertText('ab'); else if (op === 1) t = t.deleteSelection(); else if (op === 2) { try { splitBlock(s, (x) => { t = x; }); } catch { continue; } } else joinBackward(s, (x) => { t = x; });
+      log.push(`${op} ${s.selection.from}-${s.selection.to} ${author.name[0]}`); const old = s; try { s = s.apply(tracked(t, s)); s.doc.check(); } catch (e) { throw new Error(`${round} ${log.join('; ')}: ${(e as Error).message}\n${old.doc}`); }
+    }
+    expect(text(all(s, false)).replace(/\n/g, '|'), `${round}: ${log.join('; ')}\n${s.doc}`).toBe(text(base()).replace(/\n/g, '|')); const y = all(s, true); y.check(); expect(changes(y)).toEqual([]);
+  }
+});

@@ -71,7 +71,7 @@ export function toggleList(type: NodeType): Command {
     return wrapInList(type)(state, dispatch);
   };
 }
-export const clearFormat: Command = (state, dispatch) => { const { from, to, empty } = state.selection; if (empty) return false; if (dispatch) { let tr = state.tr; for (const m of Object.values(M)) tr = tr.removeMark(from, to, m); dispatch(tr); } return true; };
+export const clearFormat: Command = (state, dispatch) => { const { from, to, empty } = state.selection; if (empty) return false; if (dispatch) { let tr = state.tr; for (const m of Object.values(M)) if (m !== M.ins && m !== M.del) tr = tr.removeMark(from, to, m); dispatch(tr); } return true; };
 export const setAlign = (align: string): Command => (state, dispatch) => {
   let tr = state.tr; const { from, to, $from } = state.selection; const hit = new Set<number>();
   state.selection.ranges.forEach((r) => state.doc.nodesBetween(r.$from.pos, r.$to.pos, (n, p) => { if (n.type === N.table_cell || n.type === N.table_header) hit.add(p); }));
@@ -94,7 +94,7 @@ export const keys = (ui: Record<string, () => void>): Record<string, Command> =>
   return {
     'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo, 'Mod-b': toggleMark(M.strong), 'Mod-i': toggleMark(M.em), 'Mod-u': toggleMark(M.underline), 'Mod-=': toggleMark(M.sub), 'Mod-Shift-=': toggleMark(M.sup), 'Mod-Shift-+': toggleMark(M.sup), 'Mod-Space': clearFormat,
     'Mod-Alt-1': setStyle('h1'), 'Mod-Alt-2': setStyle('h2'), 'Mod-Alt-3': setStyle('h3'), 'Mod-Alt-0': setStyle('body'), 'Mod-Shift-n': setStyle('body'), 'Mod-Shift-l': toggleList(N.bullet_list),
-    'Alt-=': call('inlineMath'), 'Mod-Shift-e': call('equation'), 'Mod-s': call('save'), 'Mod-o': call('open'), 'Mod-f': call('find'), 'Mod-h': call('find'), 'Mod-Shift-c': call('cite'), 'Mod-Shift-r': call('xref'),
+    'Alt-=': call('inlineMath'), 'Mod-Shift-e': call('equation'), 'Mod-s': call('save'), 'Mod-o': call('open'), 'Mod-f': call('find'), 'Mod-h': call('find'), 'Mod-Shift-c': call('cite'), 'Mod-Shift-r': call('xref'), 'Mod-Alt-t': call('track'),
     Tab: chainCommands(goToNextCell(1), newRow, (s, d) => { let k = 0; for (let i = s.selection.$from.depth; i > 0; i--) if (s.selection.$from.node(i).type === N.list_item) k++; return k >= 4 || sinkListItem(N.list_item)(s, d); }, (s, d) => { if (s.selection.$from.parent.type.name.match(/title|authors|abstract|keywords|bio_name/)) return nextField(s, d); return true; }), 'Shift-Tab': chainCommands(goToNextCell(-1), liftListItem(N.list_item), () => true),
     Enter: chainCommands(nextField, splitBib, splitListItem(N.list_item), liftListItem(N.list_item), baseKeymap.Enter), 'Shift-Enter': (s, d) => { if (!s.selection.$from.parent.inlineContent) return false; d?.(s.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView()); return true; }, 'Mod-a': selectAll,
   };

@@ -202,11 +202,11 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
   }
   if (!rows.length) return null;
   const cols = Math.max(aligns.length, ...rows.map((r) => r.cells.reduce((a, c) => a + c.cs, 0)));
-  const headers = tl ? Number(tl[2]) : headAt[0] ?? 0, headCols = tl ? Number(tl[3]) : 0; const covered = new Set<string>(); const pmRows: PMNode[] = [];
+  const headers = tl ? Number(/head=(\d+)/.exec(tl[4])?.[1] ?? tl[2]) : headAt[0] ?? 0, headCols = tl ? Number(tl[3]) : 0; const covered = new Set<string>(); const pmRows: PMNode[] = [];
   rows.forEach((row, r) => {
     const cells: PMNode[] = []; let c = 0;
     const cell = (tex: string, cs: number, rs: number, al: string) => {
-      const head = r < headers || c < headCols, align = !head && cs === 1 && dec.includes(c + 1) ? 'decimal' : al; let t = tex; if (head) { const b = /^\\textbf\s*\{/.exec(t); if (b) { const [g, e] = group(t, b[0].length - 1); if (e === t.length) t = g; } }
+      const head = r < headers || c < headCols, align = !head && cs === 1 && dec.includes(c + 1) ? 'decimal' : al; let t = tex.replace(/^\\(centering|raggedright|raggedleft)\s+(?=\\textbf)/, ''); if (head) { const b = /^\\textbf\s*\{/.exec(t); if (b) { const [g, e] = group(t, b[0].length - 1); if (e === t.length) t = g; } }
       const ps = splitTop(t.replace(/ ?\\newline\b/g, '\\\\').replace(/^\\(centering|raggedright|raggedleft)\s+/, ''), '\\\\').map((p) => N.paragraph.create(null, inl(p.trim() === '~' ? '' : p.replace(/^\s*\{\}/, ''))));
       cells.push(N[head ? 'table_header' : 'table_cell'].create({ colspan: cs, rowspan: rs, align }, ps));
     };
@@ -222,6 +222,8 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
   });
   return N.table_block.create({ id: cap.id, wide, look, size, fit: /fit/.test(tl?.[4] ?? '') ? 'column' : 'content' }, [N.caption.create(null, cap.content), N.table.create(null, pmRows)]);
 }
+/** `date;author;date` holds the insertion under a deletion. */
+const changeOf = (kind: string, au: string, date: string): Change => { const [d, a0, d0] = date.split(';'); return { kind: kind as 'ins' | 'del', author: plainFromLatex(au), date: d, ...(d0 !== undefined ? { was: { kind: 'ins', author: plainFromLatex(a0), date: d0 } } : {}) }; };
 function caption(body: string, labels: Map<string, string>, prefix: string) {
   const i = body.search(/\\caption\s*[[{]/); let content = Fragment.empty, rest = body;
   if (i >= 0) { const [, e] = opt(body, i + 8); const [g, e2] = arg(body, e); content = inl(g.replace(/\\label\s*\{[^}]*\}/g, '')); rest = body.slice(0, i) + (g.match(/\\label\s*\{[^}]*\}/)?.[0] ?? '') + body.slice(e2); }
@@ -287,7 +289,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const bibitems: PMNode[] = [], bios: PMNode[] = []; const cited: string[] = [];
   let appendix = false, wantBib = false;
   const paras = (t: string, out: PMNode[]) => { for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) { const [u, tc] = takeChange(p); const f = inl(u); if (f.size) out.push(N.paragraph.create({ tc }, f)); } };
-  const takeChange = (t: string): [string, Change | null] => { const m = /\\tcpar\{(ins|del)\}/.exec(t); if (!m) return [t, null]; const [au, e1] = arg(t, m.index + m[0].length); const [date, e] = arg(t, e1); return [t.slice(0, m.index) + t.slice(e), { kind: m[1] as 'ins' | 'del', author: plainFromLatex(au), date }]; };
+  const takeChange = (t: string): [string, Change | null] => { const m = /\\tcpar\{(ins|del)\}/.exec(t); if (!m) return [t, null]; const [au, e1] = arg(t, m.index + m[0].length); const [date, e] = arg(t, e1); return [t.slice(0, m.index) + t.slice(e), changeOf(m[1], au, date)]; };
 
   function blocks(s: string, inList = false): PMNode[] {
     const out: PMNode[] = []; let textStart = 0, i = 0; let pending: { tc: Change; at: number } | null = null;
@@ -301,7 +303,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
       if (s[i + 1] === '[') { const e = s.indexOf('\\]', i); if (e < 0) break; flush(i); out.push(equationNode(s.slice(i + 2, e), '[', labels)); i = textStart = e + 2; continue; }
       settle(); const m = /^\\([a-zA-Z]+)(\*?)/.exec(s.slice(i, i + 40)); if (!m) { i += 2; continue; }
       const [all, name, star] = m;
-      if (name === 'tcblock') { flush(i); const [k, e1] = arg(s, i + all.length); const [au, e2] = arg(s, e1); const [date, e] = arg(s, e2); pending = { tc: { kind: k as 'ins' | 'del', author: plainFromLatex(au), date }, at: out.length }; i = textStart = e; continue; }
+      if (name === 'tcblock') { flush(i); const [k, e1] = arg(s, i + all.length); const [au, e2] = arg(s, e1); const [date, e] = arg(s, e2); pending = { tc: changeOf(k, au, date), at: out.length }; i = textStart = e; continue; }
       const level = ['section', 'subsection', 'subsubsection', 'paragraph'].indexOf(name) + 1;
       if (level && !inList) {
         flush(i); const [, e0] = opt(s, i + all.length); let [g, e] = arg(s, e0); const lb: string[] = [];

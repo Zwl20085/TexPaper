@@ -83,7 +83,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     };
     return go(kids, 0).trim();
   }
-  const change = (n: PMNode) => { const c = n.attrs.tc as Change | null; return c ? `{${c.kind}}${who(c)}` : ''; };
+  const change = (n: PMNode) => { const c = n.attrs.tc as Change | null; return c ? `{${c.kind}}${c.was ? who(c).replace(/\}$/, `;${esc(c.was.author)};${who(c.was).replace(/^[\s\S]*\{/, '')}`) : who(c)}` : ''; };
 
   function equation(n: PMNode): string {
     const body = math(n.attrs.latex);
@@ -160,7 +160,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     const rows = Array.from({ length: g.rows }, (_, r) => row(r));
     const spec = bar + aligns.map((a, c) => colSpec(c, 1, a)).join(bar) + bar;
     const cols = [...Array(g.cols).keys()].filter((c) => c >= 0 && g.rows > g.headerRows && g.cells.filter((x) => x.col === c && x.row >= g.headerRows).every((x) => x.header)); let hc = 0; while (cols.includes(hc)) hc++;
-    const extra = [n.attrs.fit === 'column' && 'fit', dec.length && `dec=${dec.sort((a, b) => a - b).join('.')}`, size !== 8 && `size=${size}`].filter(Boolean).join(';');
+    const extra = [n.attrs.fit === 'column' && 'fit', dec.length && `dec=${dec.sort((a, b) => a - b).join('.')}`, size !== 8 && `size=${size}`, g.headCells !== g.headerRows && `head=${g.headCells}`].filter(Boolean).join(';');
     const piece = (from: number, to: number, cont: boolean) => {
       const head = cont ? Array.from({ length: g.headerRows }, (_, r) => r) : []; const list = [...head, ...Array.from({ length: to - from }, (_, i) => from + i)];
       const body = list.map((r, i) => { const at = i === 0 ? 0 : cont && i === g.headerRows ? g.headerRows : r; return [rule(at, g.rows), rows[r]].filter(Boolean).join('\n'); }).join('\n');

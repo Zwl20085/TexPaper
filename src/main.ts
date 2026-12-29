@@ -189,7 +189,7 @@ async function writeDesk(as: boolean, joined = false): Promise<boolean> {
   await voice.finish();
   // What an agent has just written comes in first, so that saving does not have to choose.
   if (!as) joined = await catchUp() || joined; const id = paperId, blob = await zipped();
-  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return writeDesk(as, joined); if (!f.error) agreed(id, blob); if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; if (f.changed) return writeDesk(as, joined); if (!f.error) { agreed(id, blob); fileInfo(0); } if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
 }
 async function save(as = false) {
   if (desk) return void await saveDesk(as); await voice.finish(); const blob = await zipped(); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
@@ -232,7 +232,7 @@ async function exportPdf() { toast('Making the PDF…', 120000); clearTimeout(bu
 async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
   if (paperId !== id) voice.stop();
   if (paperId !== id) bookPages = [];
-  if (paperId && paperId !== id) await recorder.settle(); paperId = id; pages?.reset(); made = null; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); void reopened(id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = SAVED; }
+  if (paperId && paperId !== id) await recorder.settle(); paperId = id; pages?.reset(); made = null; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); void reopened(id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = SAVED; fileInfo(); }
   void voice.recover();
 }
 /** The paper as it goes into its file. */
@@ -558,7 +558,15 @@ function trackUi() {
   const l = layoutOf(view.state.doc); trackInfo.textContent = `Track Changes: ${l.track ? 'on' : 'off'}`; trackPill.lastElementChild!.textContent = trackInfo.textContent; for (const b of [trackPill, trackInfo]) { b.classList.toggle('on', l.track); b.setAttribute('aria-pressed', String(l.track)); } page.classList.toggle('final', l.markup === 'final');
 }
 let edits = 0, savedAt = 0, rev = ''; const peers = 'BroadcastChannel' in window ? new BroadcastChannel('ieee-paper-editor') : null;
-function dirty() { edits++; saved.textContent = 'Saving…'; clearTimeout(saveT); saveT = setTimeout(() => void flush(), 500); clearTimeout(docT); docT = setTimeout(afterDoc, 350); schedule(); }
+function dirty() { edits++; saved.textContent = 'Saving…'; saved.title = ''; clearTimeout(saveT); saveT = setTimeout(() => void flush(), 500); clearTimeout(docT); docT = setTimeout(afterDoc, 350); schedule(); }
+/** A paper with a file of its own: says whether the file has the newest words too. */
+let fileT: ReturnType<typeof setTimeout> | undefined;
+function fileInfo(wait = 1200) {
+  clearTimeout(fileT); if (!desk) return; fileT = setTimeout(async () => {
+    const id = paperId, at = edits, f = await desk!.current(id).catch(() => null); if (!f || id !== paperId || at !== edits || at !== savedAt) return; const sum = await sumOf(await zipped());
+    if (id === paperId && at === edits) saved.textContent = saved.title = f.sum === sum ? `Saved to ${f.name}` : `Saved in the app, not yet in ${f.name}`;
+  }, wait);
+}
 let writing: Promise<void> = Promise.resolve();
 const flush = () => { recorder.capture(); return (writing = writing.then(store, store)); };
 async function store() {
@@ -567,9 +575,10 @@ async function store() {
     // Another window saved this paper meanwhile: keep both versions instead of overwriting one.
     const next = crypto.randomUUID(), put = (was: string) => savePaper({ id: paperId, name: paperName, time: Date.now(), rev: next, doc: doc.toJSON() }, [...assets.map.values()].filter((a) => used.has(a.name)), was);
     if (!(await put(rev))) { paperId = crypto.randomUUID(); rev = ''; paperName += ' (this window)'; nameBox.value = paperName; localStorage.setItem('paper', paperId); toast('This paper was also changed in another window. Your version here is now saved as a separate paper; both are in the File menu.', 12000); await put(''); }
-    rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(); if (edits === mine) saved.textContent = SAVED;
+    rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(); if (edits === mine) { saved.textContent = SAVED; fileInfo(); }
   } catch { saved.textContent = 'Not saved in the browser. Use Save.'; }
 }
+window.addEventListener('storage', (e) => { if (e.key === 'dictionary') { S.relearn(); void S.refresh(view); } });
 peers?.addEventListener('message', (e) => { if (e.data.id === paperId && e.data.rev !== rev && edits === savedAt) void follow(paperId); });
 /** Takes over what another window saved, unless something was typed here while it loaded: then the next save keeps both versions. */
 async function follow(id: string) {

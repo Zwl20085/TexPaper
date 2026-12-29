@@ -16,8 +16,10 @@ function ask(q: { check?: string[]; suggest?: string }): Promise<string[]> {
 export const suggest = (w: string) => ask({ suggest: w });
 const fine = (w: string) => own.has(w.toLowerCase()) || skip.has(w.toLowerCase());
 export const ignore = (w: string) => void skip.add(w.toLowerCase());
-export const learn = (w: string) => { own.add(w.toLowerCase()); localStorage.setItem('dictionary', JSON.stringify([...own])); };
-export const learned = () => [...own].sort(); export const forget = (w: string) => { own.delete(w); localStorage.setItem('dictionary', JSON.stringify([...own])); };
+/** Another window may have learned words since. */
+export const relearn = () => { own = list('dictionary'); };
+export const learn = (w: string) => { relearn(); own.add(w.toLowerCase()); localStorage.setItem('dictionary', JSON.stringify([...own])); };
+export const learned = () => [...own].sort(); export const forget = (w: string) => { relearn(); own.delete(w); localStorage.setItem('dictionary', JSON.stringify([...own])); };
 
 const cache = new WeakMap<PMNode, Word[]>();
 /** The words of a text block that a dictionary can judge, by offset. Symbols, code, names of quantities and addresses are left out. */

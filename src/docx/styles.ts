@@ -3,7 +3,7 @@ export const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 const style = (id: string, name: string, ppr: string, rpr: string, o: { based?: string; next?: string; q?: boolean; link?: string } = {}) =>
-  `<w:style w:type="paragraph" ${['Title', 'Header', 'Footer', 'FootnoteText', 'ListParagraph'].includes(id) || id.startsWith('Heading') ? '' : 'w:customStyle="1" '}w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${o.based ?? 'Normal'}"/>${o.next ? `<w:next w:val="${o.next}"/>` : ''}${o.q === false ? '' : '<w:qFormat/>'}<w:pPr>${/^(Title|Authors|Heading|TableTitle|TableText|SubCaption|ReferenceHead)/.test(id) ? ppr.replace('<w:spacing', '<w:suppressAutoHyphens/><w:spacing') : ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
+  `<w:style w:type="paragraph" ${['Title', 'Header', 'Footer', 'FootnoteText', 'ListParagraph', 'TOCHeading'].includes(id) || id.startsWith('Heading') ? '' : 'w:customStyle="1" '}w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${o.based ?? 'Normal'}"/>${o.next ? `<w:next w:val="${o.next}"/>` : ''}${o.q === false ? '' : '<w:qFormat/>'}<w:pPr>${/^(Title|Authors|Heading|TOCHeading|TableTitle|TableText|SubCaption|ReferenceHead)/.test(id) ? ppr.replace('<w:spacing', '<w:suppressAutoHyphens/><w:spacing') : ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
 const sp = (before: number, after: number, line = 240, rule = 'auto') => `<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="${rule}"/>`;
 const sz = (half: number) => `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`;
 const jc = (v: string) => `<w:jc w:val="${v}"/>`;
@@ -14,6 +14,7 @@ const numPr = (l: number, id: number) => `<w:numPr><w:ilvl w:val="${l}"/><w:numI
 const BOOK_STYLES = (L: number): [string, string][] => { const b = '<w:b/><w:bCs/>', np = (l: number, id: number) => numPr(l, id), toc = (n: number, left: number, x = '') => `<w:style w:type="paragraph" w:styleId="TOC${n}"><w:name w:val="toc ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${BOOK_COL}"/></w:tabs>${sp(n === 1 ? 120 : 0, 0)}<w:ind w:left="${left}" w:right="400"/></w:pPr><w:rPr>${x}</w:rPr></w:style>`; return [
   ['Title', style('Title', 'Title', sp(2400, 400) + jc('center'), sz(48), { next: 'Authors' })],
   ['Heading1', style('Heading1', 'heading 1', '<w:keepNext/>' + np(0, 1) + sp(0, 520) + '<w:outlineLvl w:val="0"/>', b + sz(40), { next: 'Text' })],
+  ['', style('TOCHeading', 'TOC Heading', '<w:keepNext/>' + sp(0, 520), b + sz(40), { next: 'Text' })],
   ['Heading2', style('Heading2', 'heading 2', '<w:keepNext/>' + np(1, 1) + sp(280, 120) + '<w:outlineLvl w:val="1"/>', b + sz(24), { next: 'Text' })],
   ['Heading3', style('Heading3', 'heading 3', '<w:keepNext/>' + np(2, 1) + sp(240, 80) + '<w:outlineLvl w:val="2"/>', b, { next: 'Text' })],
   ['Heading4', style('Heading4', 'heading 4', '<w:keepNext/>' + np(3, 1) + sp(200, 80) + '<w:outlineLvl w:val="3"/>', b + '<w:i/><w:iCs/>', { next: 'Text' })],

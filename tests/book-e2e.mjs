@@ -1,5 +1,5 @@
 // Drives a book in Chrome: node tests/book-e2e.mjs [out-dir]. Run `npm run build` first.
-import { writeFileSync, mkdirSync } from 'node:fs'; import path from 'node:path'; import { serve, launch, built, b64 } from './e2e.mjs';
+import JSZip from 'jszip'; import { writeFileSync, mkdirSync } from 'node:fs'; import path from 'node:path'; import { serve, launch, built, b64 } from './e2e.mjs';
 import { BOOK } from './book-sample.mjs';
 const out = process.argv[2] || 'test-output'; mkdirSync(out, { recursive: true });
 let failed = 0; const ok = (name, v, extra = '') => { if (!v) failed++; console.log(`${v ? 'ok  ' : 'FAIL'} ${name}${extra !== '' ? ` (${extra})` : ''}`); };
@@ -31,7 +31,7 @@ try {
   ok('edited chapter builds', /built in/.test(await idle()), await page.textContent('.build')); console.log(await probs());
   await page.click('.pane:not([hidden]) button[aria-label="Build all pages"]'); ok('edited book builds', /built in/.test(await idle()), await page.textContent('.build')); console.log(await probs()); await pdf('b-edited.pdf');
   const j0 = await page.evaluate(() => JSON.stringify(__app.view.state.doc.toJSON())); await page.waitForTimeout(800); await page.reload(); await page.waitForSelector('body[data-ready]'); await page.waitForTimeout(400); ok('book is still there after a reload', await page.evaluate(() => JSON.stringify(__app.view.state.doc.toJSON())) === j0); ok('Book tab after a reload', await page.isVisible('.tab:has-text("Book")'));
-  const word = await b64(page, '__app.docx().then((r) => { console.log(r.warnings.join("; ")); return r.blob; })').catch((e) => { console.log(e.message.slice(0, 600)); return Buffer.from(''); }); writeFileSync(path.join(out, 'b.docx'), word); ok('Word file is made', word.length > 9000, word.length);
+  const word = await b64(page, '__app.docx().then((r) => { console.log(r.warnings.join("; ")); return r.blob; })').catch((e) => { console.log(e.message.slice(0, 600)); return Buffer.from(''); }); writeFileSync(path.join(out, 'b.docx'), word); ok('Word file is made', word.length > 9000, word.length); { const z = await JSZip.loadAsync(word), x = await z.file('word/document.xml').async('string'), h = await z.file('word/header_toc.xml').async('string'); ok('the contents heading cannot list itself', /w:val="TOCHeading"\/><\/w:pPr><w:r><w:t[^>]*>Contents</.test(x) && !/w:val="Heading1"(?:(?!<\/w:p>).)*>Contents</.test(x) && /Contents/.test(h) && !/STYLEREF/.test(h) && /rIdHdr_toc"/.test(x)); }
   ok('no page errors', !errors.length, errors.join(' | ').slice(0, 600));
 } catch (e) { failed++; console.log('FAIL', e.message); await page.screenshot({ path: path.join(out, 'b-fail.png') }); }
 await browser.close(); s.close(); process.exit(failed ? 1 : 0);

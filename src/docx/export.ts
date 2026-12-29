@@ -225,8 +225,8 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   if (!book && child(4).content.size) body.push(lead('Index Terms', child(4), 'IndexTerms', child(3).content.size ? '' : thanksRef));
 
   // A book: a section for every part and chapter, so that notes start again and a chapter opens on a new page without a running head.
-  let bios = false, main = false, started = false, byName = false, open = false;
-  const bookSect = (o: { cols?: number; type?: string; plain?: boolean } = {}) => { const s = `<w:sectPr>${o.plain ? '' : ['first', byName ? 'section' : 'default', 'even'].map((k, i) => `<w:headerReference w:type="${HF0[i]}" r:id="rIdHdr_${k}"/>`).join('') + HF0.map((k) => `<w:footerReference w:type="${k}" r:id="rIdFtr_${k}"/>`).join('')}<w:footnotePr><w:numRestart w:val="eachSect"/></w:footnotePr><w:type w:val="${o.type ?? 'nextPage'}"/><w:pgSz w:w="${tw(sheet.w)}" w:h="${tw(sheet.h)}"/><w:pgMar w:top="${tw((sheet.h - 576) / 2)}" w:right="${side}" w:bottom="${tw((sheet.h - 576) / 2)}" w:left="${side}" w:header="1440" w:footer="1440" w:gutter="0"/><w:pgNumType w:fmt="${main ? 'decimal' : 'lowerRoman'}"${main && !started ? ' w:start="1"' : ''}/><w:cols ${o.cols ? `w:num="${o.cols}" ` : ''}w:space="288"/>${o.type ? '' : '<w:titlePg/>'}</w:sectPr>`; if (main) started = true; return s; };
+  let bios = false, main = false, started = false, byName = false, open = false, inToc = false;
+  const bookSect = (o: { cols?: number; type?: string; plain?: boolean } = {}) => { const s = `<w:sectPr>${o.plain ? '' : ['first', inToc ? 'toc' : byName ? 'section' : 'default', inToc ? 'toceven' : 'even'].map((k, i) => `<w:headerReference w:type="${HF0[i]}" r:id="rIdHdr_${k}"/>`).join('') + HF0.map((k) => `<w:footerReference w:type="${k}" r:id="rIdFtr_${k}"/>`).join('')}<w:footnotePr><w:numRestart w:val="eachSect"/></w:footnotePr><w:type w:val="${o.type ?? 'nextPage'}"/><w:pgSz w:w="${tw(sheet.w)}" w:h="${tw(sheet.h)}"/><w:pgMar w:top="${tw((sheet.h - 576) / 2)}" w:right="${side}" w:bottom="${tw((sheet.h - 576) / 2)}" w:left="${side}" w:header="1440" w:footer="1440" w:gutter="0"/><w:pgNumType w:fmt="${main ? 'decimal' : 'lowerRoman'}"${main && !started ? ' w:start="1"' : ''}/><w:cols ${o.cols ? `w:num="${o.cols}" ` : ''}w:space="288"/>${o.type ? '' : '<w:titlePg/>'}</w:sectPr>`; inToc = false; if (main) started = true; return s; };
   const endSect = (o: { cols?: number; type?: string; plain?: boolean } = {}) => body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${bookSect(o)}</w:pPr></w:p>`);
   const items = new Map<string, PMNode>(); if (book) doc.forEach((n) => { if (n.type.name === 'bibliography') n.forEach((b) => items.set(b.attrs.id, b)); });
   /** What stands at the end of a chapter: its references. */
@@ -234,7 +234,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   /** A field that Word fills in itself; the lines shown until then come from here. */
   const filled = (code: string, lines: string[]) => { const b = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> ${code} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`, e = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'; if (!lines.length) lines = [PARA('Text', '')]; lines[0] = lines[0].replace('</w:pPr>', () => '</w:pPr>' + b); lines.push(PARA('Text', e)); return lines.join(''); };
   const writers = doc.children.filter((x) => x.type.name === 'biography' && (x.textContent.trim() || x.attrs.photo)).length, aboutHead = writers > 1 ? 'About the Authors' : 'About the Author';
-  const plainHead = (t: string, toc = true, id = '') => PARA('Heading1', id ? bookmark(mark(id), run(t)) : run(t), '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' + (toc ? '' : '<w:outlineLvl w:val="9"/>'));
+  const plainHead = (t: string, id: string) => PARA('Heading1', bookmark(mark(id), run(t)), '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>');
   const plainInline = (n: PMNode) => { const a: PMNode[] = []; n.forEach((c) => { if (c.type.name !== 'index_mark' && c.type.name !== 'footnote') a.push(c); }); return a; };
   if (book) {
     body.push(PARA('Authors', inline(child(1)) + thanksRef)); endSect({ plain: true });
@@ -243,7 +243,8 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     let r = 0; const refsLine = () => { if (r > 0 && num.refs![r].ids.length) line(2, mark(`list@${r}`), run('References')); };
     for (const [pos, label] of num.headings) { const n = doc.nodeAt(pos)!, lv = n.attrs.level as number; if (lv === 1) { refsLine(); r = num.refs!.findIndex((x) => x.from === pos); } if (lv <= 3) line(lv, mark(n.attrs.id || `h${pos}`), run(`${label.trim()}${label.trim() ? ' ' : ''}`) + inline(n.type.create(n.attrs, plainInline(n)))); }
     refsLine(); if (writers) line(1, mark('about@'), run(aboutHead)); if (indexLines(doc).length) line(1, mark('index@'), run('Index'));
-    body.push(plainHead('Contents', false)); body.push(filled('TOC \\o "1-3" \\h \\z \\u', lines));
+    // Word lists every paragraph in a heading style, so this one has a style of its own, and its pages a running head without STYLEREF.
+    inToc = true; body.push(PARA('TOCHeading', run('Contents'))); body.push(filled('TOC \\o "1-3" \\h \\z \\u', lines));
   }
 
   const capAt = dropCapPos(doc); let inApp = false; const whole = (xml: string, n: PMNode) => (n.attrs.tc ? track(xml.replace(/<w:(ins|del) [^>]*\/>/g, '').replace(/<w:(ins|del) [^>]*>([\s\S]*?)<\/w:\1>/g, '$2'), n.attrs.tc, true) : xml); let prev: PMNode | null = null;
@@ -320,7 +321,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         if (n.childCount) body.push(PARA('ReferenceHead', run('References')));
         n.forEach((b) => { flush(); used += rough(b, 62) * 0.8; body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b)))); }); break;
       case 'biography': {
-        if (book) { if (!n.textContent.trim() && !n.attrs.photo) break; if (prev?.type.name !== 'biography' || !bios) { bios = true; endSect(); byName = false; body.push(plainHead(aboutHead, true, 'about@')); } }
+        if (book) { if (!n.textContent.trim() && !n.attrs.photo) break; if (prev?.type.name !== 'biography' || !bios) { bios = true; endSect(); byName = false; body.push(plainHead(aboutHead, 'about@')); } }
         const ph = n.attrs.photo ? image(n.attrs.photo, 1440, 1800) : null; let pic = '';
         if (ph) { const [ext, rest] = ph.xml.split('|'); pic = `<w:r><w:drawing><wp:anchor distT="0" distB="45720" distL="0" distR="114300" simplePos="0" relativeHeight="${251658240 + pos}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>left</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>${ext}<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/>${rest}</wp:anchor></w:drawing></w:r>`; }
         body.push(PARA('Biography', pic + inline(n.child(0), '<w:b/>') + run(' ') + inline(n.child(1)))); break;
@@ -334,7 +335,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   if (book) {
     endChapter(); const ix = indexLines(doc);
     if (ix.length) {
-      endSect(); byName = false; body.push(plainHead('Index', true, 'index@')); endSect();
+      endSect(); byName = false; body.push(plainHead('Index', 'index@')); endSect();
       const lines: string[] = []; let was = ''; for (const l of ix) { const a = initialOf(l.term); if (was && a !== was) lines.push(PARA('Index1', '')); was = a; lines.push(PARA('Index1', run(l.term))); for (const s of l.subs) lines.push(PARA('Index2', run(s.term))); }
       body.push(filled('INDEX \\e ", " \\z "1033"', lines));
     }
@@ -343,10 +344,12 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   if (late.length) { flat = true; body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/>${tailSect}</w:pPr></w:p>`); for (const [n, make] of late) body.push(whole(make(), n)); tailSect = sect(1, '<w:type w:val="continuous"/>').replace('<w:titlePg/>', ''); }
 
   const root = (tag: string, inner: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${tag} ${NS}>${inner}</w:${tag}>`;
+  /** Headers that only a book has: chapters headed by section, and the contents list. */
+  const BOOK_HF = ['section', 'toc', 'toceven'];
   const HF = ['first', 'default', 'even']; const pt = pageText(doc); const z = new JSZip(); const date = new Date(Date.UTC(1980, 0, 1)); // fixed, so equal papers give equal files
   const put = (p: string, d: string | Uint8Array) => z.file(p, d, { date, createFolders: false });
   const OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', CT = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
-  put('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="emf" ContentType="image/x-emf"/><Default Extension="wmf" ContentType="image/x-wmf"/><Override PartName="/word/document.xml" ContentType="${CT}.document.main+xml"/>${[['styles', 'styles'], ['numbering', 'numbering'], ['settings', 'settings'], ['footnotes', 'footnotes'], ...(book ? [['header_section', 'header']] : []), ...HF.flatMap((k) => [[`header_${k}`, 'header'], [`footer_${k}`, 'footer']])].map(([f, t]) => `<Override PartName="/word/${f}.xml" ContentType="${CT}.${t}+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
+  put('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="emf" ContentType="image/x-emf"/><Default Extension="wmf" ContentType="image/x-wmf"/><Override PartName="/word/document.xml" ContentType="${CT}.document.main+xml"/>${[['styles', 'styles'], ['numbering', 'numbering'], ['settings', 'settings'], ['footnotes', 'footnotes'], ...(book ? BOOK_HF.map((k) => [`header_${k}`, 'header']) : []), ...HF.flatMap((k) => [[`header_${k}`, 'header'], [`footer_${k}`, 'footer']])].map(([f, t]) => `<Override PartName="/word/${f}.xml" ContentType="${CT}.${t}+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`);
   put('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${OD}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`);
   put('docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${X(child(0).textContent)}</dc:title></cp:coreProperties>`);
   put('word/document.xml', root('document', `<w:body>${body.join('')}${tailSect}</w:body>`));
@@ -356,8 +359,8 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   const TAB = '<w:r><w:tab/></w:r>', PG = field('PAGE', '1');
   const headText = { first: pt.first, default: pt.odd, even: pt.even }, footText = { first: pt.firstFooter, default: pt.footer, even: pt.footer };
   if (book) {
-    const text = { first: PARA('Header', ''), default: PARA('Header', field('STYLEREF 1', '') + TAB + PG), section: PARA('Header', field('STYLEREF 2', '') + TAB + PG), even: PARA('Header', PG + TAB + field('STYLEREF 1', '')) };
-    for (const [k, x] of Object.entries(text)) put(`word/header_${k}.xml`, root('hdr', x)); for (const k of HF) put(`word/footer_${k}.xml`, root('ftr', PARA('Footer', k === 'first' ? PG : ''))); rels.push(`<Relationship Id="rIdHdr_section" Type="${OD}/header" Target="header_section.xml"/>`);
+    const text = { first: PARA('Header', ''), default: PARA('Header', field('STYLEREF 1', '') + TAB + PG), section: PARA('Header', field('STYLEREF 2', '') + TAB + PG), even: PARA('Header', PG + TAB + field('STYLEREF 1', '')), toc: PARA('Header', run('Contents') + TAB + PG), toceven: PARA('Header', PG + TAB + run('Contents')) };
+    for (const [k, x] of Object.entries(text)) put(`word/header_${k}.xml`, root('hdr', x)); for (const k of HF) put(`word/footer_${k}.xml`, root('ftr', PARA('Footer', k === 'first' ? PG : ''))); for (const k of BOOK_HF) rels.push(`<Relationship Id="rIdHdr_${k}" Type="${OD}/header" Target="header_${k}.xml"/>`);
   }
   const mirror = !!doc.attrs.running; // else LaTeX sets the paper one-sided, with equal pages
   if (!book) for (const k0 of HF as ('first' | 'default' | 'even')[]) {

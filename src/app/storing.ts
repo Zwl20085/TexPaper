@@ -1,0 +1,197 @@
+/** Keeps the paper in the store of the browser while the author types. */
+import { nodeViews } from '../editor/nodeviews';
+import { goTo } from '../editor/plugins';
+import * as S from '../editor/spell';
+import { freshen } from '../editor/voice';
+import { desk } from '../files/desktop';
+import {
+  clearRescue,
+  findAsset,
+  heldAssets,
+  loadPaper,
+  putRescue,
+  refused,
+  savePaper,
+  usedAssets,
+} from '../files/storage';
+import { docFromJSON } from '../model/schema';
+import { h, toast } from '../ui/dom';
+import { narrow } from '../ui/phone';
+import { helping } from './assist';
+import { nameBox } from './bars';
+import { schedule } from './building';
+import { editMath, editRaw } from './equations';
+import { canvas, outline, saved, words } from './frame';
+import { checkInfo } from './pagesetup';
+import { openNow, setPaper, wipe } from './papers';
+import { lazyUi } from './ribbon';
+import { keptInfo } from './saving';
+import { app, assets, num, view } from './state';
+import { recorder } from './versions';
+import { applyView, second, view$ } from './views';
+import { voiceUi } from './voice';
+
+export let saveT: ReturnType<typeof setTimeout> | undefined;
+let docT: ReturnType<typeof setTimeout> | undefined;
+export let edits = 0;
+const peers = 'BroadcastChannel' in window ? new BroadcastChannel('ieee-paper-editor') : null;
+
+/** Typing without a pause is stored this often, in milliseconds, so that a crash takes no more than that: every 2 s, and in a long book, where storing takes time, up to every 8 s. */
+let keep = 2000;
+let firstT = 0;
+
+export function dirty() {
+  edits++;
+  saved.textContent = 'Saving…';
+  saved.title = '';
+  firstT ||= Date.now();
+  clearTimeout(saveT);
+  saveT = setTimeout(() => void flush(), Math.max(0, Math.min(500, firstT + keep - Date.now())));
+  clearTimeout(docT);
+  docT = setTimeout(afterDoc, 350);
+  schedule();
+}
+
+let toldPic = '';
+let writing: Promise<void> = Promise.resolve();
+export const flush = () => {
+  recorder.capture();
+  return (writing = writing.then(store, store));
+};
+
+async function store() {
+  clearTimeout(saveT);
+  firstT = 0;
+  if (!app.paperId || edits === app.savedAt) return;
+  const mine = edits,
+    doc = freshen(view.state),
+    used = heldAssets(doc);
+  try {
+    // Another window saved this paper meanwhile: keep both versions instead of overwriting one.
+    const t0 = performance.now(),
+      json = doc.toJSON();
+    keep = Math.min(8000, Math.max(2000, (performance.now() - t0) * 150));
+    const next = crypto.randomUUID(),
+      put = (was: string) =>
+        savePaper(
+          { id: app.paperId, name: app.paperName, time: Date.now(), rev: next, doc: json },
+          [...assets.map.values()].filter((a) => used.has(a.name)),
+          was,
+        );
+    if (!(await put(app.rev))) {
+      app.paperId = crypto.randomUUID();
+      app.rev = '';
+      app.paperName += ' (this window)';
+      nameBox.value = app.paperName;
+      openNow(app.paperId);
+      toast(
+        'This paper was also changed in another window. Your version here is now saved as a separate paper; both are in the File menu.',
+        12000,
+      );
+      await put('');
+    }
+    app.rev = next;
+    app.savedAt = mine;
+    peers?.postMessage({ id: app.paperId, rev: app.rev });
+    clearRescue(app.paperId);
+    if (edits === mine) keptInfo();
+    // The words are safe; the author has to know which picture is not.
+    if (refused.length) {
+      const l = refused.join(', ');
+      if (edits === mine) saved.textContent = 'A picture is not saved. Use Save.';
+      if (l !== toldPic) {
+        toldPic = l;
+        toast(`The text is saved, but there was no room here for ${l}. Use File, Save to keep it in a file.`, 15000);
+      }
+    } else toldPic = '';
+  } catch {
+    saved.textContent = desk ? 'Not saved in the app. Use Save.' : 'Not saved in the browser. Use Save.';
+  }
+}
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'dictionary') {
+    S.relearn();
+    void S.refresh(view);
+  }
+});
+peers?.addEventListener('message', (e) => {
+  if (e.data.id === app.paperId && e.data.rev !== app.rev && edits === app.savedAt) void follow(app.paperId);
+});
+
+/** Takes over what another window saved, unless something was typed here while it loaded: then the next save keeps both versions. */
+async function follow(id: string) {
+  const at = edits,
+    p = await loadPaper(id);
+  if (!p || app.paperId !== id || edits !== at || app.savedAt !== at) return;
+  const top = canvas.scrollTop;
+  // Nothing waits between this check and the new page: the settling of the backup comes after it.
+  wipe();
+  for (const a of p.assets) assets.put(a);
+  await setPaper(docFromJSON(p.doc), id, p.name, p.rev ?? '-');
+  canvas.scrollTop = top;
+}
+
+/** Pictures of a figure copied from another paper come along from the browser's store. */
+async function adopt() {
+  const gone = [...usedAssets(view.state.doc)].filter((n) => !assets.get(n));
+  let got = false;
+  for (const n of gone) {
+    const a = await findAsset(n).catch(() => undefined);
+    if (a) {
+      assets.put(a);
+      got = true;
+    }
+  }
+  if (got) {
+    view.setProps({
+      nodeViews: nodeViews(
+        assets,
+        (p) => void editMath(p),
+        (p) => void editRaw(p),
+      ),
+    });
+    dirty();
+  }
+}
+
+export function afterDoc() {
+  const t = view.state.doc.textBetween(0, view.state.doc.content.size, ' ', ' ');
+  words.textContent = `${(t.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length} words`;
+  if (view$.nav) drawOutline();
+  void adopt();
+  checkInfo();
+  voiceUi();
+  helping?.();
+  second.state();
+  lazyUi();
+}
+
+export function drawOutline() {
+  const n = num();
+  outline.replaceChildren(
+    h('b', {}, 'Navigation'),
+    ...[...n.headings].map(([pos, label]) => {
+      const x = view.state.doc.nodeAt(pos)!;
+      return h(
+        'button',
+        {
+          type: 'button',
+          class: `ol${x.attrs.level}`,
+          onclick: () => {
+            goTo(view, pos);
+            if (narrow.matches) {
+              view$.nav = false;
+              applyView();
+            }
+          },
+        },
+        `${label}${/^(Appendix|Part) /.test(label) ? ': ' : ''}${x.textContent.replace(/\$([^$]*)\$/g, (_, t: string) => t.replace(/\\[a-zA-Z]+(?=\{)|[{}\\]/g, '')) || '(empty heading)'}`,
+      );
+    }),
+  );
+}
+
+export const rescue = () => {
+  if (app.paperId && edits !== app.savedAt) putRescue(app.paperId, app.rev, view.state.doc.toJSON(), app.paperName);
+};

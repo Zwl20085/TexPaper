@@ -43,6 +43,7 @@ jobs:
           # A busy machine can make a good step late, so a failure counts when it comes back.
           xvfb-run -a node saving.mjs || xvfb-run -a node saving.mjs
           xvfb-run -a node regress-saving.mjs || xvfb-run -a node regress-saving.mjs
+          xvfb-run -a node versions.mjs || xvfb-run -a node versions.mjs
   build:
     needs: [test, regress]
     if: needs.test.outputs.version
@@ -62,7 +63,7 @@ jobs:
         run: cd desktop && node test.mjs && node notify.mjs
       - name: Every way to save, and to not save
         timeout-minutes: 10
-        run: cd desktop; node saving.mjs || node saving.mjs; node regress-saving.mjs || node regress-saving.mjs
+        run: cd desktop; node saving.mjs || node saving.mjs; node regress-saving.mjs || node regress-saving.mjs; node versions.mjs || node versions.mjs
       - name: Use the command that comes with the built app
         timeout-minutes: 5
         shell: cmd

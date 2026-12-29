@@ -8,11 +8,15 @@ interface Desk {
   adopt(id: string, path: string, sum: string): Promise<void>; current(id: string): Promise<FileInfo | null>; /** Asks when the file does not have the newest words. False: the person stays with this paper. */ leave(): Promise<boolean>; /** The name of the file of any paper, when it is still there. */ filed(id: string): Promise<{ name: string; sum: string } | null>;
   save(id: string, data: Uint8Array, sum: string, name: string, /** “beside”: under the new name in the folder of its present file. It asks only when that is not possible. */ as: boolean | 'beside'): Promise<FileInfo | null>;
   /** The file was written by another program. */ onChanged(f: () => void): void; reread(id: string): Promise<Given | null>; agent(): Promise<Agent>;
+  /** The backup file, beside the file of the paper `id`. */
+  backup: { /** Nothing for a paper without a file. `away`: that folder takes no files, so it is one of the app. */ list(id: string): Promise<{ folder: string; away: boolean; files: string[] } | null>; size(id: string, name: string): Promise<number>; read(id: string, name: string, from: number, to: number): Promise<Uint8Array>; /** Says why it failed. */ append(id: string, name: string, from: number, data: Uint8Array): Promise<string> };
+  /** The files in the folder of the paper `id`; see attic.ts. */
+  versions: { list(id: string): Promise<{ folder: string; open: string; files: { name: string; size: number; time: number }[] } | null>; read(id: string, name: string): Promise<Uint8Array>; add(id: string, name: string, was: string, data: Uint8Array): Promise<{ changed?: boolean; error?: string }>; bin(id: string, files: { name: string; sum: string }[]): Promise<{ done: string[]; kept: { name: string; why: string }[] }> };
   onAsk(f: (what: string) => unknown): void; /** Asks where to put it, and says how it went; nothing when the person cancels. */ export(data: Uint8Array, name: string): Promise<string>; update(): Promise<Update>; onUpdate(f: (u: Update) => void): void; restart(): Promise<void>; /** Brings this window in front of the others. */ front(): Promise<void>; /** A notification of the system, when the person is in another program. */ tell(kind: 'came' | 'clash' | 'exportFailed', name: string): Promise<void>;
 }
 export interface Agent { command: string; args: string[]; env: Record<string, string>; /** The command for a terminal, in the installed app. */ terminal: string }
 interface Update { ready: boolean; /** Being downloaded. */ coming: boolean; version: string }
-export const desk = (window as unknown as { desktop?: Desk }).desktop;
+export const desk = (globalThis as unknown as { desktop?: Desk }).desktop;
 export const PAPER = 'texpaper';
 export const isPaperFile = (n: string) => /\.(texpaper|zip|tex)$/i.test(n);
 /** The same paper always gives the same bytes, so this tells whether a file is up to date. */

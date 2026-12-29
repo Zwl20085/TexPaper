@@ -24,7 +24,7 @@ export function unitsOf(doc: PMNode): Unit[] {
   let u = known.get(doc); if (u) return u; const out: Unit[] = u = [];
   doc.descendants((n, p) => {
     if (n.isTextblock) { out.push({ at: p + 1, text: flatText(n), node: n }); return false; }
-    if (n.type.name === 'figure') out.push({ at: p, text: n.attrs.images.map((i: { asset: string }) => i.asset).join(' '), node: n }); else if (n.isAtom) out.push({ at: p, text: String(n.attrs.latex ?? n.type.name), node: n }); return !n.isAtom;
+    if (n.type.name === 'figure') out.push({ at: p, text: n.attrs.images.map((i: { asset: string; from?: string }) => i.from ?? i.asset).join(' '), node: n }); else if (n.isAtom) out.push({ at: p, text: String(n.attrs.latex ?? n.type.name), node: n }); return !n.isAtom;
   });
   known.set(doc, out); return out;
 }

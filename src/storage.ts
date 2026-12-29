@@ -62,7 +62,7 @@ export const takeRescue = (id: string): { rev: string; doc: unknown; name?: stri
 export const clearRescue = (id: string) => localStorage.removeItem(slot(id));
 
 export function usedAssets(doc: PMNode): Set<string> {
-  const u = new Set<string>(); doc.forEach((n) => { if (n.type.name === 'figure') for (const i of n.attrs.images) u.add(i.asset); if (n.type.name === 'biography' && n.attrs.photo) u.add(n.attrs.photo); }); return u;
+  const u = new Set<string>(); doc.forEach((n) => { if (n.type.name === 'figure') for (const i of n.attrs.images) { u.add(i.asset); if (i.from) u.add(i.from); } if (n.type.name === 'biography' && n.attrs.photo) u.add(n.attrs.photo); }); return u;
 }
 
 /** Everything that is stored with a paper: its pictures, and the sound of spoken comments. */
@@ -104,7 +104,7 @@ export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNod
   let doc = parseLatex(tex, { asset, bib: (keys) => keys.map((k) => { const e = entries.get(k); return e ? formatEntry(e) : schema.nodes.bibitem.create({ id: k }, schema.text(`${k} (not found in the .bib file)`)); }) });
   await Promise.all(jobs);
   // A converted picture (SVG, TIFF) got another extension.
-  if (renamed.size) { const j = JSON.stringify(doc.toJSON(), (k, v) => ((k === 'asset' || k === 'photo') && renamed.has(v) ? renamed.get(v) : v)); doc = schema.nodeFromJSON(JSON.parse(j)); }
+  if (renamed.size) { const j = JSON.stringify(doc.toJSON(), (k, v) => ((k === 'asset' || k === 'photo' || k === 'from') && renamed.has(v) ? renamed.get(v) : v)); doc = schema.nodeFromJSON(JSON.parse(j)); }
   const said = [...files.keys()].find((p) => p === VOICE_FILE || p.endsWith('/' + VOICE_FILE));
   if (said) {
     const voice = readNotes(await files.get(said)!.async('string')), dir = said.slice(0, -'voice.json'.length); if (voice.length) doc = doc.type.create({ ...doc.attrs, voice }, doc.content);

@@ -27,8 +27,10 @@ function arg(s: string, i: number): [string, number] {
 function opt(s: string, i: number): [string | null, number] {
   const j = skip(s, i); return s[j] === '[' ? group(s, j, '[', ']') : [null, i];
 }
+/** A note of our own behind a picture outlives the other comments: it names the picture that this one is the negative of. */
+const NEGATIVE = /(\\includegraphics[^%\n]*\})% inverted from (\S+)$/gm;
 export function stripComments(s: string): string {
-  return s.split('\n').map((l) => {
+  return s.replace(NEGATIVE, '$1\\invertedfrom{$2}%').split('\n').map((l) => {
     const m = /(^|[^\\])((?:\\\\)*)%/.exec(l); if (!m) return l;
     const cut = m.index + m[1].length + m[2].length;
     return cut === 0 || !l.slice(0, cut).trim() ? '\u0000' : l.slice(0, cut) + '\u0001';
@@ -282,9 +284,9 @@ function figureNode(body: string, wide: boolean, labels: Map<string, string>, as
       const v = w[1] === '' ? 1 : Number(w[1]); const unit = { in: 72.27, cm: 28.45, mm: 2.845, pt: 1 }[w[2]];
       width = unit ? (v * unit) / full : w[2] === '\\textwidth' && !wide ? Math.min(1, v * 2.05) : w[2] === '\\columnwidth' && wide ? v * 0.488 : v;
     }
-    const before = body.slice(0, m.index); let sub = '';
+    const before = body.slice(0, m.index), from = /^\\invertedfrom\{([^}]*)\}/.exec(body.slice(re.lastIndex))?.[1]; let sub = '';
     const sf = /\\sub(?:float|figure)\s*\[(?:\{((?:[^{}]|\{[^{}]*\})*)\}|([^\]]*))\]\s*\{[^{}]*$/.exec(before); if (sf) sub = subText(sf[1] ?? sf[2]);
-    images.push({ asset: asset(m[2].trim()), width: Math.max(0.05, Math.min(1, Math.round(width * 1000) / 1000)), sub });
+    images.push({ asset: asset(m[2].trim()), width: Math.max(0.05, Math.min(1, Math.round(width * 1000) / 1000)), sub, ...(from ? { from: asset(from) } : {}) });
   }
   return N.figure.create({ id: cap.id, wide, images }, N.caption.create(null, cap.content));
 }

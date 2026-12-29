@@ -24,6 +24,9 @@ function jpegInfo(d: Uint8Array) {
   return { turn, comps };
 }
 
+/** The drawing in an EMF or WMF file, or null when it cannot be read. */
+export async function metafileSvg(data: Uint8Array): Promise<string | null> { const { convertMetafileToSvg } = await import('emf-converter'), buf = data.slice().buffer; return await convertMetafileToSvg(buf, { viewport: 'frame' }).catch(() => null) ?? await convertMetafileToSvg(buf).catch(() => null); }
+
 type Picture = Omit<Asset, 'name'> & { ext: string };
 /** Any picture people paste or drop → something pdfTeX, Word and the screen all show alike. */
 export async function convertPicture(data: Uint8Array, fileName: string, hint = ''): Promise<Picture> {
@@ -33,7 +36,7 @@ export async function convertPicture(data: Uint8Array, fileName: string, hint = 
     case 'application/pdf': { const r = await rasterPdf(data.slice(), 2100); return { ext: '.pdf', mime, data, w: r.c.width, h: r.c.height, preview: await encode(r.c) }; }
     case 'image/svg+xml': return fromSvg(new TextDecoder().decode(data), { name: `${stem}.svg`, mime });
     case 'image/x-emf': case 'image/x-wmf': {
-      const { convertMetafileToSvg } = await import('emf-converter'); const buf = data.slice().buffer; let svg = await convertMetafileToSvg(buf, { viewport: 'frame' }).catch(() => null); svg ??= await convertMetafileToSvg(buf).catch(() => null);
+      const svg = await metafileSvg(data);
       if (!svg) throw new Error(`“${fileName}” uses drawing commands that could not be read. In PowerPoint or Visio, save it as SVG or PDF and add that.`);
       return fromSvg(svg, { name: `${stem}${mime === 'image/x-emf' ? '.emf' : '.wmf'}`, mime, data });
     }
@@ -68,7 +71,7 @@ function inlineUses(d: Document, el: Element) {
   }
 }
 const decodeBlob = async (svg: string) => { const u = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); try { return await decode(u); } finally { setTimeout(() => URL.revokeObjectURL(u), 60000); } };
-function cleanSvg(src: string, many = false): { el: SVGSVGElement; w: number; h: number; /** The drawing with its HTML labels untouched. */ html: string | null } {
+export function cleanSvg(src: string, many = false): { el: SVGSVGElement; w: number; h: number; /** The drawing with its HTML labels untouched. */ html: string | null } {
   src = src.replace(/<!DOCTYPE[^>[]*(\[[^\]]*\])?[^>]*>/i, (m) => { const e = [...m.matchAll(/<!ENTITY\s+(\w+)\s+"([^"]*)"/g)]; ents = Object.fromEntries(e.map((x) => [x[1], x[2]])); return ''; }).replace(/&(\w+);/g, (m, n) => ents[n] ?? ({ nbsp: '\u00a0' } as Record<string, string>)[n] ?? m);
   let d = new DOMParser().parseFromString(src, 'image/svg+xml'); if (d.querySelector('parsererror')) { const h = new DOMParser().parseFromString(src, 'text/html').querySelector('svg'); if (!h) throw new Error('This SVG could not be read.'); d = new DOMParser().parseFromString(new XMLSerializer().serializeToString(h), 'image/svg+xml'); }
   const el = d.documentElement as unknown as SVGSVGElement; for (const x of el.querySelectorAll('script,metadata')) x.remove();

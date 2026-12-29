@@ -115,10 +115,10 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     const env = n.attrs.wide ? 'figure*' : 'figure'; const imgs = n.attrs.images as FigImage[];
     const many = imgs.length > 1; let used = 0;
     const body = imgs.map((im, i) => {
-      const g = `\\includegraphics[width=${im.width.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}\\linewidth]{figures/${im.asset}}`;
+      const g = `\\includegraphics[width=${im.width.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}\\linewidth]{figures/${im.asset}}${im.from ? `% inverted from figures/${im.from}` : ''}`;
       if (!many) return g;
       used += im.width; const brk = used > 1.001 && i > 0; if (brk) used = im.width;
-      return `${brk ? '\\\\\n' : i ? '\\hfil\n' : ''}\\subfloat[{${mixed(im.sub)}}]{${g}}`;
+      return `${brk ? '\\\\\n' : i ? '\\hfil\n' : ''}\\subfloat[{${mixed(im.sub)}}]{${g}${im.from ? '\n' : ''}}`;
     }).join('');
     return `\\begin{${env}}[t]\n\\centering\n${body || '\\fbox{\\rule{0pt}{1in}\\hspace{2in}}'}\n\\caption{${inline(n.firstChild!)}}\n${label(n.attrs.id)}\n\\end{${env}}`;
   }

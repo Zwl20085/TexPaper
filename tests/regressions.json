@@ -172,5 +172,9 @@
 {"id": "BX3", "what": "The box for authors stays open after Insert, so that several can be added", "by": "user", "test": "tests/regress-boxes.mjs"},
 {"id": "BX4", "what": "Several references pasted at once are told apart and set in IEEE style, and the box stays open", "by": "user", "test": "tests/regress-boxes.mjs"},
 {"id": "BX5", "what": "A click on a citation, a cross-reference, a footnote mark or the name in a biography opens its box", "by": "user", "test": "tests/regress-boxes.mjs"},
-{"id": "BX6", "what": "The boxes open on the finished page too", "by": "user", "test": "tests/regress-boxes.mjs"}
+{"id": "BX6", "what": "The boxes open on the finished page too", "by": "user", "test": "tests/regress-boxes.mjs"},
+{"id": "SS1", "what": "A new DOI lands between “[Online]” and “Available” of a reference", "by": "test", "test": "tests/fields.test.ts"},
+{"id": "SS2", "what": "A Chicago reference from Google Scholar gets a wrong volume and journal", "by": "test", "test": "tests/refread.test.ts"},
+{"id": "SS3", "what": "A journal article copied from IEEE Xplore is read as a conference paper and keeps its keywords", "by": "test", "test": "tests/refread.test.ts"},
+{"id": "SS4", "what": "“A. Bee (Member, IEEE)” becomes two authors in the box", "by": "test", "test": "tests/fields.test.ts"}
 ]

@@ -14,15 +14,15 @@ async function tx<T>(mode: IDBTransactionMode, store: 'papers' | 'files' | 'hist
   const d = await (db ??= open().catch((e) => { db = null; throw e; })); return new Promise((ok, no) => { const t = d.transaction(store, mode, { durability: 'strict' }); const r = f(t.objectStore(store)); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
 }
 const written = new Map<string, Uint8Array>(); const key = (id: string, n: string) => `${id}/${n}`; const range = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
-/** Writes the text always, and only the pictures that are new. */
-export async function savePaper(p: Paper, assets: Asset[]) {
+/** Writes the text always, and only the pictures that are new. False, and nothing written, when another window has saved the paper since `was`:
+ * looking and writing are one step, so of two windows that save at the same moment the second one knows. */
+export async function savePaper(p: Paper, assets: Asset[], was = ''): Promise<boolean> {
   for (const a of assets) if (written.get(key(p.id, a.name)) !== a.data) { await tx('readwrite', 'files', (s) => s.put(a, key(p.id, a.name))); written.set(key(p.id, a.name), a.data); }
-  await tx('readwrite', 'papers', (s) => s.put({ ...p, names: assets.map((a) => a.name) }));
+  let mine = true; await tx('readwrite', 'papers', (s) => { const r = s.get(p.id); r.onsuccess = () => { const there = (r.result as Paper | undefined)?.rev; if (was && there && there !== was) mine = false; else s.put({ ...p, names: assets.map((a) => a.name) }); }; return r; }); return mine;
 }
 export async function loadPaper(id: string): Promise<(Paper & { assets: Asset[] }) | undefined> {
   const p = await tx<Paper | undefined>('readonly', 'papers', (s) => s.get(id)); if (!p) return; const got = p.assets ?? await tx<Asset[]>('readonly', 'files', (s) => s.getAll(range(id))); if (!p.assets) for (const a of got) written.set(key(id, a.name), a.data); return { ...p, assets: got };
 }
-export const paperRev = async (id: string) => (await tx<Paper | undefined>('readonly', 'papers', (s) => s.get(id)))?.rev;
 export const listPapers = async () => (await tx<Paper[]>('readonly', 'papers', (s) => s.getAll())).sort((a, b) => b.time - a.time);
 export const deletePaper = async (id: string) => { await tx('readwrite', 'papers', (s) => s.delete(id)); await tx('readwrite', 'files', (s) => s.delete(range(id))); await tx('readwrite', 'history', (s) => s.delete(range(id))); };
 /** The running record of edits; see backup.ts. */

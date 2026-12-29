@@ -15,7 +15,7 @@ npm run dev
 
 Then open the address it prints. Use a current Chrome or Edge for the two-column page view; browsers without that feature show the text in one column. Tested in Chrome 159 only.
 
-The newest version runs at https://zwl20085.github.io/ieee-paper-editor/ once GitHub Pages is on (Settings > Pages > Deploy from a branch > `gh-pages`, `/ (root)`). `npm run build && sh scripts/publish.sh` puts a new build on that branch.
+The newest version runs at https://zwl20085.github.io/ieee-paper-editor/, served by GitHub Pages from the `gh-pages` branch. `npm run build && sh scripts/publish.sh` puts a new build on that branch.
 
 ## What it does
 

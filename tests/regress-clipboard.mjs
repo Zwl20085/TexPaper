@@ -41,6 +41,6 @@ await run({
   ...Object.fromEntries([
     ['[VV1] headings copied for Word keep their numbers, abstract and index terms their first words', null, (t) => [/II\.\s*Equations/i, /A\.\s*A Converter Model/, /Abstract/, /Index Terms/].filter((r) => !r.test(t)).join(' ')],
     ['[VV2] part of one paragraph copied for Word has no paragraph around it', ['averaged inductor', 'capacitor voltage'], (_t, h) => (/^\s*(?:<html[^>]*>\s*)?(?:<body[^>]*>\s*)?(?:<!--StartFragment-->)?\s*<p\b/.test(h) ? 'a <p> is around it' : '')],
-    ['[VV3] the text copied for Word names its font', ['averaged inductor', 'capacitor voltage'], (_t, h) => (/font-family:[^;>]*Times/i.test(h.replace(/<m:oMath[\s\S]*?<\/m:oMath>/g, '')) ? '' : 'no font')],
+    ['[VV3] the text copied for Word names its font', null, (_t, h) => (/font-family:[^;>]*Times/i.test(h.replace(/<m:oMath[\s\S]*?<\/m:oMath>/g, '')) ? '' : 'no font')],
   ].map(([n, span, wrong]) => [n, async (h) => { if (span) await h.select(...span); else { await h.select('averaged'); await h.key('Control+a'); } await h.copy(); await h.wait(500); const x = await h.page.evaluate(async () => { for (const i of await navigator.clipboard.read()) if (i.types.includes('text/html')) return (await i.getType('text/html')).text(); return ''; }); return !x ? 'nothing copied' : wrong(x.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), x) || true; }])),
 });

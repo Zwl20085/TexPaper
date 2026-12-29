@@ -1,2 +1,4 @@
 - **Spoken comments**: Review > Record comments records your voice while you read, with what you point at. Save, send the `.texpaper` file, and the author hears it while the page follows. Both of you need this version. Nothing is uploaded.
 - **Tables and figures** are on the Home tab, with rows and columns added the way Word does it.
+- The top bar says whether the newest words are in the file, or only kept in the app.
+- A new version shows while it downloads. A word added to the dictionary counts in every open window.

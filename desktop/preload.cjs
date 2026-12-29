@@ -7,5 +7,5 @@ contextBridge.exposeInMainWorld('desktop', {
   onAsk: (f) => ipc.on('ask', (_e, n, what) => Promise.resolve(f(what)).catch(() => null).then((v) => ipc.send('answer', n, v))),
   onChanged: (f) => ipc.on('changed', () => void f()), reread: (id) => ipc.invoke('reread', id), agent: () => ipc.invoke('agent'),
   export: (data, name) => ipc.invoke('export', data, name),
-  update: () => ipc.invoke('update').then((u) => ({ ready: !!u?.ready, version: u?.version ?? '' })), onUpdate: (f) => ipc.on('update', (_e, u) => f(u)), restart: () => ipc.invoke('restart'), front: () => ipc.invoke('front'),
+  update: () => ipc.invoke('update').then((u) => ({ ready: !!u?.ready, coming: !!u?.coming, version: u?.version ?? '' })), onUpdate: (f) => ipc.on('update', (_e, u) => f(u)), restart: () => ipc.invoke('restart'), front: () => ipc.invoke('front'),
 });

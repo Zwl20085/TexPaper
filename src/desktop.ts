@@ -10,7 +10,7 @@ interface Desk {
   onAsk(f: (what: string) => unknown): void; /** Asks where to put it, and says how it went; nothing when the person cancels. */ export(data: Uint8Array, name: string): Promise<string>; update(): Promise<Update>; onUpdate(f: (u: Update) => void): void; restart(): Promise<void>; /** Brings this window in front of the others. */ front(): Promise<void>;
 }
 export interface Agent { command: string; args: string[]; env: Record<string, string>; /** The command for a terminal, in the installed app. */ terminal: string }
-interface Update { ready: boolean; version: string }
+interface Update { ready: boolean; /** Being downloaded. */ coming: boolean; version: string }
 export const desk = (window as unknown as { desktop?: Desk }).desktop;
 export const PAPER = 'texpaper';
 export const isPaperFile = (n: string) => /\.(texpaper|zip|tex)$/i.test(n);
@@ -54,6 +54,6 @@ export function startDesk(p: Page) {
   const queue = (force: boolean, quiet: boolean, tries: number): Promise<boolean> => { const p = run.then(async () => { waiting = false; for (let i = 0; i < tries; i++) { const r = await once(force, quiet); if (r) return r === 'in'; await new Promise((ok) => setTimeout(ok, quiet ? 100 : 500)); } return false; }); run = p.catch(() => {}); return p; };
   const reload = async (force: boolean) => { if (waiting && !force) return; waiting = true; await queue(force, false, 200); }; catchUp = () => queue(false, true, 5).catch(() => false);
   desk.onChanged(() => void reload(false));
-  const show = (u: Update) => { page.badge.hidden = !u.ready; page.badge.textContent = `Version ${u.version} is ready. Restart to use it`; page.badge.title = 'It is also put in place when you close the app.'; };
+  const show = (u: Update) => { page.badge.hidden = !u.ready && !u.coming; (page.badge as HTMLButtonElement).disabled = !u.ready; page.badge.textContent = u.ready ? `Version ${u.version} is ready. Restart to use it` : `Getting version ${u.version}…`; page.badge.title = u.ready ? 'It is also put in place when you close the app.' : 'You can go on writing.'; };
   page.badge.addEventListener('click', () => void desk!.restart()); desk.onUpdate(show); void desk.update().then(show);
 }

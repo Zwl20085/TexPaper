@@ -156,7 +156,7 @@ handle('reread', async (_w, id) => { const f = files.get(id); if (!f) return nul
 /** How a terminal or an AI agent starts the command that comes with this app. */
 handle('agent', () => { const inside = existsSync(path.join(here, 'cli')), cli = inside ? path.join(here, 'cli', 'texpaper.mjs') : path.join(here, '..', 'dist-cli', 'texpaper.mjs'), bin = process.platform === 'win32' ? path.join(path.dirname(process.execPath), 'bin', 'texpaper.cmd') : path.join(process.resourcesPath, 'bin', 'texpaper'); return { command: process.execPath, args: [cli, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' }, terminal: inside && existsSync(bin) ? bin : '' }; });
 handle('dropped', async (w, p) => { if (!paperIn(p)) return null; return give(p); });
-handle('update', () => ({ ready: !!update?.ready, version: update?.version ?? '' }));
+handle('update', () => ({ ready: !!update?.ready, coming: !!update?.coming, version: update?.version ?? '' }));
 handle('restart', () => { if (!update?.ready) return; installing = update.install; quitting = false; try { writeFileSync(reopenFile(), JSON.stringify([...wins.values()].map((s) => s.id).filter(Boolean))); } catch { /* the last paper opens */ } app.quit(); });
 handle('front', (w) => focus(w));
 /** A write that failed, in words that say what to do. */
@@ -197,5 +197,5 @@ async function begin() {
   user = await authorName(); const first = early || named(process.argv, process.cwd()); early = null; let again = []; try { again = JSON.parse(readFileSync(reopenFile(), 'utf8')); unlinkSync(reopenFile()); } catch { /* no update before this start */ }
   if (first || !again.length) void openWindow(first); for (const id of new Set(again)) void openWindow('', String(id));
   void (async () => { for (;;) { await new Promise((r) => setTimeout(r, 1500)); await look().catch(() => {}); } })();
-  update = startUpdates((u) => { update = u; for (const w of wins.keys()) if (real(w)) w.webContents.send('update', { ready: u.ready, version: u.version }); });
+  update = startUpdates((u) => { update = u; for (const w of wins.keys()) if (real(w)) w.webContents.send('update', { ready: u.ready, coming: u.coming, version: u.version }); });
 }

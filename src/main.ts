@@ -471,7 +471,7 @@ async function adopt() {
 }
 function checkInfo() { const j = journalOf(view.state.doc); checkBtn.hidden = !j; if (!j) return; const n = checkPaper(view.state.doc, pageCount).filter((c) => !c.ok).length; checkBtn.textContent = n ? `${j.short}: ${n} to check` : `${j.short}: all checks pass`; }
 function afterDoc() { const t = view.state.doc.textBetween(0, view.state.doc.content.size, ' ', ' '); words.textContent = `${(t.match(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu) ?? []).length} words`; if (view$.nav) drawOutline(); void adopt(); checkInfo(); helping?.(); lazyUi(); }
-function drawOutline() { const n = num(); outline.replaceChildren(h('b', {}, 'Navigation'), ...[...n.headings].map(([pos, label]) => { const x = view.state.doc.nodeAt(pos)!; return h('button', { type: 'button', class: `ol${x.attrs.level}`, onclick: () => goTo(view, pos) }, `${label}${label.startsWith('Appendix') ? ': ' : ''}${x.textContent || '(empty heading)'}`); })); }
+function drawOutline() { const n = num(); outline.replaceChildren(h('b', {}, 'Navigation'), ...[...n.headings].map(([pos, label]) => { const x = view.state.doc.nodeAt(pos)!; return h('button', { type: 'button', class: `ol${x.attrs.level}`, onclick: () => goTo(view, pos) }, `${label}${/^(Appendix|Part) /.test(label) ? ': ' : ''}${x.textContent || '(empty heading)'}`); })); }
 function schedule(ms = 450) { if (!view$.pdf || !paperId) return; clearTimeout(buildT); buildT = setTimeout(() => void compile(), ms); }
 let engine: Engine | null = null, pdf: PdfView | null = null;
 /** Blocks LaTeX rejected, by node: replaced by a marked box so the rest of the paper still builds. */

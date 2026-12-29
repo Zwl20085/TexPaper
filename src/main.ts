@@ -50,6 +50,7 @@ import { freshen, notesOf, voicePlugin } from './voice';
 import { Voice } from './ui/voice';
 import { arrange, arrangedAs, figHere, joinNext, letter, movePic, picsOf, removePic, sameHeight, splitPic, type Layout as Arrangement } from './figures';
 import { dragging, dropHere } from './drag';
+import { forOthers, plainText } from './copyout';
 import { bringRefs, clipboards, fitPaste, pasteBack, picked, rekeyed } from './clip';
 import { blankBook, isBook, sections } from './book';
 import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
@@ -564,6 +565,8 @@ async function withPictures(html: string, images: { id: string; src: string }[],
   }
   insertHtml(html); view.focus(); if (lost) toast(`${lost} picture${lost > 1 ? 's' : ''} could not be read from the clipboard. Save ${lost > 1 ? 'them' : 'it'} as a file and use Insert → Figure.`, 10000);
 }
+/** The paper as it was when something was last copied from it. */
+let copied: EditorState | null = null;
 /** What another program or window drops here goes the same way as a paste, at the place under the mouse. */
 function dropped(v: EditorView, e: DragEvent, moved: boolean, slice: Slice): boolean {
   if (v.dragging) return dropHere(v, e, slice, moved, (t) => toast(t)); const d = e.dataTransfer, at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (!d || !at) return false;
@@ -579,6 +582,7 @@ let toldAt = 0;
 function mount() {
   view = new EditorView(page, {
     state: newState(blankDoc()), nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)), attributes: { class: 'doc', spellcheck: 'false', lang: 'en', autocorrect: 'off', 'aria-label': 'Paper' }, transformPastedHTML: (t) => (bringRefs(t, view.state.doc), inner || /data-pm-slice/.test(t) ? t : readHtml(t).html.replace(/<figure[^>]*data-pending[^>]*>/g, '<figure>')), transformPastedText: (t) => { const r = reflow(t, isField(view.state)); return oneLiner() ? r.replace(/^[\r\n]+|[\r\n]+$/g, '').replace(/[ \t]*[\r\n]+\s*/g, ' ') : r; },
+    transformCopied: (x, v) => { copied = v.state; return x; }, clipboardTextSerializer: (x, v) => plainText(x, v.state),
     transformPasted: (x) => view.dragging ? T.cleanSlice(x) : oneLine(rekeyed(plainPaste ? merged(T.cleanSlice(x)) : T.cleanSlice(x))), handleDOMEvents: { compositionstart(v) { const t = T.composing(v.state); if (t) v.dispatch(t); return false; } },
     dispatchTransaction(tr0) {
       // An automatic change is one step of its own for Ctrl+Z, apart from the typing before and after it.
@@ -590,6 +594,8 @@ function mount() {
   });
   addEventListener('pointerdown', (e) => { if (pages && canvas.contains(e.target as Node)) { pages.active = false; pages.update(); } }, true);
   sheets.mount(view.dom); canvas.addEventListener('scroll', () => { if (Math.abs(canvas.scrollTop - menuAt) > 3) closeMenu(); }, { passive: true }); view.dom.addEventListener('contextmenu', rightClick); tableEdges(view, canvas); dragging(view);
+  // After the editor's own part, and with the numbers from before a cut.
+  for (const t of ['copy', 'cut']) view.dom.addEventListener(t, (e) => { const d = (e as ClipboardEvent).clipboardData, x = d?.getData('text/html'); if (d && x && copied) d.setData('text/html', forOthers(x, copied, assets)); copied = null; });
   // Clicking the empty part of the paper puts the cursor at the nearest text.
   canvas.addEventListener('dragover', (e) => e.preventDefault()); canvas.addEventListener('drop', (e) => { if (!e.defaultPrevented) e.preventDefault(); });
 }

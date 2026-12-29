@@ -93,7 +93,9 @@ function hit(v: EditorView, canvas: HTMLElement, x: number, y: number): Hit | nu
   const inside = lines.findIndex((r) => y >= r.top && y < r.bottom);
   if (x > right && inside >= 0) return { kind: 'end', start, i: inside, x: right, y };
   if (x < left) { const ys = [lines[0].top, ...lines.map((r) => r.bottom)], k = ys.findIndex((q) => Math.abs(q - y) <= 5); return k >= 0 ? { kind: 'addRow', start, i: k, x: left, y: ys[k] } : inside >= 0 ? { kind: 'row', start, i: inside, x: left, y } : null; }
-  if (y < box.top + 1 && x <= right && !el.closest('.nom')) {
+  // The strip that selects a column ends where the caption begins, at any zoom.
+  const cap = el.closest('.tb')?.querySelector('figcaption')?.getBoundingClientRect(), over = cap && cap.bottom <= box.top + 2 ? cap.bottom : -Infinity;
+  if (y < box.top + 1 && y > over && x <= right && !el.closest('.nom')) {
     // Merged cells hide some edges, so every row is asked for the edges it shows.
     const t = spotAt(v.state.doc, start), xs = new Map<number, number>(); for (let p = 0; p < t.map.map.length; p++) { const r = t.map.findCell(t.map.map[p]); if (xs.has(r.left) && xs.has(r.right)) continue; const d = v.nodeDOM(start + t.map.map[p]); if (d instanceof HTMLElement) { const q = d.getBoundingClientRect(); xs.set(r.left, q.left); xs.set(r.right, q.right); } }
     const l = [...xs].sort((a, b) => a[0] - b[0]), near = l.find(([, q]) => Math.abs(q - x) <= 5); if (near) return { kind: 'addCol', start, i: near[0], x: near[1], y: box.top }; for (let k = 0; k + 1 < l.length; k++) if (x > l[k][1] && x < l[k + 1][1]) return { kind: 'col', start, i: l[k][0], x, y: box.top };

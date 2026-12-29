@@ -5,6 +5,7 @@ import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
 import { AllSelection, NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import { CellSelection } from 'prosemirror-tables';
 import { ReplaceStep } from 'prosemirror-transform';
+import { GapCursor } from 'prosemirror-gapcursor';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { blocksOf, putWords, takeWords } from './drag';
 import { figHere, movePic, picsOf, removePic } from './figures';
@@ -74,7 +75,10 @@ function across(s: EditorState): { slice: Slice; cut: () => Transaction } | null
 // ---------- pasting where it was cut ----------
 let lately: { before: EditorState; after: PMNode; caret: number; text: string } | null = null, prior: EditorState | null = null;
 /** Called after the editor has cut. */
-export function wasCut(v: EditorView, t: DataTransfer | null) { const before = prior; prior = lately = null; if (!t || !before || before.doc === v.state.doc) return; const l = lately = { before, after: v.state.doc, caret: v.state.selection.from, text: t.getData('text/plain') }; setTimeout(() => { if (v.state.doc === l.after) l.caret = v.state.selection.from; }); }
+export function wasCut(v: EditorView, t: DataTransfer | null) {
+  // The cursor waits between the blocks. An equation behind the place must not be selected, or a paste would replace it.
+  const sel = v.state.selection; if (sel instanceof NodeSelection && sel.node.isBlock && sel.$from.depth === 0) v.dispatch(v.state.tr.setSelection(new GapCursor(sel.$from)));
+  const before = prior; prior = lately = null; if (!t || !before || before.doc === v.state.doc) return; const l = lately = { before, after: v.state.doc, caret: v.state.selection.from, text: t.getData('text/plain') }; setTimeout(() => { if (v.state.doc === l.after) l.caret = v.state.selection.from; }); }
 /** Cut and pasted at once in the same place, everything is as it was before, to the last table row. */
 export function pasteBack(v: EditorView, t: DataTransfer | null): boolean {
   const l = lately, s = v.state; if (!l || !t || s.doc !== l.after || !s.selection.empty || s.selection.from !== l.caret || !/data-pm-slice/.test(t.getData('text/html')) || t.getData('text/plain').replace(/\r/g, '') !== l.text.replace(/\r/g, '')) return false; lately = null; const now = s.doc.content, was = l.before.doc.content, start = now.findDiffStart(was); if (start === null) return false;

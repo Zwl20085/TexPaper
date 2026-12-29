@@ -9,6 +9,7 @@ To add one:
    - `regress-clipboard.mjs`: cut, copy, paste and drag
    - `regress-writing.mjs`: references, Track Changes, finding, undo and the ribbon
    - `../desktop/saving.mjs`: what the installed app saves, and what it says about it
+   - `../desktop/versions.mjs`: the backup beside the paper, and old versions in one file; `tidy.mjs` is the same on the website
 2. Add the line to `regressions.json`, with `"open": true` until it is solved. An open problem prints `OPEN` and does not fail the run; when it is right, the run says so and the mark goes.
 3. What only a person, real Word or real Windows can show gets `"test": "manual"` and says what to look at.
 

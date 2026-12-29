@@ -32,7 +32,7 @@ import { PageEditor, type Made } from './pageedit';
 import { toLatex } from './latex/export';
 import { katexMacros } from './latex/parse';
 import { setMacros } from './math';
-import { clearRescue, deletePaper, findAsset, getSetting, heldAssets, listPapers, loadPaper, openFile, putRescue, refused, savePaper, setSetting, takeRescue, toZip, type Paper, usedAssets } from './storage';
+import { clearRescue, deletePaper, findAsset, getSetting, heldAssets, historyOf, listPapers, loadPaper, openFile, picturesOf, putRescue, refused, savePaper, setSetting, takeRescue, toZip, type Paper, usedAssets } from './storage';
 import { type Group, Ribbon, type Tab } from './ui/ribbon';
 import { addRefsBox, authorsBox, bioBox, refBox } from './ui/boxes';
 import { boxAt, boxClicks, editAsText, inText, type Spot as BoxSpot } from './boxclick';
@@ -42,7 +42,7 @@ import { h, icon, modal, plain, popup, primary, toast, unfinished } from './ui/d
 import { aboutText, agentDialog, citeDialog, COLORS, confirmDialog, equationDialog, FACES, fontDialog, infoDialog, listDialog, loadMathlive, logDialog, paraDialog, symbolDialog, textDialog, xrefDialog } from './ui/dialogs';
 import { fillCells, fillFromHtml, gridCells, isGrid, readHtml, reflow, rtfPictures, splitRefs, tableFromGrid } from './paste';
 import * as T from './track';
-import { readBackup, Recorder, thin, type Backup, type Point } from './backup';
+import { allLines, readBackup, Recorder, thin, type Backup, type Point } from './backup';
 import { closeMenu, contextMenu, type Entry, type MenuItem } from './ui/menu';
 import * as S from './spell';
 import * as A from './assist';
@@ -61,10 +61,13 @@ import { chapterKey, chapterView, isWhole, nowAt, setWhole } from './bookview';
 import { bookTab, bookCites } from './ui/booktab';
 import { agreed, catchUp, desk, exportTo, isPaperFile, newest, PAPER, reopened, startDesk, sumOf, take, type Swapped } from './desktop';
 import { merge, type Merge } from './merge';
-import { known, makeName, tidyInitials } from './academic';
 import { pickMenu, tableGrid, type Kind, type Anchor, type Row } from './ui/pickmenu';
 import { renderMath } from './math';
 import { shortcutsDialog } from './ui/shortcuts';
+import { known, makeName, sameTitle, tidyInitials } from './academic';
+import { isHistory, type Source } from './tidy';
+import { historyDialog, tidyDialog } from './ui/tidy';
+import { Attic, shaOf } from './attic';
 import { fileScreen, type Format } from './ui/filescreen';
 
 const SAVED = 'Saved in this browser';
@@ -275,7 +278,7 @@ async function writeDesk(as: boolean | 'beside', joined = false, name?: string):
   await voice.finish();
   // What an agent has just written comes in first, so that saving does not have to choose.
   if (!as) joined = await catchUp() || joined; const id = paperId, blob = await zipped();
-  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER, name), as); if (!f) return false; if (f.changed) return writeDesk(as, joined, name); if (!f.error) { agreed(id, blob); fileInfo(0); } if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (f.fresh && id === paperId) { fileOf = null; rename(n); } toast(`Saved to ${f.name}${f.again ? '. The file was gone from its folder, so it is written again' : ''}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER, name), as); if (!f) return false; if (f.changed) return writeDesk(as, joined, name); if (!f.error) { agreed(id, blob); fileInfo(0); } if (f.error) { toast(f.error, 60000, ['Save as…', () => void saveDesk(true)]); return false; } const n = f.name.replace(/\.\w+$/, ''); if (id === paperId) { if (f.fresh) { fileOf = null; rename(n); } void recorder.settle(); } toast(`Saved to ${f.name}${f.again ? '. The file was gone from its folder, so it is written again' : ''}${joined ? ', together with the changes of another program' : ''}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
 }
 /** The paper is called like its file. */
 const rename = (n: string) => { if (n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } };
@@ -347,7 +350,7 @@ const openNow = (id: string) => { localStorage.setItem('paper', id); localStorag
 let paperNo = 0; function wipe() { assets.clear(); paperNo++; clearTimeout(buildT); }
 async function openPaper(file?: File, asked = false): Promise<void> {
   if (desk && !file) { const g = await desk.open(); if (g && !g.error && !await makeRoom(g.id)) return; await take(g); return; }
-  const f = file ?? (await pick(`.${PAPER},.zip,.tex,.paperbackup`))[0]; if (!f) return; if (/\.paperbackup$/i.test(f.name)) { await voice.finish(); await flush(); await versions(f); return; } if (!asked && !await leave()) return;
+  const f = file ?? (await pick(`.${PAPER},.zip,.tex,.paperbackup,.texhistory`))[0]; if (!f) return; if (isHistory(f.name)) { await voice.finish(); await flush(); await oldVersions(f); return; } if (/\.paperbackup$/i.test(f.name)) { await voice.finish(); await flush(); await versions(f); return; } if (!asked && !await leave()) return;
   const tmp = new Assets(); try { const r = await openFile(f, tmp); wipe(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(texpaper|zip|tex)$/i, '')); if (isBook(r.doc) && !view$.nav) { view$.nav = true; applyView(); } if (notesOf(r.doc).length) voice.open(); if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
 }
 /** The file of the open paper was written by an AI agent or somebody else: its text comes in as one step, which Undo takes back. */
@@ -377,7 +380,7 @@ function fileMenu() {
     blank: (x) => void newPaper(x), book: () => void newBook(), browse: () => void openPaper(), open: (p) => void leave().then((y) => y && restore(p.id)),
     sample: () => void (async () => { if (!await leave()) return; wipe(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })(),
     remove: async (p) => { const f = await desk?.filed(p.id) ?? null; if (!await confirmDialog('Delete paper', `Delete “${called(p)}” from this ${desk ? 'app' : 'browser'}? ${!desk ? 'Files you saved elsewhere stay.' : f ? `The file ${f.name} stays. Changes that are not in it are gone.` : 'It is in no file that the app knows, so it is gone for good.'}`, 'Delete')) return false; await deletePaper(p.id); return true; },
-    save: () => void save(), academic: async () => ({ last: known(paperName, layoutOf(view.state.doc).named), initials: tidyInitials(await getSetting<string>(INITIALS).catch(() => '') ?? ''), folder: await desk?.current(paperId).then((f) => f?.folder ?? '', () => '') ?? '' }), academicSave: (t, v, who, elsewhere) => void academicSave(t, v, who, elsewhere), saveAs: (f, name) => void saveAs(f, name), details: () => void info(), versions: () => void versions(), backup: () => void backupDialog(), check: j && !isBook(d) ? () => void checkList() : null, agent: desk ? () => void desk!.agent().then(agentDialog) : null, about: () => h('div', {}, ...aboutText(__BUILD__, !desktop, desk?.version)),
+    save: () => void save(), academic: async () => ({ last: known(paperName, layoutOf(view.state.doc).named), initials: tidyInitials(await getSetting<string>(INITIALS).catch(() => '') ?? ''), folder: await desk?.current(paperId).then((f) => f?.folder ?? '', () => '') ?? '' }), tidy: () => void tidyOld(), academicSave: (t, v, who, elsewhere) => void academicSave(t, v, who, elsewhere), saveAs: (f, name) => void saveAs(f, name), details: () => void info(), versions: () => void versions(), backup: () => void backupDialog(), check: j && !isBook(d) ? () => void checkList() : null, agent: desk ? () => void desk!.agent().then(agentDialog) : null, about: () => h('div', {}, ...aboutText(__BUILD__, !desktop, desk?.version)),
   }, document.getElementById('app')!, () => view.focus());
 }
 /** Another place, name or type for the open paper. */
@@ -389,13 +392,40 @@ async function restore(id: string): Promise<boolean> {
 
 // ---------- backup and versions ----------
 const clock = (t: number) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+let toldAway = '';
 function backupUi() {
+  if (desk) {
+    const e = recorder.disk === 'error', no = recorder.disk === 'none' && fileOf?.id === paperId && !fileOf.name; backInfo.textContent = recorder.isOff ? 'Backup is off' : no ? 'Backup after the first save' : e ? 'Backup could not be written' : recorder.away ? 'Backup: in the app’s folder' : 'Backup: on'; backInfo.classList.toggle('bad', e || recorder.away && !recorder.isOff);
+    backInfo.title = e ? recorder.error : recorder.isOff ? 'Edits are recorded inside the app only' : recorder.disk === 'on' ? `Every edit goes into ${recorder.fileName} in ${recorder.folder}` : 'Every edit goes into a backup file beside the file of the paper';
+    if (recorder.away && !recorder.isOff && toldAway !== recorder.folder) { toldAway = recorder.folder; toast(`The folder of this paper takes no other files, so its backup is in ${recorder.folder}`, 12000); } if (!recorder.away) toldAway = '';
+    if (recorder.earlier) { const f = recorder.earlier; recorder.earlier = ''; toast(`Backup files now lie beside each paper by themselves. The earlier ones stay in the folder ${f}.`, 15000); } return;
+  }
   const d = recorder.disk; backInfo.textContent = d === 'on' ? 'Backup file: on' : d === 'ask' ? 'Backup file paused. Click to go on' : d === 'error' ? 'Backup file could not be written' : 'No backup file'; backInfo.classList.toggle('bad', d === 'ask' || d === 'error');
   backInfo.title = d === 'on' ? `Every edit goes into ${recorder.fileName || 'a file'} in the folder ${recorder.folder}` : d === 'error' ? recorder.error : 'Keep a second copy of every edit in a file on this computer';
 }
 const backupClick = async () => { if (recorder.disk === 'ask') { if (await recorder.resume()) toast('Backup file is on again.'); view.focus(); } else await backupDialog(); };
 async function saveBackup() { download(new Blob([await recorder.text()], { type: 'text/plain' }), fileName('paperbackup')); if (!desk) toast('Backup file saved. File → Open reads it back.'); }
+/** In the installed app there is no folder to choose. */
+async function backupDesk() {
+  const off = recorder.isOff, on = recorder.disk === 'on'; await modal('Backup file', (close) => ({
+    body: [h('p', {}, 'TexPaper records every edit in a backup file beside the file of the paper, a few seconds after you make it. If the paper is ever damaged, open the backup file to go back to any earlier state.'),
+      h('p', {}, off ? 'Off. Edits are recorded inside the app only.' : recorder.disk === 'error' ? `The last write failed: ${recorder.error}` : on ? `Folder: ${recorder.folder}. File: ${recorder.fileName}. Last written ${clock(recorder.lastDisk)}.${recorder.away ? ' This is a folder of the app, because the one of the paper takes no other files.' : ''}` : 'It is written after your next edit. A paper that is not in a file yet gets its backup file with the first save.'),
+      h('p', { class: 'hint' }, 'It holds every small version, so it is for you. When you share the folder with others, they can read it there. Send only the paper file.')],
+    actions: [plain(off ? 'Turn on' : 'Turn off', () => { close(); void recorder.turn(off); }), plain('Save a copy now', () => { close(); void saveBackup(); }), primary('Close', close)] })); view.focus();
+}
+/** Papers in the app whose record can hold small versions of the paper `title`. */
+async function sourcesOf(title: string): Promise<Source[]> {
+  await flush(); const out: Source[] = []; for (const p of await listPapers()) { const named = ((p.doc as { attrs?: { layout?: { named?: string } } }).attrs?.layout?.named) ?? '', k = known(p.name, named); if (!k || !sameTitle(k.title, title)) continue; const log = p.id === paperId ? await recorder.log() : (await historyOf(p.id)).map(([, l]) => l).join(''); if (log) out.push({ log, pictures: () => picturesOf(p.id) }); } return out;
+}
+async function tidyOld() { const last = known(paperName, layoutOf(view.state.doc).named); await voice.finish(); await flush(); await tidyDialog({ id: paperId, last, sources: sourcesOf, pick: () => pick('.texpaper,.texhistory', true), download }); view.focus(); }
+/** Looks into a file of old versions. */
+async function oldVersions(f: File) {
+  let pv: EditorView | null = null; const r = await historyDialog(f, (at, doc, box) => { pv?.destroy(); pv = null; at.textContent = ''; if (doc) pv = new EditorView(at, { state: EditorState.create({ doc, plugins: [numbering, T.trackView] }), editable: () => false, nodeViews: nodeViews(box, () => {}, () => {}), attributes: { class: 'doc' } }); });
+  (pv as EditorView | null)?.destroy(); if (r?.save) download(new Blob([r.save as BlobPart]), `${r.name}.${PAPER}`); else if (r?.file) await openPaper(new File([r.file as BlobPart], `${r.name}.${PAPER}`));
+  else if (r?.doc && await leave()) { const used = heldAssets(r.doc), keep = r.assets.filter((a) => used.has(a.name)); wipe(); for (const a of keep) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), `${r.name} (${clock(r.time).replace(/[/:]/g, '.')})`); const gone = [...used].filter((n) => !assets.get(n)); if (gone.length) await listDialog('Opened, with missing pictures', 'The history file does not hold these pictures:', gone); } view.focus();
+}
 async function backupDialog() {
+  if (desk) return backupDesk();
   const d = recorder.disk, can = d !== 'unsupported';
   await modal('Backup file', (close) => ({
     body: [h('p', {}, can ? 'The editor can keep a file on this computer that records every edit, a few seconds after you make it. If this browser or the paper is ever damaged, open that file to go back to any earlier state.' : 'This browser cannot write to a folder by itself. Edits are recorded inside the browser, and you can save that record as a file at any time. Chrome and Edge can keep the file up to date for you.'),
@@ -407,7 +437,7 @@ async function backupDialog() {
 }
 /** Goes through earlier states of this paper, or of a backup file, with a preview. */
 async function versions(file?: File) {
-  let b: Backup; try { b = readBackup(file ? await file.text() : await recorder.log()); } catch (e) { return toast(`This backup could not be read: ${(e as Error).message}`, 9000); }
+  let b: Backup; try { b = readBackup(file ? await allLines(file) : await recorder.log()); } catch (e) { return toast(`This backup could not be read: ${(e as Error).message}`, 9000); }
   const list = thin(b.points).reverse(); if (!list.length) return void toast(file ? `${file.name} holds no version that can be rebuilt.` : 'No earlier versions yet.', 8000);
   const box = new Assets(); for (const a of [...(file ? [] : assets.map.values()), ...b.assets]) box.put(a); let doc: PMNode | null = null, chosen: Point | null = null, act: 'here' | 'copy' | '' = '';
   await modal(file ? `Versions in ${file.name}` : 'Version history', (close, dlg) => {
@@ -677,7 +707,7 @@ function mount() {
     handleScrollToSelection: () => alone,
     handlePaste(v, e, slice) { return !inner && !plainPaste && pasteBack(v, e.clipboardData) || paste(e) || fitPaste(v, slice); },
     handleClickOn(v, _p, n, pos, e) { if (n.type !== N.figure || !(e.target as HTMLElement).closest('.pics')) return false; v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos))); return true; },
-    handleDrop(v, e, slice, moved) { const all = [...(e.dataTransfer?.files ?? [])]; if (v.dragging || !all.length) return dropped(v, e, !!moved, slice); const p = all.find((x) => isPaperFile(x.name) || /\.paperbackup$/i.test(x.name)); if (p) { void (async () => { const g = desk && await desk.dropped(p); if (g) { if (g.error || await makeRoom(g.id)) await take(g); } else await openPaper(p); })(); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
+    handleDrop(v, e, slice, moved) { const all = [...(e.dataTransfer?.files ?? [])]; if (v.dragging || !all.length) return dropped(v, e, !!moved, slice); const p = all.find((x) => isPaperFile(x.name) || /\.(paperbackup|texhistory)$/i.test(x.name)); if (p) { void (async () => { const g = desk && await desk.dropped(p); if (g) { if (g.error || await makeRoom(g.id)) await take(g); } else await openPaper(p); })(); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
   });
   addEventListener('pointerdown', (e) => { if (pages && canvas.contains(e.target as Node)) { pages.active = false; pages.update(); } }, true);
   sheets.mount(view.dom); canvas.addEventListener('scroll', () => { if (Math.abs(canvas.scrollTop - menuAt) > 3) closeMenu(); }, { passive: true }); view.dom.addEventListener('contextmenu', rightClick); tableEdges(view, canvas); dragging(view);
@@ -716,7 +746,7 @@ function keptInfo() { if (!desk) return say(SAVED); if (fileOf?.id === paperId) 
 function fileInfo(wait: number) {
   clearTimeout(fileT); if (!desk) return; fileT = setTimeout(async () => {
     const id = paperId, at = edits, now = () => id === paperId && at === edits && at === savedAt; if (!now()) return; const f = await desk!.current(id).catch(() => null), sum = f && !f.gone ? await sumOf(await zipped()) : '';
-    if (!now()) return; fileOf = { id, name: f?.name ?? '' }; say(!f ? NOFILE : f.gone ? `Saved in the app. ${f.name} is gone from its folder` : f.sum === sum ? `Saved to ${f.name}` : behind(f.name));
+    if (!now()) return; fileOf = { id, name: f?.name ?? '' }; backupUi(); /* Its file is known only now, or has just been made. */ if (f && recorder.disk === 'none') void recorder.settle(); say(!f ? NOFILE : f.gone ? `Saved in the app. ${f.name} is gone from its folder` : f.sum === sum ? `Saved to ${f.name}` : behind(f.name));
   }, wait);
 }
 let toldPic = '';
@@ -847,5 +877,5 @@ let looked = 0; async function look() { if (desktop || import.meta.env.DEV || !n
 setInterval(() => void look(), 6e5); addEventListener('visibilitychange', () => { if (!document.hidden) void look(); });
 addEventListener('unhandledrejection', (e) => { if (missingPart(e.reason) && !document.querySelector('dialog[open]')) { e.preventDefault(); void failed('This', e.reason); } });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('calm') && !document.querySelector('dialog[open], .popup')) document.body.classList.remove('calm'); });
-Object.assign(window, { __app: { recorder, readBackup, get view() { return view; }, get build() { return build; }, get pages() { return pages; }, get pdf() { return pdf; }, assets, toLatex, toZip: zipped, open: (f: File) => openPaper(f), setDoc: (d: PMNode) => setPaper(d, crypto.randomUUID(), 'Test'), schema, rawLog, voice, docx: async () => (await import('./docx/export')).toDocx(view.state.doc, (n) => assets.get(n), await rawPictures(view.state.doc, toLatex(view.state.doc).tex, engine ??= new Engine(), assets)) } });
+Object.assign(window, { __app: { recorder, readBackup, old: { Attic, shaOf, readBackup }, get view() { return view; }, get build() { return build; }, get pages() { return pages; }, get pdf() { return pdf; }, assets, toLatex, toZip: zipped, open: (f: File) => openPaper(f), setDoc: (d: PMNode) => setPaper(d, crypto.randomUUID(), 'Test'), schema, rawLog, voice, docx: async () => (await import('./docx/export')).toDocx(view.state.doc, (n) => assets.get(n), await rawPictures(view.state.doc, toLatex(view.state.doc).tex, engine ??= new Engine(), assets)) } });
 void AllSelection; void DOMSerializer; void undoDepth; void redoDepth;

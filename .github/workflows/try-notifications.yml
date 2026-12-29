@@ -2,37 +2,9 @@ name: Try notifications
 on: { push: { branches: [try-notifications] } }
 permissions: { contents: read }
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false }
-      - uses: actions/setup-node@v7
-        with: { node-version: 22 }
-      - shell: bash
-        run: npm ci && npm run build && cd desktop && npm ci && sh build-win.sh
-      - shell: pwsh
-        continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          Start-Process -Wait desktop\out\TexPaper-Setup.exe -ArgumentList '/S'
-          Start-Sleep 5; Get-Process TexPaper -ErrorAction SilentlyContinue | Stop-Process -Force
-          $exe = (Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter TexPaper.exe | Select-Object -First 1).FullName; echo "EXE $exe"
-          Get-StartApps | Where-Object Name -like '*TexPaper*' | Format-List
-          $env:APP = $exe; $env:NATIVE = '14'
-          $p = Start-Process node -ArgumentList 'desktop\notify.mjs' -NoNewWindow -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing; mkdir shots | Out-Null
-          for ($i = 0; $i -lt 60 -and -not $p.HasExited; $i++) {
-            if ((Get-Content out.txt -Raw) -match 'SYSTEM') { try { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $m = New-Object System.Drawing.Bitmap $b.Width, $b.Height; [System.Drawing.Graphics]::FromImage($m).CopyFromScreen(0,0,0,0,$m.Size); $m.Save("$pwd\shots\$i.png") } catch { echo "shot: $_" }
-              powershell -NoProfile -Command "[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]; [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('io.github.zwl20085.texpaper') | % { 'HISTORY ' + `$_.Content.GetXml() }" }
-            Start-Sleep 2 }
-          Get-Content out.txt, err.txt
-          $s = New-Object -ComObject WScript.Shell; Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *TexPaper*.lnk | % { $_.FullName; $s.CreateShortcut($_.FullName).TargetPath }
-      - uses: actions/upload-artifact@v7
-        with: { name: win, path: shots, if-no-files-found: ignore, retention-days: 2 }
   mac:
-    runs-on: macos-latest
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -49,4 +21,4 @@ jobs:
           for i in $(seq 60); do kill -0 $p 2>/dev/null || break; grep -q SYSTEM out.txt && screencapture -x shots/$i.png; sleep 2; done
           cat out.txt; cat "$HOME/Library/Application Support/TexPaper/problems.log" || true
       - uses: actions/upload-artifact@v7
-        with: { name: mac, path: shots, if-no-files-found: ignore, retention-days: 2 }
+        with: { name: "${{ matrix.os }}", path: shots, if-no-files-found: ignore, retention-days: 2 }

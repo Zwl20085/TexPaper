@@ -1,9 +1,9 @@
 /** References and authors as fields, and pasted references: problems found by hand. An open one uses it.fails. */
 import { Fragment } from 'prosemirror-model';
 import { expect, it } from 'vitest';
-import { buildRef, letters, parsePeople, parseRef } from '../src/fields';
-import { readRefs } from '../src/refread';
-import { schema } from '../src/schema';
+import { buildRef, letters, parsePeople, parseRef } from '../src/model/fields';
+import { readRefs } from '../src/import/refread';
+import { schema } from '../src/model/schema';
 const text = (s: string) => Fragment.from(schema.text(s)),
   pasted = (s: string) => readRefs(s).map((x) => x.node.textContent);
 it('[SS1] a website with a place, a date and “Accessed”: a DOI does not go between “[Online]” and “Available”', () => {

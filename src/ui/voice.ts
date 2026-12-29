@@ -1,8 +1,19 @@
 import * as I from 'lucide';
 import type { EditorView } from 'prosemirror-view';
-import type { Assets } from '../assets';
-import { getSetting, setSetting } from '../storage';
-import { lookAt, notesOf, soundName, stops, Tracker, unitAt, unitsOf, voiceKey, whereIs, type Note } from '../voice';
+import type { Assets } from '../files/assets';
+import { getSetting, setSetting } from '../files/storage';
+import {
+  lookAt,
+  notesOf,
+  soundName,
+  stops,
+  Tracker,
+  unitAt,
+  unitsOf,
+  voiceKey,
+  whereIs,
+  type Note,
+} from '../editor/voice';
 import { h, icon, toast } from './dom';
 import { confirmDialog } from './dialogs';
 

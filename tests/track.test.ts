@@ -5,8 +5,8 @@ import { type Command, EditorState, TextSelection } from 'prosemirror-state';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { parseLatex } from '../src/latex/parse';
 import { toLatex } from '../src/latex/export';
-import { author, changes, decideAll, isTracking, setLayout, tracked } from '../src/track';
-import { schema } from '../src/schema';
+import { author, changes, decideAll, isTracking, setLayout, tracked } from '../src/model/track';
+import { schema } from '../src/model/schema';
 
 const store = new Map<string, string>();
 beforeEach(() => {

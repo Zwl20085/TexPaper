@@ -1,10 +1,10 @@
 import { EditorState } from 'prosemirror-state';
 import JSZip from 'jszip';
 import { expect, test } from 'vitest';
-import { Assets } from '../src/assets';
-import { merge } from '../src/merge';
-import { blankDoc, schema } from '../src/schema';
-import { openFile, toZip } from '../src/storage';
+import { Assets } from '../src/files/assets';
+import { merge } from '../src/model/merge';
+import { blankDoc, schema } from '../src/model/schema';
+import { openFile, toZip } from '../src/files/storage';
 import {
   freshen,
   lookAt,
@@ -16,7 +16,7 @@ import {
   voicePlugin,
   whereIs,
   type Note,
-} from '../src/voice';
+} from '../src/editor/voice';
 
 const S = schema,
   P = (t: string) => S.nodes.paragraph.create(null, t ? S.text(t) : undefined);

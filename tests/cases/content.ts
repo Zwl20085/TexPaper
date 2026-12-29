@@ -3,8 +3,8 @@
  * Papers in which something once went wrong when they were typeset, saved and opened again, or written for Word.
  * `bugs` gives the numbers of the problems in tests/regressions.json. Made-up text only.
  */
-import * as bibtex from '../../src/bibtex';
-import * as papers from '../../src/schema';
+import * as bibtex from '../../src/import/bibtex';
+import * as papers from '../../src/model/schema';
 // Names of their own, so that a paper written as text finds them.
 const { formatEntry, parseBibtex } = bibtex,
   { blankDoc, schema: S } = papers;

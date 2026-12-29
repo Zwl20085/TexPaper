@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { fix, type Place } from '../src/autofix';
+import { fix, type Place } from '../src/editor/autofix';
 
 /** Types a text letter by letter, with the corrections, as the editor does. */
 function typed(x: string, at: Partial<Place> = {}): string {

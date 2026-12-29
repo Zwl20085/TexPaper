@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import type { Assets } from '../assets';
+import type { Assets } from '../files/assets';
 import { fail } from './fail';
 
 const here = import.meta.dirname;

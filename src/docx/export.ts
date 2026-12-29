@@ -1,17 +1,17 @@
 import JSZip from 'jszip';
 import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
-import { indexLines, initialOf, splitTerm } from '../book';
-import { citesAt, computeNumbering, dropCapOf, dropCapPos, isContinuation, isSpare, refText } from '../numbering';
-import { hasFormat, isBook, layoutOf, pageText, PAPER } from '../layout';
+import { indexLines, initialOf, splitTerm } from '../model/book';
+import { citesAt, computeNumbering, dropCapOf, dropCapPos, isContinuation, isSpare, refText } from '../model/numbering';
+import { hasFormat, isBook, layoutOf, pageText, PAPER } from '../model/layout';
 import { glyphOf, wordText } from '../latex/chars';
 import { layoutTable } from '../latex/tableLayout';
-import { isGroup, symbolLen } from '../nomen';
+import { isGroup, symbolLen } from '../model/nomen';
 import { katexMacros } from '../latex/parse';
 import { latexToOmml } from './omml';
 import { STYLES, NUMBERING, SETTINGS, NS, BOOK_COL } from './styles';
-import { isBig, type Asset } from '../assets';
-import type { RawPicture } from '../rawpics';
-import type { Change, FigImage } from '../schema';
+import { isBig, type Asset } from '../files/assets';
+import type { RawPicture } from '../pages/rawpics';
+import type { Change, FigImage } from '../model/schema';
 
 const X = (s: string) =>
   s

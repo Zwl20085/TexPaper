@@ -2,8 +2,8 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { Node as PMNode } from 'prosemirror-model';
 import { hash, writeWhole } from '../../desktop/files.js';
-import { Assets, guessMime } from '../assets';
-import { openFile, toZip, usedAssets } from '../storage';
+import { Assets, guessMime } from '../files/assets';
+import { openFile, toZip, usedAssets } from '../files/storage';
 import { convertInApp } from './host';
 import { fail } from './fail';
 

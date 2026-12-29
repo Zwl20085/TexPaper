@@ -1,6 +1,6 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { GLYPHS } from './chars';
-import { pageText, slim, type Layout } from '../layout';
+import { pageText, slim, type Layout } from '../model/layout';
 import { bookClass, BOOK_PRELUDE } from './book';
 
 const R = String.raw;

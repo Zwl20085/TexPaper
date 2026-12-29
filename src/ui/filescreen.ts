@@ -1,8 +1,8 @@
 import * as I from 'lucide';
-import type { Paper } from '../storage';
-import type { Journal } from '../journals';
+import type { Paper } from '../files/storage';
+import type { Journal } from '../model/journals';
 import { WORDMARK } from '../data/wordmark';
-import { type Known, day, makeName, nextVersion, tidy, tidyInitials } from '../academic';
+import { type Known, day, makeName, nextVersion, tidy, tidyInitials } from '../files/academic';
 import { h, icon, keys } from './dom';
 
 /** A place for a file on this computer: what it is good for, and what it does not hold. */

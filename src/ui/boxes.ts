@@ -16,9 +16,9 @@ import {
   type Person,
   type Ref,
   type RefType,
-} from '../fields';
-import { newOnes, readRefs, type Found, type Listed } from '../refread';
-import { newId, schema } from '../schema';
+} from '../model/fields';
+import { newOnes, readRefs, type Found, type Listed } from '../import/refread';
+import { newId, schema } from '../model/schema';
 import { h, icon, modal, plain, primary } from './dom';
 import { drawLine, richField, type Rich } from './rich';
 

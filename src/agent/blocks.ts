@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Node as PMNode } from 'prosemirror-model';
 import { toLatex } from '../latex/export';
-import { citesAt, citeText, computeNumbering, refText, type Numbering } from '../numbering';
-import { isBook } from '../layout';
-import { blankDoc, schema } from '../schema';
+import { citesAt, citeText, computeNumbering, refText, type Numbering } from '../model/numbering';
+import { isBook } from '../model/layout';
+import { blankDoc, schema } from '../model/schema';
 import { fail } from './fail';
 
 /** One piece of the paper as an agent sees it. The handle is made from the content, so it stays the same while other places change, and is gone once this one has. */

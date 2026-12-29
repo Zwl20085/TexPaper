@@ -1,9 +1,9 @@
 /** The preview window: the finished pages alone, for a second screen. The editor that opened it sends every new build. */
 import './style.css';
 import * as I from 'lucide';
-import { PdfView } from './pdfview';
+import { PdfView } from './pages/pdfview';
 import { h, icon } from './ui/dom';
-import type { FromPreview, ToPreview } from './second';
+import type { FromPreview, ToPreview } from './pages/second';
 
 const editor = window.opener as Window | null;
 const say = (m: FromPreview) => editor?.postMessage(m, location.origin);

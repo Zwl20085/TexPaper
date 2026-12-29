@@ -1,8 +1,8 @@
 // The page behind desktop/job.js: what the command line and AI agents ask for and only a page can do.
-import { Assets } from '../assets';
-import { Engine } from '../engine';
+import { Assets } from '../files/assets';
+import { Engine } from '../pages/engine';
 import { toLatex } from '../latex/export';
-import { openFile, toZip } from '../storage';
+import { openFile, toZip } from '../files/storage';
 
 interface Done {
   info: Record<string, unknown>;
@@ -10,7 +10,7 @@ interface Done {
 }
 async function job(kind: string, data: Uint8Array, name: string): Promise<Done> {
   if (kind === 'picture') {
-    const { convertPicture } = await import('../pictures'),
+    const { convertPicture } = await import('../files/pictures'),
       { data: d, preview: _p, orig, ...info } = await convertPicture(data, name, '', () => {});
     return {
       info: { ...info, ...(orig ? { orig: { name: orig.name, mime: orig.mime } } : {}) },
@@ -22,7 +22,7 @@ async function job(kind: string, data: Uint8Array, name: string): Promise<Done> 
   if (kind === 'open')
     return { info: { missing }, files: { paper: new Uint8Array(await (await toZip(doc, assets)).arrayBuffer()) } };
   const { toDocx } = await import('../docx/export'),
-    { rawPictures } = await import('../rawpics');
+    { rawPictures } = await import('../pages/rawpics');
   const r = await toDocx(doc, (n) => assets.get(n), await rawPictures(doc, toLatex(doc).tex, new Engine(), assets));
   return {
     info: { warnings: [...missing.map((m) => `Missing picture: ${m}`), ...r.warnings] },

@@ -1,6 +1,6 @@
 /** Right text that AutoCorrect must leave alone, found by typing 110 sentences of papers. An open one uses it.fails. */
 import { expect, it } from 'vitest';
-import { fix, type Place } from '../src/autofix';
+import { fix, type Place } from '../src/editor/autofix';
 const p: Place = { where: 'prose', opens: true, han: false };
 const typed = (x: string) => {
     let t = '';

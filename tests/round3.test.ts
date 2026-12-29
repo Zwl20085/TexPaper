@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankDoc, schema } from '../src/schema';
+import { blankDoc, schema } from '../src/model/schema';
 import { toLatex } from '../src/latex/export';
 import { parseLatex } from '../src/latex/parse';
 

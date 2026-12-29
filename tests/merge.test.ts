@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Node as PMNode } from 'prosemirror-model';
-import { merge } from '../src/merge';
-import { blankDoc, schema } from '../src/schema';
+import { merge } from '../src/model/merge';
+import { blankDoc, schema } from '../src/model/schema';
 
 const paper = (l: string[], attrs = {}) => {
   const b = blankDoc();

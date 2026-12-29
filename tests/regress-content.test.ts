@@ -2,7 +2,7 @@ import { describe, it } from 'vitest';
 import { Blob as NodeBlob } from 'node:buffer';
 import JSZip from 'jszip';
 import type { Node as PMNode } from 'prosemirror-model';
-import { Assets } from '../src/assets';
+import { Assets } from '../src/files/assets';
 import { typeset } from '../src/agent/tex';
 import { toDocx } from '../src/docx/export';
 import { toLatex } from '../src/latex/export';

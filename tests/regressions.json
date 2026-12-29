@@ -158,5 +158,7 @@
 {"id": "KK3", "what": "A recorded Enter in a heading, saved, opened and rejected, loses the space between the two words", "by": "windows", "test": "tests/regress-writing.mjs", "open": true},
 {"id": "KK4", "what": "Saving while another program holds the file says that somebody changed it", "by": "windows", "test": "desktop/test.mjs"},
 {"id": "KK5", "what": "In Word, the drop capital is gone after everything was deleted with Track Changes and Word rejects it", "by": "windows", "test": "manual", "look": "Track Changes, select all, Delete, export to Word, Reject All Changes: the first paragraph has its large letter", "open": true},
-{"id": "MM1", "what": "A passage copied into Word arrives without equations, pictures and numbers, and nothing says so", "by": "windows", "test": "tests/regress-clipboard.mjs", "open": true}
+{"id": "MM1", "what": "A passage copied into Word arrives without equations, pictures and numbers, and nothing says so", "by": "windows", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "w12", "what": "The footnote of the first page cannot be clicked: a list that goes on in the next column lies over it unseen", "by": "user", "test": "tests/regress-clicks.mjs"},
+{"id": "NN1", "what": "Below 80 % size, a click on a table caption or a small header cell selects cells", "by": "test", "test": "tests/regress-clicks.mjs", "open": true}
 ]

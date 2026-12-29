@@ -4,3 +4,6 @@
 - **Edit on the finished page**: Review > Edit final page (Ctrl+Alt+P) shows only the finished LaTeX pages, and you click and type right on them, with Track Changes too. In a book only the chapter you are in is set again while you type.
 - **Nomenclature**: Insert > Nomenclature adds the list of symbols and their meanings, with group headings. Rows pasted from Excel or Word go in as symbols, and a table can be turned into the list.
 - **Chinese in the PDF**: Chinese characters are printed as they are, also bold, underlined and struck, and no longer as question marks. Letters you type on the finished page wrap inside their column at once.
+- After "Don't save", the file opens as it was saved, and the words you turned down are one click away.
+- An update, closing and two windows no longer lose words when the disk is full. Save as does not write over a file that is open in another window, and a read-only file stays as it is.
+- Closing waits when a box, such as the equation box, still holds text that is not in the paper, and Ctrl+S says so.

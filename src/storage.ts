@@ -9,7 +9,7 @@ import { notesOf, readNotes, soundMime, VOICE_FILE, voiceAssets } from './voice'
 
 /** Pictures live in their own store, so saving text never rewrites them. `rev` spots a second window on the same paper. */
 export interface Paper { id: string; name: string; time: number; rev?: string; doc: unknown; names?: string[]; /** Before version 2. */ assets?: Asset[] }
-const open = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('ieee-paper-editor', 3); r.onupgradeneeded = () => { for (const n of ['papers', 'files', 'history', 'settings']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, n === 'papers' ? { keyPath: 'id' } : undefined); }; r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => no(r.error); r.onblocked = () => no(new Error('Close other windows of this app')); });
+const open = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('ieee-paper-editor', 3); r.onupgradeneeded = () => { for (const n of ['papers', 'files', 'history', 'settings']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, n === 'papers' ? { keyPath: 'id' } : undefined); }; r.onsuccess = () => { const gone = () => { db = null; }; r.result.onclose = gone; r.result.onversionchange = () => { r.result.close(); gone(); }; ok(r.result); }; r.onerror = () => no(r.error); r.onblocked = () => no(new Error('Close other windows of this app')); });
 let db: Promise<IDBDatabase> | null = null;
 async function tx<T>(mode: IDBTransactionMode, store: 'papers' | 'files' | 'history' | 'settings', f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const d = await (db ??= open().catch((e) => { db = null; throw e; })); return new Promise((ok, no) => { const t = d.transaction(store, mode, { durability: 'strict' }); const r = f(t.objectStore(store)); t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error); t.onabort = () => no(t.error); });
@@ -39,10 +39,10 @@ export async function findAsset(name: string): Promise<Asset | undefined> {
   const keys = await tx<IDBValidKey[]>('readonly', 'files', (s) => s.getAllKeys()); const k = keys.find((x) => String(x).endsWith('/' + name)); return k === undefined ? undefined : tx<Asset>('readonly', 'files', (s) => s.get(k));
 }
 /** The last words typed before a reload or crash; localStorage is the only store that writes at once. */
-const RESCUE = 'rescue';
-export const putRescue = (id: string, rev: string, doc: unknown) => { try { localStorage.setItem(RESCUE, JSON.stringify({ id, rev, doc })); } catch { /* too big: the normal save still runs */ } };
-export const takeRescue = (id: string): { rev: string; doc: unknown } | null => { const s = localStorage.getItem(RESCUE); if (!s) return null; localStorage.removeItem(RESCUE); try { const r = JSON.parse(s); return r.id === id ? r : null; } catch { return null; } };
-export const clearRescue = () => localStorage.removeItem(RESCUE);
+const RESCUE = 'rescue'; /** One for each paper: two windows may close at the same time. */ const slot = (id: string) => `${RESCUE}:${id}`;
+export const putRescue = (id: string, rev: string, doc: unknown, name: string) => { try { localStorage.setItem(slot(id), JSON.stringify({ id, rev, doc, name })); } catch { /* too big: the normal save still runs */ } };
+export const takeRescue = (id: string): { rev: string; doc: unknown; name?: string } | null => { const k = localStorage.getItem(slot(id)) ? slot(id) : RESCUE, s = localStorage.getItem(k); if (!s) return null; if (k === RESCUE && !s.startsWith(`{"id":"${id}"`)) return null; localStorage.removeItem(k); try { const r = JSON.parse(s); return r.id === id ? r : null; } catch { return null; } };
+export const clearRescue = (id: string) => localStorage.removeItem(slot(id));
 
 export function usedAssets(doc: PMNode): Set<string> {
   const u = new Set<string>(); doc.forEach((n) => { if (n.type.name === 'figure') for (const i of n.attrs.images) u.add(i.asset); if (n.type.name === 'biography' && n.attrs.photo) u.add(n.attrs.photo); }); return u;

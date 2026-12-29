@@ -1,7 +1,7 @@
 // Files on disk and the name of the person using the computer. No Electron in here, so plain Node can test it.
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { open, rename, unlink, writeFile } from 'node:fs/promises';
+import { open, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +13,8 @@ const same = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toL
 
 /** The new file is complete on disk before it takes the old one's place, so a crash never leaves half a paper. */
 export async function writeWhole(p, data) {
+  // What a crash in the middle of an earlier save left behind.
+  const dir = path.dirname(p), own = `~${path.basename(p)}.`; for (const n of await readdir(dir).catch(() => [])) if (n.startsWith(own) && /^[0-9a-f]{6}\.tmp$/.test(n.slice(own.length)) && Date.now() - ((await stat(path.join(dir, n)).catch(() => null))?.mtimeMs ?? Infinity) > 60000) await unlink(path.join(dir, n)).catch(() => {});
   const tmp = path.join(path.dirname(p), `~${path.basename(p)}.${randomBytes(3).toString('hex')}.tmp`);
   try { const f = await open(tmp, 'w'); try { await f.writeFile(data); await f.sync(); } finally { await f.close(); } } catch (e) { await unlink(tmp).catch(() => {}); throw e; }
   // A sync program or virus scanner may hold the old file for a moment.

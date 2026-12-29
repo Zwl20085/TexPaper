@@ -4,6 +4,7 @@
 - **Boxes for authors and references**: click a name, a reference, a citation or a footnote mark and its fields open. Paste several references at once, as BibTeX, RIS, EndNote or copied from Google Scholar or CNKI, and they are set in IEEE style.
 - **Two menus at the cursor**: Ctrl+Shift+C refers to literature, figures, tables, equations and sections; Ctrl+/ puts in something new.
 - **Original drawings stay in the file**: the SVG, EMF or WMF of a figure is no longer lost when a paper is saved, opened and saved again.
+- **AutoCorrect** while you type: capitals at the start of a sentence, spaces around punctuation, units, names, and Chinese punctuation in English text. Ctrl+Z takes one correction back.
 - **Large pictures and drawings**: saving is faster, and the words are kept even when a picture is too large to store.
 - After an update, a paper that was saved still counts as saved.
 - Plots with many points stay sharp drawings, and Word no longer compresses pictures.

@@ -62,7 +62,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
         if (front) return `\\thanks{${mixed(n.attrs.text)}}`; fn++;
         if (!late) return `\\footnote{${mixed(n.attrs.text)}}`; late.push([fn, mixed(n.attrs.text)]); return `\\protect\\footnotemark[${fn}]`;
       }
-      case 'index_mark': { ixNo++; if (!book) return ''; const s = `\\index{${String(n.attrs.term).split('!').map((x) => esc(x).replaceAll('@', '"@')).join('!')}}\\label{ix:${ixNo}}`; if (!ixLate) return s; ixLate.push(s); return ''; }
+      case 'index_mark': { ixNo++; if (!book) return ''; const p = front ? '\\protect' : ''; const s = `${p}\\index{${String(n.attrs.term).split('!').map((x) => esc(x).replaceAll('@', '"@')).join('!')}}${p}\\label{ix:${ixNo}}`; if (!ixLate) return s; ixLate.push(s); return ''; }
       case 'raw_inline': return n.attrs.latex;
     }
     return '';

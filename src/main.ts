@@ -508,6 +508,7 @@ async function countPages() {
   if (!r || mine !== paperNo || bookPages.length) return; readPages(doc, r.log); if (bookPages.length) schedule(100);
 }
 async function compile(all = false) {
+  if (all) clearTimeout(buildT); // a chapter build that still waits would take the place of the whole book
   engine ??= new Engine(); const doc = view.state.doc; const at = new Map<PMNode, number>(); doc.forEach((n, p) => at.set(n, p)); for (const n of skipped.keys()) if (!at.has(n)) skipped.delete(n);
   if (doc.attrs.preamble !== lastPre) { skipped.clear(); lastPre = doc.attrs.preamble; } const broken = () => doc.forEach((n) => { const m = n.type.name === 'raw_block' ? unclosed(n.attrs.latex) : null; if (m) skipped.set(n, m); }); broken();
   const now = isBook(doc) && !all && !isWhole(view.state) ? nowAt(view.state) : undefined, only = now && now.kind !== 'end' ? { from: now.from, to: now.to, page: bookPages[chapterKey.getState(view.state)!.at] ?? 1 } : undefined;

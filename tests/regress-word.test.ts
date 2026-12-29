@@ -19,3 +19,8 @@ it('[AA2] a fraction in the list of symbols stands at the left like the others',
   const p = x.slice(x.lastIndexOf('<w:p>', at), x.indexOf('</w:p>', at)); // Word centres a formula that is alone in its paragraph
   expect(/<m:jc m:val="left"\/>/.test(p) || /<w:t[ >]/.test(p.replace(/<m:oMath>.*<\/m:oMath>/s, ''))).toBe(true);
 });
+
+it.fails('[PP1] the contents of a book have bookmarks of their own: Word deletes them when it updates the contents', async () => {
+  const x = await xml(parseLatex('\\documentclass{book}\n\\begin{document}\n\\title{T}\\author{A}\\maketitle\n\\chapter{One}\\label{c1}\nSee Chapter~\\ref{c2}.\n\\chapter{Two}\\label{c2}\nSee Chapter~\\ref{c1}.\n\\end{document}'));
+  const of = (kind) => [...x.matchAll(new RegExp(`<w:instrText[^>]*> ?${kind} (\\S+)`, 'g'))].map((m) => m[1]), toc = of('PAGEREF'), refs = of('REF'); expect(toc.length).toBeGreaterThan(1); expect(refs.length).toBeGreaterThan(1); expect(refs.filter((r) => toc.includes(r))).toEqual([]);
+});

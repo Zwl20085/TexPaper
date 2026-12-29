@@ -29,7 +29,7 @@ It is young software and still has bugs. Turn on the backup file, keep your own 
 
 You can use TexPaper [online](https://zwl20085.github.io/ieee-paper-editor/) or as an app on your computer. The app saves papers as `.texpaper` files that open with a double-click, writes straight back to the file you opened, and works without the internet. A `.texpaper` file is a zip of `main.tex` and your figures, so nothing is locked in.
 
-**Windows 10 or 11.** Coming soon: the installer is being tested. It will be on the [releases page](https://github.com/Zwl20085/ieee-paper-editor/releases) as `TexPaper-Setup.exe`. Download it and run it. It installs for you only and needs no administrator. When a new version is out, the app downloads the changed part by itself and says so in the bottom bar. The version is put in place when you click there or close the app.
+**Windows 10 or 11.** Download [TexPaper-Setup.exe](https://github.com/Zwl20085/ieee-paper-editor/releases/latest/download/TexPaper-Setup.exe) (127 MB) and run it. It installs for you only and needs no administrator. When a new version is out, the app downloads the changed part by itself and says so in the bottom bar. The version is put in place when you click there or close the app.
 
 The installer has no paid signature. Windows may therefore say “Windows protected your PC”: choose *More info*, then *Run anyway*. If Smart App Control is on in Windows Security, it can block the app, and Windows has no exception for a single app. Use the online version then.
 

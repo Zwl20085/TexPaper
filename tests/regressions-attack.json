@@ -120,5 +120,7 @@
 {"id": "a118", "what": "After a power cut an older paper opens instead of the newest", "by": "attack", "test": "desktop/regress-saving.mjs"},
 {"id": "a119", "what": "What a crash left behind while saving stays in the folder for good", "by": "attack", "test": "desktop/regress-saving.mjs"},
 {"id": "a120", "what": "A window that hangs cannot be closed", "by": "attack", "test": "desktop/regress-saving.mjs"},
-{"id": "a121", "what": "The question before replacing calls the author's own other version someone else's", "by": "attack", "test": "desktop/regress-saving.mjs"}
+{"id": "a121", "what": "The question before replacing calls the author's own other version someone else's", "by": "attack", "test": "desktop/regress-saving.mjs"},
+{"id": "a122", "what": "Replace stays on the word it has just written: loss becomes power power loss, and Mosfet to MOSFET never gets to the second one", "by": "attack", "test": "tests/regress-write.mjs", "open": true},
+{"id": "a123", "what": "Replace all changes commands inside a formula in a footnote, such as \\text, and the footnote stops LaTeX", "by": "attack", "test": "tests/regress-write.mjs", "open": true}
 ]

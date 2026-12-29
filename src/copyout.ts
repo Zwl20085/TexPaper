@@ -58,9 +58,9 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
   const all = (q: string) => d.querySelectorAll<HTMLElement>(q), out = (tag: string, text = '') => { const e = d.createElement(tag); e.setAttribute('data-out', ''); e.textContent = text; return e; };
   // A part of one paragraph is words only: with a paragraph around them they would break a sentence of Word in two.
   const { $from, $to } = s.selection, first = d.body.firstElementChild, inside = s.selection instanceof TextSelection && $from.parentOffset > 0;
-  if (first && d.body.childElementCount === 1 && first.hasAttribute('data-pm-slice') && s.selection instanceof TextSelection && $from.sameParent($to) && (inside || $to.parentOffset < $to.parent.content.size)) { const e = d.createElement('span'); for (const a of first.attributes) if (a.name === 'data-refs') e.setAttribute(a.name, a.value); e.setAttribute('data-pm-slice', '0 0 []'); e.append(...first.childNodes); first.replaceWith(e); }
+  let part = false; if (first && d.body.childElementCount === 1 && first.hasAttribute('data-pm-slice') && s.selection instanceof TextSelection && $from.sameParent($to) && (inside || $to.parentOffset < $to.parent.content.size)) { const e = d.createElement('span'); for (const a of first.attributes) if (a.name === 'data-refs') e.setAttribute(a.name, a.value); e.setAttribute('data-pm-slice', '0 0 []'); e.append(...first.childNodes); first.replaceWith(e); part = true; }
   // Word reads the first form, everything else the second. These comments don't survive in a document, so they are put in at the end.
-  const forms: string[] = [], math = (latex: string, display: boolean) => { const w = clipboardOmml(latex, display, macrosNow()), m = mathml(latex, display); forms.push(w ? `<!--[if gte msEquation 12]>${w}<![endif]--><![if !msEquation]>${m}<![endif]>` : m); return `\ue000${forms.length - 1}\ue001`; };
+  const forms: string[] = [], math = (latex: string, display: boolean) => { const w = !part && clipboardOmml(latex, display, macrosNow()), m = mathml(latex, display); forms.push(w ? `<!--[if gte msEquation 12]>${w}<![endif]--><![if !msEquation]>${m}<![endif]>` : m); return `\ue000${forms.length - 1}\ue001`; };
   for (const e of all('[data-math]')) e.textContent = math(e.dataset.math!, false);
   for (const e of all('[data-eq]')) { const t = T.get(e.dataset.id ?? ''), m = math(e.dataset.eq!, true); if (!t || e.dataset.numbered === 'false') { const p = out('p', m); p.setAttribute('align', 'center'); e.append(p); continue; } const b = out('table'); b.setAttribute('width', '100%'); b.setAttribute('border', '0'); b.innerHTML = `<tr><td width="8%"></td><td width="84%" align="center"><p align="center">${m}</p></td><td width="8%" align="right"><p align="right">(${t.num})</p></td></tr>`; e.append(b); }
   for (const e of all('[data-cite]')) e.textContent = citeText(e.dataset.cite!.split(',').filter(Boolean), T);
@@ -82,7 +82,11 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
     if (box.childNodes.length) e.prepend(box);
   }
   // Without a font Word takes its own, which is a Chinese one in a Chinese Word.
-  if (first?.isConnected) for (const e of all('p, li, td, th, h1, h2, h3, h4, h5, figcaption, .pf, .bibitem')) e.setAttribute('style', [e.getAttribute('style'), "font-family:'Times New Roman',Times,serif"].filter(Boolean).join(';'));
+  if (first?.isConnected) for (const e of all('p, li, td, th, h1, h2, h3, h4, h5, .pf, .bibitem')) e.setAttribute('style', [e.getAttribute('style'), "font-family:'Times New Roman',Times,serif"].filter(Boolean).join(';'));
+  // Word doesn't know this tag, so the font stands on a span in it.
+  if (!part) for (const e of all('figcaption')) { const f = d.createElement('span'); f.setAttribute('style', "font-family:'Times New Roman',Times,serif"); f.append(...e.childNodes); e.append(f); }
   const body = d.body.innerHTML.replace(/\ue000(\d+)\ue001/g, (_m, i) => forms[Number(i)]);
+  // Word breaks the sentence at its own form of an equation and at a page around the words, so a part of a paragraph has neither.
+  if (part) return body;
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns:m="http://schemas.microsoft.com/office/2004/12/omml" xmlns="http://www.w3.org/TR/REC-html40"><body>${body}</body></html>`;
 }

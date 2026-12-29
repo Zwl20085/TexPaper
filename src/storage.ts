@@ -70,9 +70,11 @@ export const heldAssets = (doc: PMNode) => new Set([...usedAssets(doc), ...voice
 
 /** The saved file is an ordinary LaTeX project: main.tex plus figures. Spoken comments lie beside it; a project that goes to a journal is made without them. */
 export async function toZip(doc: PMNode, assets: Assets, voice = true): Promise<Blob> {
+  // A photo is packed already, and packing it again took most of the time of a save. A very large drawing is packed fast.
+  const pack = (n: string, d: { length: number }) => (/\.(jpe?g|png|webp|webm|ogg|m4a|mp4)$/i.test(n) ? { compression: 'STORE' as const } : d.length > 4e6 ? { compression: 'DEFLATE' as const, compressionOptions: { level: 1 } } : {});
   const z = new JSZip(); const date = new Date(Date.UTC(1980, 0, 1)); z.file('main.tex', toLatex(doc).tex, { date });
-  for (const n of usedAssets(doc)) { const a = assets.get(n); if (a) { z.file(`figures/${n}`, a.data, { date, createFolders: false }); if (a.orig) z.file(`figures/originals/${a.orig.name}`, a.orig.data, { date, createFolders: false }); } }
-  if (voice && notesOf(doc).length) { z.file(VOICE_FILE, JSON.stringify({ v: 1, notes: notesOf(doc) }), { date, createFolders: false }); for (const n of voiceAssets(doc)) { const a = assets.get(n); if (a) z.file(`review/${n}`, a.data, { date, createFolders: false }); } }
+  for (const n of usedAssets(doc)) { const a = assets.get(n); if (a) { z.file(`figures/${n}`, a.data, { date, createFolders: false, ...pack(n, a.data) }); if (a.orig) z.file(`figures/originals/${a.orig.name}`, a.orig.data, { date, createFolders: false, ...pack(a.orig.name, a.orig.data) }); } }
+  if (voice && notesOf(doc).length) { z.file(VOICE_FILE, JSON.stringify({ v: 1, notes: notesOf(doc) }), { date, createFolders: false }); for (const n of voiceAssets(doc)) { const a = assets.get(n); if (a) z.file(`review/${n}`, a.data, { date, createFolders: false, ...pack(n, a.data) }); } }
   return z.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 

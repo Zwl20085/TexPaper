@@ -177,5 +177,6 @@
 {"id": "SS2", "what": "A Chicago reference from Google Scholar gets a wrong volume and journal", "by": "test", "test": "tests/refread.test.ts"},
 {"id": "SS3", "what": "A journal article copied from IEEE Xplore is read as a conference paper and keeps its keywords", "by": "test", "test": "tests/refread.test.ts"},
 {"id": "SS4", "what": "“A. Bee (Member, IEEE)” becomes two authors in the box", "by": "test", "test": "tests/fields.test.ts"},
-{"id": "SS5", "what": "Changes made in the boxes for references and authors, tracked, accepted, rejected and undone", "by": "test", "test": "tests/regress-boxes-track.mjs", "step": "[SS5]"}
+{"id": "SS5", "what": "Changes made in the boxes for references and authors, tracked, accepted, rejected and undone", "by": "test", "test": "tests/regress-boxes-track.mjs", "step": "[SS5]"},
+{"id": "TT1", "what": "After an update of the app, a paper that was saved may count as changed, because the new version writes the same file in other bytes", "by": "desktop", "test": "desktop/test.mjs"}
 ]

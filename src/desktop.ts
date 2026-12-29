@@ -18,7 +18,7 @@ export const isPaperFile = (n: string) => /\.(texpaper|zip|tex)$/i.test(n);
 /** The same paper always gives the same bytes, so this tells whether a file is up to date. */
 export const sumOf = async (b: Blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-interface Page { /** The name of the paper when its newest words could not be stored. */ lost(): string; /** Shows whether the file has the newest words. */ check(): void; /** The hash of a paper in the app's store, as its file would have it. */ stored(id: string): Promise<string>; /** The window is about to close: what is still being recorded is put into the paper. */ closing(): Promise<unknown>; id(): string; zip(): Promise<Blob>; settle(): Promise<unknown>; restore(id: string): Promise<boolean>; open(f: File): Promise<void>; save(): Promise<boolean>; tell(t: string): void; badge: HTMLElement; /** Shows another version of the open paper in place, as one step to undo. With `base`, the version that both come from, only the changes since then come in, and those made here stay. */ swap(f: File, still: () => boolean, base?: File): Promise<Swapped>; ask(t: string, ...acts: [string, () => void][]): void }
+interface Page { /** The name of the paper when its newest words could not be stored. */ lost(): string; /** Shows whether the file has the newest words. */ check(): void; /** The hash of a paper in the app's store, as its file would have it. */ stored(id: string): Promise<string>; /** The window is about to close: what is still being recorded is put into the paper. */ closing(): Promise<unknown>; id(): string; zip(): Promise<Blob>; /** The hash that a file's paper has when this version of the app writes it. */ packed(f: File): Promise<string>; settle(): Promise<unknown>; restore(id: string): Promise<boolean>; open(f: File): Promise<void>; save(): Promise<boolean>; tell(t: string): void; badge: HTMLElement; /** Shows another version of the open paper in place, as one step to undo. With `base`, the version that both come from, only the changes since then come in, and those made here stay. */ swap(f: File, still: () => boolean, base?: File): Promise<Swapped>; ask(t: string, ...acts: [string, () => void][]): void }
 /** “busy”: the paper changed meanwhile. “both”: the same block was changed on both sides. “kept”: done, and the paper has changes that the file does not have. */
 export type Swapped = 'busy' | 'both' | 'bad' | 'done' | 'kept';
 let page: Page;
@@ -31,7 +31,12 @@ export const agreed = (id: string, data: Blob) => { base = { id, data }; };
 export async function reopened(id: string) { const f = await desk?.current(id); if (!f || base?.id === id) return; const g = await desk!.reread(id); if (g?.own && page.id() === id && base?.id !== id) agreed(id, new Blob([g.data as BlobPart])); }
 export const exportTo = async (b: Blob, name: string) => page.tell(await desk!.export(new Uint8Array(await b.arrayBuffer()), name));
 /** The app's own version of a paper is on screen: says so when its file does not have all of it. */
-export async function newest(id: string) { const f = await desk?.current(id); if (f && !f.gone && f.sum !== await sumOf(await page.zip())) page.ask(`This is your newest version. It has changes that are not in ${f.name}. Save puts them there.`, ['Show the file’s version', () => void showFile()]); }
+export async function newest(id: string) {
+  const f = await desk?.current(id), mine = f && !f.gone ? await sumOf(await page.zip()) : ''; if (!f || f.gone || f.sum === mine) return;
+  // Another version of the app may have written the same paper in other bytes. That is no change of the author.
+  const g = await desk!.reread(id); if (g?.own && !g.mine && await page.packed(new File([g.data as BlobPart], g.name)).catch(() => '') === mine && page.id() === id) { await desk!.adopt(id, g.path, mine); await desk!.current(id); page.check(); return; }
+  page.ask(`This is your newest version. It has changes that are not in ${f.name}. Save puts them there.`, ['Show the file’s version', () => void showFile()]);
+}
 /** Opens a file so that Save goes back to it. */
 export async function take(g: Given | null): Promise<boolean> {
   if (!g) return false; if (g.error) { page.tell(g.error); return false; }

@@ -1,0 +1,1 @@
+import{convertMetafileToSvg as e}from"./browser-3LcS2drn.js";async function t(t){let n={maxWidth:8192,maxHeight:8192,maxRecords:1e8},r=t.slice().buffer;return await e(r,{...n,viewport:`frame`}).catch(()=>null)??await e(r,n).catch(()=>null)}export{t as metafileToSvg};

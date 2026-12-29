@@ -6,62 +6,177 @@ import type { Numbering } from './numbering';
 
 /** The references of each chapter, shown at its end. A click on one opens its box. */
 export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
-  const items = new Map<string, PMNode>(); let end = doc.content.size; doc.forEach((n, p) => { if (n.type.name === 'bibliography') { end = p; n.forEach((b) => items.set(b.attrs.id, b)); } });
+  const items = new Map<string, PMNode>();
+  let end = doc.content.size;
+  doc.forEach((n, p) => {
+    if (n.type.name === 'bibliography') {
+      end = p;
+      n.forEach((b) => items.set(b.attrs.id, b));
+    }
+  });
   return num.refs!.flatMap((r, i) => {
-    if (!r.ids.length) return []; const next = num.refs![i + 1]?.from ?? end; let at = next;
+    if (!r.ids.length) return [];
+    const next = num.refs![i + 1]?.from ?? end;
+    let at = next;
     // A part heading stands between two chapters; the list goes in front of it.
-    for (let $p = doc.resolve(at); $p.nodeBefore?.type.name === 'heading' && $p.nodeBefore.attrs.style === 'part'; $p = doc.resolve(at)) at -= $p.nodeBefore.nodeSize;
+    for (
+      let $p = doc.resolve(at);
+      $p.nodeBefore?.type.name === 'heading' && $p.nodeBefore.attrs.style === 'part';
+      $p = doc.resolve(at)
+    )
+      at -= $p.nodeBefore.nodeSize;
     const key = `refs${r.from}|${r.ids.map((id) => items.get(id)?.textContent).join('|')}`;
-    return [Decoration.widget(at, () => {
-      const box = document.createElement('div'); box.className = 'chrefs'; box.contentEditable = 'false'; box.dataset.from = String(r.from); box.title = 'Made from your citations. Click one to change it.'; const h = document.createElement('div'); h.className = 'chrefs-h'; h.textContent = 'References'; box.append(h);
-      r.ids.forEach((id, k) => { const d = document.createElement('div'); d.className = 'bibitem'; d.dataset.num = `[${k + 1}]`; d.dataset.ref = id; items.get(id)?.forEach((c) => { const s = document.createElement(c.marks.some((m) => m.type.name === 'em') ? 'i' : 'span'); s.textContent = c.isText ? c.text! : ''; d.append(s); }); box.append(d); }); return box;
-    }, { key, side: -1, ignoreSelection: true })];
+    return [
+      Decoration.widget(
+        at,
+        () => {
+          const box = document.createElement('div');
+          box.className = 'chrefs';
+          box.contentEditable = 'false';
+          box.dataset.from = String(r.from);
+          box.title = 'Made from your citations. Click one to change it.';
+          const h = document.createElement('div');
+          h.className = 'chrefs-h';
+          h.textContent = 'References';
+          box.append(h);
+          r.ids.forEach((id, k) => {
+            const d = document.createElement('div');
+            d.className = 'bibitem';
+            d.dataset.num = `[${k + 1}]`;
+            d.dataset.ref = id;
+            items.get(id)?.forEach((c) => {
+              const s = document.createElement(c.marks.some((m) => m.type.name === 'em') ? 'i' : 'span');
+              s.textContent = c.isText ? c.text! : '';
+              d.append(s);
+            });
+            box.append(d);
+          });
+          return box;
+        },
+        { key, side: -1, ignoreSelection: true },
+      ),
+    ];
   });
 }
 
 /** One chapter at a time: the others stay in the document but are not laid out, so a long book types like a short one. */
-interface ViewState { whole: boolean; list: Section[]; at: number; deco: DecorationSet; sig: string; /** No page breaks on screen: the whole book, or a chapter too long to lay out in pages at every key. */ flow: boolean }
+interface ViewState {
+  whole: boolean;
+  list: Section[];
+  at: number;
+  deco: DecorationSet;
+  sig: string;
+  /** No page breaks on screen: the whole book, or a chapter too long to lay out in pages at every key. */ flow: boolean;
+}
 /** Characters, about 20 pages. */
 const LONG = 60000;
 export const chapterKey = new PluginKey<ViewState>('chapter');
 const EMPTY: ViewState = { whole: false, list: [], at: 0, deco: DecorationSet.empty, sig: '', flow: false };
 function make(doc: PMNode, whole: boolean, at: number, list: Section[], old?: ViewState): ViewState {
   // Only the edges are marked; style.css hides what is outside them. A mark on every hidden block would cost time at every key.
-  const s = list[at], d: Decoration[] = []; const edge = (pos: number, cls: string) => { const n = doc.nodeAt(pos); if (n) d.push(Decoration.node(pos, pos + n.nodeSize, { class: cls })); };
-  if (!whole && s) { edge(s.from, 'ch-on'); if (s.to < doc.content.size) edge(s.to, 'ch-off'); }
-  return { whole, list, at, deco: DecorationSet.create(doc, d), sig: `${at}/${list.length}`, flow: old && old.at === at && old.whole === whole && old.list.length === list.length ? old.flow : whole || (!!s && s.to - s.from > LONG) };
+  const s = list[at],
+    d: Decoration[] = [];
+  const edge = (pos: number, cls: string) => {
+    const n = doc.nodeAt(pos);
+    if (n) d.push(Decoration.node(pos, pos + n.nodeSize, { class: cls }));
+  };
+  if (!whole && s) {
+    edge(s.from, 'ch-on');
+    if (s.to < doc.content.size) edge(s.to, 'ch-off');
+  }
+  return {
+    whole,
+    list,
+    at,
+    deco: DecorationSet.create(doc, d),
+    sig: `${at}/${list.length}`,
+    flow:
+      old && old.at === at && old.whole === whole && old.list.length === list.length
+        ? old.flow
+        : whole || (!!s && s.to - s.from > LONG),
+  };
 }
-export const chapterView = (startWhole = false) => new Plugin<ViewState>({
-  key: chapterKey,
-  state: {
-    init: (_c, s) => { if (!isBook(s.doc)) return { ...EMPTY, whole: startWhole }; const l = sections(s.doc); return make(s.doc, startWhole, sectionAt(l, s.selection.head), l); },
-    apply(tr, old, _o, s) {
-      const m = tr.getMeta(chapterKey) as { whole: boolean } | undefined, whole = m?.whole ?? old.whole; if (!isBook(tr.doc)) return old.list.length || m ? { ...EMPTY, whole } : old;
-      if (!tr.docChanged && !tr.selectionSet && !m) return old; const list = tr.docChanged || !old.list.length ? sections(tr.doc) : old.list, at = s.selection instanceof AllSelection ? Math.min(old.at, list.length - 1) : sectionAt(list, s.selection.head);
-      // Typing leaves the marks where they are. New blocks beside the visible ones are looked at again.
-      if (!m && whole === old.whole && old.sig === `${at}/${list.length}` && (!tr.docChanged || tr.doc.childCount === tr.before.childCount)) return { ...old, list, at, deco: tr.docChanged ? old.deco.map(tr.mapping, tr.doc) : old.deco };
-      return make(tr.doc, whole, at, list, old);
+export const chapterView = (startWhole = false) =>
+  new Plugin<ViewState>({
+    key: chapterKey,
+    state: {
+      init: (_c, s) => {
+        if (!isBook(s.doc)) return { ...EMPTY, whole: startWhole };
+        const l = sections(s.doc);
+        return make(s.doc, startWhole, sectionAt(l, s.selection.head), l);
+      },
+      apply(tr, old, _o, s) {
+        const m = tr.getMeta(chapterKey) as { whole: boolean } | undefined,
+          whole = m?.whole ?? old.whole;
+        if (!isBook(tr.doc)) return old.list.length || m ? { ...EMPTY, whole } : old;
+        if (!tr.docChanged && !tr.selectionSet && !m) return old;
+        const list = tr.docChanged || !old.list.length ? sections(tr.doc) : old.list,
+          at =
+            s.selection instanceof AllSelection ? Math.min(old.at, list.length - 1) : sectionAt(list, s.selection.head);
+        // Typing leaves the marks where they are. New blocks beside the visible ones are looked at again.
+        if (
+          !m &&
+          whole === old.whole &&
+          old.sig === `${at}/${list.length}` &&
+          (!tr.docChanged || tr.doc.childCount === tr.before.childCount)
+        )
+          return { ...old, list, at, deco: tr.docChanged ? old.deco.map(tr.mapping, tr.doc) : old.deco };
+        return make(tr.doc, whole, at, list, old);
+      },
     },
-  },
-  props: {
-    // Keys stay inside the chapter on screen, so nothing out of sight is selected, joined or deleted.
-    handleDOMEvents: { keydown: (view, e) => {
-      const v = chapterKey.getState(view.state)!, c = v.list[v.at]; if (v.whole || !c || e.isComposing) return false; const { $from, empty } = view.state.selection, doc = view.state.doc, stop = () => { e.preventDefault(); return true; };
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') { view.dispatch(view.state.tr.setSelection(TextSelection.between(doc.resolve(c.from), doc.resolve(c.to)))); return stop(); }
-      // The browser looks for the end of the text in the chapters out of sight, so these keys are answered here.
-      const mac = e.metaKey && !e.ctrlKey, up = e.ctrlKey ? e.key === 'Home' : mac && e.key === 'ArrowUp', down = e.ctrlKey ? e.key === 'End' : mac && e.key === 'ArrowDown';
-      if ((up || down) && !e.altKey) {
-        const to = Selection.findFrom(doc.resolve(up ? c.from : c.to), up ? 1 : -1, true); if (!to || to.head < c.from || to.head > c.to) return false;
-        view.dispatch(view.state.tr.setSelection(e.shiftKey ? TextSelection.between(view.state.selection.$anchor, to.$head) : TextSelection.near(to.$head)).scrollIntoView()); return stop();
-      }
-      if (empty && e.key === 'Backspace' && $from.pos === c.from + 1) return stop();
-      if (empty && e.key === 'Delete' && c.to < doc.content.size && $from.pos === c.to - 1 && $from.depth === 1) return stop();
-      return false;
-    } },
-    decorations: (s) => chapterKey.getState(s)!.deco, attributes: (s): Record<string, string> => { const v = chapterKey.getState(s)!; return v.list.length ? { class: `${v.whole ? 'allch' : 'onech'}${v.flow ? ' flow' : ''}` } : {}; },
-  },
-});
-export const nowAt = (s: EditorState): Section | undefined => { const v = chapterKey.getState(s); return v?.list[v.at]; };
+    props: {
+      // Keys stay inside the chapter on screen, so nothing out of sight is selected, joined or deleted.
+      handleDOMEvents: {
+        keydown: (view, e) => {
+          const v = chapterKey.getState(view.state)!,
+            c = v.list[v.at];
+          if (v.whole || !c || e.isComposing) return false;
+          const { $from, empty } = view.state.selection,
+            doc = view.state.doc,
+            stop = () => {
+              e.preventDefault();
+              return true;
+            };
+          if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') {
+            view.dispatch(view.state.tr.setSelection(TextSelection.between(doc.resolve(c.from), doc.resolve(c.to))));
+            return stop();
+          }
+          // The browser looks for the end of the text in the chapters out of sight, so these keys are answered here.
+          const mac = e.metaKey && !e.ctrlKey,
+            up = e.ctrlKey ? e.key === 'Home' : mac && e.key === 'ArrowUp',
+            down = e.ctrlKey ? e.key === 'End' : mac && e.key === 'ArrowDown';
+          if ((up || down) && !e.altKey) {
+            const to = Selection.findFrom(doc.resolve(up ? c.from : c.to), up ? 1 : -1, true);
+            if (!to || to.head < c.from || to.head > c.to) return false;
+            view.dispatch(
+              view.state.tr
+                .setSelection(
+                  e.shiftKey
+                    ? TextSelection.between(view.state.selection.$anchor, to.$head)
+                    : TextSelection.near(to.$head),
+                )
+                .scrollIntoView(),
+            );
+            return stop();
+          }
+          if (empty && e.key === 'Backspace' && $from.pos === c.from + 1) return stop();
+          if (empty && e.key === 'Delete' && c.to < doc.content.size && $from.pos === c.to - 1 && $from.depth === 1)
+            return stop();
+          return false;
+        },
+      },
+      decorations: (s) => chapterKey.getState(s)!.deco,
+      attributes: (s): Record<string, string> => {
+        const v = chapterKey.getState(s)!;
+        return v.list.length ? { class: `${v.whole ? 'allch' : 'onech'}${v.flow ? ' flow' : ''}` } : {};
+      },
+    },
+  });
+export const nowAt = (s: EditorState): Section | undefined => {
+  const v = chapterKey.getState(s);
+  return v?.list[v.at];
+};
 export const inFlow = (s: EditorState) => !!chapterKey.getState(s)?.flow;
 export const isWhole = (s: EditorState) => !!chapterKey.getState(s)?.whole;
-export const setWhole = (view: EditorView, whole: boolean) => view.dispatch(view.state.tr.setMeta(chapterKey, { whole }));
+export const setWhole = (view: EditorView, whole: boolean) =>
+  view.dispatch(view.state.tr.setMeta(chapterKey, { whole }));

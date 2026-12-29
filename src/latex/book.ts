@@ -3,7 +3,9 @@ import { BOOK, type Layout } from '../layout';
 import { indexLines, initialOf } from '../book';
 
 const R = String.raw;
-export const bookClass = (l: Layout) => `\\documentclass[10pt,twoside,openany${l.paper === 'a4' ? ',a4paper' : ',letterpaper'}]{book}
+export const bookClass = (
+  l: Layout,
+) => `\\documentclass[10pt,twoside,openany${l.paper === 'a4' ? ',a4paper' : ',letterpaper'}]{book}
 \\renewcommand{\\rmdefault}{ptm}\\renewcommand{\\sfdefault}{phv}\\renewcommand{\\ttdefault}{pcr}
 `;
 
@@ -57,10 +59,16 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 `;
 
 export function printIndex(doc: PMNode, esc: (s: string) => string): string {
-  const l = indexLines(doc); if (!l.length) return ''; const out: string[] = []; let was = '';
+  const l = indexLines(doc);
+  if (!l.length) return '';
+  const out: string[] = [];
+  let was = '';
   for (const x of l) {
-    const a = initialOf(x.term); if (was && a !== was) out.push('\\indexspace'); was = a;
-    out.push(`\\item ${esc(x.term)}${x.marks.length ? `\\ixpages{${x.marks.join()}}` : ''}`); for (const s of x.subs) out.push(`\\subitem ${esc(s.term)}\\ixpages{${s.marks.join()}}`);
+    const a = initialOf(x.term);
+    if (was && a !== was) out.push('\\indexspace');
+    was = a;
+    out.push(`\\item ${esc(x.term)}${x.marks.length ? `\\ixpages{${x.marks.join()}}` : ''}`);
+    for (const s of x.subs) out.push(`\\subitem ${esc(s.term)}\\ixpages{${s.marks.join()}}`);
   }
   return `\\begin{theindex}\n\\addcontentsline{toc}{chapter}{Index}\n${out.join('\n')}\n\\end{theindex}\n`;
 }

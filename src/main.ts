@@ -62,7 +62,7 @@ import { bookTab, bookCites } from './ui/booktab';
 import { agreed, catchUp, desk, exportTo, isPaperFile, newest, PAPER, reopened, startDesk, sumOf, take, type Swapped } from './desktop';
 import { merge, type Merge } from './merge';
 import { known, makeName, tidyInitials } from './academic';
-import { pickMenu, tableGrid, type Kind, type Place, type Row } from './ui/pickmenu';
+import { pickMenu, tableGrid, type Kind, type Anchor, type Row } from './ui/pickmenu';
 import { renderMath } from './math';
 import { shortcutsDialog } from './ui/shortcuts';
 import { fileScreen, type Format } from './ui/filescreen';
@@ -204,7 +204,7 @@ function tablePicker(a: HTMLElement) {
   const g = tableGrid((r, c) => { done(); run(C.insertBlock(makeTable(r, c))); }); g.dom.addEventListener('keydown', (e) => { if (e.key === 'Escape') view.focus(); }); const done = popup(a, g.dom); g.focus();
 }
 /** Where the cursor is on screen, on the finished page or in the editor. */
-function caretPlace(): Place { const c = document.querySelector('.pgcaret')?.getBoundingClientRect(); if (c?.height) return c; try { return view.coordsAtPos(view.state.selection.head); } catch { return { left: innerWidth / 3, top: innerHeight / 3, bottom: innerHeight / 3 }; } }
+function caretPlace(): Anchor { const c = document.querySelector('.pgcaret')?.getBoundingClientRect(); if (c?.height) return c; try { return view.coordsAtPos(view.state.selection.head); } catch { return { left: innerWidth / 3, top: innerHeight / 3, bottom: innerHeight / 3 }; } }
 /** The menu for referring to something: what kind, then which one. On a citation or cross-reference it opens that one's box. */
 function refMenu() {
   const s = view.state, sel = s.selection, own = sel instanceof NodeSelection ? sel.node.type : null; if (own === N.citation) return void cite(); if (own === N.crossref) return void xref();

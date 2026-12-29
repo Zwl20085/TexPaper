@@ -9,7 +9,7 @@ export interface Kind {
   rows?: () => Row[]; /** Several rows at once, ticked with Shift+Enter. */ many?: (l: Row[]) => void; /** A last line below the rows. */ more?: { label: string; run: () => void };
   /** Something of its own as the second level. */ panel?: (pick: (f: () => void) => void) => Panel;
 }
-export interface Place { left: number; top: number; bottom: number }
+export interface Anchor { left: number; top: number; bottom: number }
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(), tight = (s: string) => plain(s).replace(/[^\p{L}\p{N}\s]/gu, '');
 /** Rows with every typed word; the one with exactly that number comes first. */
@@ -21,7 +21,7 @@ export function narrow(rows: Row[], q: string): Row[] {
 
 const MOST = 100;
 let shut: (() => void) | null = null;
-export function pickMenu(title: string, at: Place, kinds: Kind[], back: () => void) {
+export function pickMenu(title: string, at: Anchor, kinds: Kind[], back: () => void) {
   shut?.(); const root = h('div', { class: 'popup menu ctx pm', role: 'menu', 'aria-label': title }), box = h('div', { class: 'pmbox' }, root); let sub: HTMLElement | null = null, from: HTMLElement | null = null, timer = 0;
   const done = () => { clearTimeout(timer); box.remove(); removeEventListener('pointerdown', off, true); if (shut === done) shut = null; }, off = (e: Event) => { if (!box.contains(e.target as Node)) done(); };
   const act = (f: () => void) => { done(); back(); f(); }, leave = () => { done(); back(); };

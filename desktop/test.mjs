@@ -2,7 +2,7 @@
 import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, existsSync, readdirSync, writeFileSync, unlinkSync, chmodSync, utimesSync } from 'node:fs';
+import { mkdirSync, rmdirSync, mkdtempSync, readFileSync, renameSync, copyFileSync, existsSync, readdirSync, writeFileSync, unlinkSync, chmodSync, utimesSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -132,6 +132,14 @@ await step('two windows, a full store and a read-only file: nothing is lost with
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); await until(() => app.evaluate(() => globalThis.asked.length > 0), 'closing asks nothing'); assert.equal(app.windows().length, 2); await asked(app);
   for (const x of [w, w2]) await x.evaluate(() => window.dispatchEvent(new Event('pagehide'))); for (const x of [w, w2]) { await x.reload(); await ready(x); } assert.match(await text(w), /^Lost One Two A/); assert.match(await text(w2), /^Gone Two B/);
   await set(app, { reply: 0 }); const gone = app.waitForEvent('close'); await app.evaluate(({ app: a }) => a.quit()); await gone; assert(cli('read', A).includes('Lost One')); assert(cli('read', B).includes('Gone Two'));
+});
+await step('[KK4] a file held by another program is in use, not changed by somebody', async () => {
+  // A folder in the place of the file cannot be read either, on every system.
+  const f = P('Held.texpaper'), hold = () => { renameSync(f, P('aside')); mkdirSync(f); }, free = () => { rmdirSync(f); renameSync(P('aside'), f); }; cli('new', f, '--title', 'Held'); ({ app, w } = await start(f));
+  const save = async (t) => { await type(w, t); await w.evaluate(() => window.__app.view.focus()); await w.keyboard.press('Control+s'); };
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = (_w, o) => new Promise((ok) => { asked.push(o.message); o.signal?.addEventListener('abort', () => ok({ response: o.cancelId })); if (reply < 9) ok({ response: reply }); }); });
+  await set(app, { reply: 2 }); hold(); await save('One '); await until(() => app.evaluate(() => globalThis.asked.length > 0), 'no question'); assert.match((await asked(app)).join(), /in use by another program/); free(); assert(!cli('read', f).includes('One'));
+  await set(app, { reply: 9 }); hold(); await save('Two '); await until(() => app.evaluate(() => globalThis.asked.length > 0), 'no question'); free(); await until(() => cli('read', f).includes('Two One'), 'saving does not go on when the file is free'); assert.equal((await asked(app)).length, 1); await shut(app, w);
 });
 await step('text in an open box is not lost at closing or Ctrl+S; what a crash left is cleared', async () => {
   const f = P('Box.texpaper'), old = P('~Box.texpaper.a1b2c3.tmp'); cli('new', f, '--title', 'Box'); writeFileSync(old, 'x'); utimesSync(old, 1, 1); ({ app, w } = await start(f)); await w.evaluate(() => { const v = window.__app.view; v.focus(); }); await w.keyboard.press('Alt+='); await w.locator('dialog textarea').waitFor(); await w.locator('dialog textarea').fill('x = y^2'); await w.keyboard.press('Control+s'); await w.locator('.finish', { hasText: 'Not saved' }).waitFor();

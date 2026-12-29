@@ -130,9 +130,9 @@ function handle(name, f) { ipcMain.handle(name, (e, ...a) => f(from(e), ...a)); 
 ipcMain.on('user', (e) => { e.returnValue = { user, version: app.getVersion() }; });
 ipcMain.on('answer', (e, n, v) => { const a = asks.get(n); if (a && a.w.webContents === e.sender) { asks.delete(n); a.ok(v); } });
 handle('first', async (w) => {
-  const s = wins.get(w), p = s.first; if (!p) { const id = s.paper || /* loaded again, for example after a crash of the page */ s.id; s.paper = ''; return id ? { id } : null; } s.first = ''; try { return await give(p); } catch (e) { return { error: `Could not open ${path.basename(p)}: ${e.code === 'ENOENT' ? 'the file is no longer there.' : e.message}` }; }
+  const s = wins.get(w), p = s.first; if (!p) { const id = s.paper || /* loaded again, for example after a crash of the page */ s.id; s.paper = ''; return id ? { id } : null; } s.first = ''; try { return await give(p); } catch (e) { return cannotOpen(p, e); }
 });
-handle('open', async (w) => { const r = await dialog.showOpenDialog(w, { filters: FILTERS, properties: ['openFile'] }); if (r.canceled) return null; const p = r.filePaths[0], id = files.idOf(p); for (const [o, s] of wins) if (o !== w && id && s.id === id) { focus(o); return null; } return give(p); });
+handle('open', async (w) => { const r = await dialog.showOpenDialog(w, { filters: FILTERS, properties: ['openFile'] }); if (r.canceled) return null; const p = r.filePaths[0], id = files.idOf(p); for (const [o, s] of wins) if (o !== w && id && s.id === id) { focus(o); return null; } return give(p).catch((e) => cannotOpen(p, e)); });
 /** The page read this file into the paper `id`; Save goes back to it. Only files the user picked can be named. */
 handle('adopt', async (w, id, p, sum) => { if (paperIn(p) && files.seen(p)) await files.set(id, { path: p, sum, disk: files.seen(p) }); });
 handle('current', (w, id) => { const s = wins.get(w); if (s) s.id = id; const f = files.get(id); w.setTitle(f ? `${path.basename(f.path)} - ${app.name}` : app.name); return f ? stat(f.path).then(() => false, (e) => e.code === 'ENOENT').then((gone) => ({ name: path.basename(f.path), folder: path.dirname(f.path), sum: f.sum, gone })) : null; });
@@ -146,6 +146,13 @@ async function save(w, id, data, sum, name, as) {
   const buf = Buffer.from(data); let f = files.get(id), p = as ? '' : f?.path ?? '', there = null; const now = () => readFile(p).then(hash, (e) => (e.code === 'ENOENT' ? '' : 'unreadable'));
   if (p) {
     there = await now();
+    // Held by a virus scanner or a sync program, mostly for a moment. That is no change by somebody else.
+    for (let i = 0; there === 'unreadable'; i++) {
+      if (i < 4) { await new Promise((r) => setTimeout(r, 250)); there = await now(); continue; }
+      const c = new AbortController(); let free = false; const t = setInterval(() => void now().then((h) => { if (h !== 'unreadable') { free = true; c.abort(); } }), 1000);
+      const { response } = await dialog.showMessageBox(w, { type: 'warning', message: `${path.basename(p)} is in use by another program.`, detail: 'It cannot be read or replaced now, so it was not saved. Your changes are safe in the app. Close the file in the other program; saving then goes on by itself.', buttons: ['Try again', 'Save as a new file…', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true, signal: c.signal }).finally(() => clearInterval(t));
+      if (!free && response === 2) return null; if (!free && response === 1) { p = ''; there = null; break; } there = await now(); i = 0;
+    }
     if (there && there !== f.disk && there !== hash(buf)) { const { response } = await dialog.showMessageBox(w, { type: 'warning', message: ours.has(there) ? `${path.basename(p)} holds another version of this paper, which you saved here.` : `${path.basename(p)} was changed by someone else or another program.`, detail: ours.has(there) ? 'Saving replaces that version.' : 'Saving here replaces those changes.', buttons: ['Save as a new file…', 'Replace the file', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true }); if (response === 2) return null; if (response === 0) { p = ''; there = null; } }
   }
   if (!p) {
@@ -172,12 +179,13 @@ async function look() {
 handle('reread', async (_w, id) => { const f = files.get(id); if (!f) return null; try { const g = await give(f.path); return { ...g, id: '', own: g.id === id || !!g.mine?.declined }; } catch { return null; } });
 /** How a terminal or an AI agent starts the command that comes with this app. */
 handle('agent', () => { const inside = existsSync(path.join(here, 'cli')), cli = inside ? path.join(here, 'cli', 'texpaper.mjs') : path.join(here, '..', 'dist-cli', 'texpaper.mjs'), bin = process.platform === 'win32' ? path.join(path.dirname(process.execPath), 'bin', 'texpaper.cmd') : path.join(process.resourcesPath, 'bin', 'texpaper'); return { command: process.execPath, args: [cli, 'mcp'], env: { ELECTRON_RUN_AS_NODE: '1' }, terminal: inside && existsSync(bin) ? bin : '' }; });
-handle('dropped', async (w, p) => { if (!paperIn(p)) return null; return give(p); });
+handle('dropped', async (w, p) => { if (!paperIn(p)) return null; return give(p).catch((e) => cannotOpen(p, e)); });
 handle('update', () => ({ ready: !!update?.ready, coming: !!update?.coming, version: update?.version ?? '' }));
 handle('restart', () => { if (!update?.ready) return; installing = update.install; quitting = false; try { writeFileSync(reopenFile(), JSON.stringify([...wins.values()].map((s) => s.id).filter(Boolean))); } catch { /* the last paper opens */ } app.quit(); });
 handle('front', (w) => focus(w));
 /** What only the page knows. */
 handle('tell', (w, kind, name) => { if (['came', 'clash', 'exportFailed'].includes(kind)) tell(w, kind, name); });
+function cannotOpen(p, e) { note(`open ${e.code}`); return { error: `Could not open ${path.basename(p)}: ${e.code === 'ENOENT' ? 'the file is no longer there.' : ['EBUSY', 'EPERM', 'EACCES'].includes(e.code) ? 'it is in use by another program, or you may not be allowed to read it. Close it there and open it again.' : e.message}` }; }
 /** A write that failed, in words that say what to do. */
 function trouble(e, p) {
   const n = path.basename(p); if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || !existsSync(path.dirname(p))) return `The folder of ${n} is not there now. If it is on a USB stick or a network drive, connect it and save again, or save somewhere else.`;

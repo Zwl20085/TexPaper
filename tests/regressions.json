@@ -156,6 +156,6 @@
 {"id": "KK1", "what": "With Track Changes on, bold and a change of style are not recorded, and Reject all leaves them", "by": "windows", "test": "tests/regress-writing.mjs", "open": true},
 {"id": "KK2", "what": "With Track Changes on, Enter in the footnote of the first page is not recorded", "by": "windows", "test": "tests/regress-writing.mjs"},
 {"id": "KK3", "what": "A recorded Enter in a heading, saved, opened and rejected, loses the space between the two words", "by": "windows", "test": "tests/regress-writing.mjs", "open": true},
-{"id": "KK4", "what": "Saving while another program holds the file says that somebody changed it", "by": "windows", "test": "manual", "look": "Hold the file open without sharing on Windows and press Ctrl+S: the message says that the file is in use", "open": true},
+{"id": "KK4", "what": "Saving while another program holds the file says that somebody changed it", "by": "windows", "test": "desktop/test.mjs"},
 {"id": "KK5", "what": "In Word, the drop capital is gone after everything was deleted with Track Changes and Word rejects it", "by": "windows", "test": "manual", "look": "Track Changes, select all, Delete, export to Word, Reject All Changes: the first paragraph has its large letter", "open": true}
 ]

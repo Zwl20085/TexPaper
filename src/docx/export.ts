@@ -36,7 +36,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
     if (marks) out = out.replace(/(?:<w:rPr>((?:(?!<w:rPr>).)*?)<\/w:rPr>)?<\/w:pPr>/g, (_m, r: string | undefined) => `<w:rPr><w:${T} ${at(c)}/>${r ?? ''}</w:rPr></w:pPr>`).replace(/<\/w:trPr>/g, () => `<w:${T} ${at(c)}/></w:trPr>`);
     return out;
   }
-  const markChange = (xml: string, c: Change | null) => { if (!c) return xml; const i = xml.lastIndexOf('</w:pPr>'); return i < 0 ? xml : `${xml.slice(0, i)}<w:rPr>${c.was ? `<w:ins ${at(c.was)}/>` : ''}<w:${c.kind} ${at(c)}/></w:rPr>${xml.slice(i)}`; };
+  const markChange = (xml: string, c: Change | null) => { if (!c) return xml; const own = '<w:rPr><w:smallCaps/></w:rPr></w:pPr>', caps = xml.includes(own); if (caps) xml = xml.replace(own, '</w:pPr>'); const i = xml.lastIndexOf('</w:pPr>'); return i < 0 ? xml : `${xml.slice(0, i)}<w:rPr>${c.was ? `<w:ins ${at(c.was)}/>` : ''}<w:${c.kind} ${at(c)}/>${caps ? '<w:smallCaps/>' : ''}</w:rPr>${xml.slice(i)}`; };
   const rowMark = (c: Change | null) => (c ? `<w:${c.kind} ${at(c)}/>` : '');
   const rels: string[] = []; const media = new Map<string, { rid: string; file: string; a: Asset; data: Uint8Array; svg?: Uint8Array }>(); const footnotes: string[] = [];
   let drawing = 1, bm = 100; const bmName = new Map<string, string>();
@@ -86,6 +86,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         case 'crossref': {
           const t = targets.get(c.attrs.target), s = refText(t, c.attrs.bare); const sub = c.attrs.sub ? `(${c.attrs.sub})` : '';
           if (!t) { out += run('??', p + '<w:highlight w:val="yellow"/>'); warnings.push('A cross-reference points at something that was deleted (shown as ??).'); }
+          else if (t.raw) out += run(s + sub, p); // its number is inside the picture
           else if (t.kind === 'sec') {
             // Live numbers for sections and lettered subsections; deeper levels jump to the heading.
             const path = t.path ?? []; const top = t.num.split('-')[0]; const one = (id: string, sw: string, shown: string) => field(`REF ${mark(id)} \\${sw} \\h`, shown, p); const word = c.attrs.bare ? '' : 'Section ';
@@ -223,15 +224,23 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   let used = 0; { const per = (n: PMNode, w: number, h: number) => rough(n, w) * h; used = 2 * (per(child(0), 46, 2.3) + per(child(1), 90, 1.2) + 2) + per(child(3), 60, 0.84) + per(child(4), 60, 0.84) + 1; child(2).forEach((p) => { used += rough(p, 68) * 0.8; }); }
   const full = 2 * (sheet.text / 12) * 1.04; const late: [PMNode, () => string][] = [];
   const isWide = (n: PMNode) => ((n.type.name === 'figure' || n.type.name === 'table_block') && n.attrs.wide) || (n.type.name === 'raw_block' && !!raws.get(n)?.wide);
-  const flush = () => { while (late.length && used > full) { const [n, make] = late.shift()!; body.push(whole(make(), n)); } };
-  const place = (n: PMNode, make: () => string) => { if (isWide(n) && (late.length || used <= full)) late.push([n, make]); else body.push(whole(make(), n)); };
+  // The top and the bottom of a page take turns. Floats for the same spot need a page of text or more between them, or Word sets one over the other.
+  const spot: [number, number] = [-1e9, -1e9]; const tall = (n: PMNode) => (n.type.name === 'figure' ? (n.attrs.images as FigImage[]).reduce((a, x) => a + pic(x.asset, 516 * x.width) * Math.min(1, x.width), 0) + 2 + rough(n.firstChild!, 140) : n.type.name === 'table_block' ? 5 + n.child(1).childCount : (raws.get(n)?.h ?? 100) / 12 + 1);
+  const high: [number, number] = [0, 0]; const flush = () => {
+    while (late.length && used > full) {
+      const [n, make] = late[0], h = 2 * tall(n), k = floats % 2, page = full * 1.08;
+      if (used - spot[k] <= page || used - spot[1 - k] <= page && high[1 - k] + h > full * 0.85) return;
+      late.shift(); spot[k] = used; high[k] = h; used += h; body.push(whole(make(), n));
+    }
+  };
+  const place = (n: PMNode, make: () => string) => { if (isWide(n)) { late.push([n, make]); flush(); } else body.push(whole(make(), n)); };
   doc.forEach((n, pos, i) => {
     if (i < 5) return; if (prev?.type.name !== 'heading') flush(); used += linesOf(n);
     switch (n.type.name) {
       case 'heading': {
         const inner = bookmark(mark(n.attrs.id || `h${pos}`), inline(n)); const lv = n.attrs.level, st = n.attrs.style; if (st === 'appendix') inApp = true; else if (st === 'num' && lv === 1) inApp = false;
         const np = (l: number, id: number) => `<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${id}"/></w:numPr>`;
-        const ppr = st === 'star' ? np(0, 0) + (lv > 1 ? '<w:ind w:left="0" w:firstLine="0"/>' : '') : inApp ? np(lv - 1, 3) : '';
+        const ppr = st === 'star' ? np(0, 0) + (lv > 1 ? '<w:ind w:left="0" w:firstLine="0"/>' : '') : inApp ? np(lv - 1, 3) + (st === 'appendix' ? '<w:rPr><w:smallCaps/></w:rPr>' : '') : '';
         const next = i + 1 < doc.childCount ? doc.child(i + 1) : null;
         // IEEE runs small headings into their paragraph; Word does it with a hidden "style separator" mark.
         if (lv > 2 && st === 'num' && !n.attrs.tc && next?.type.name === 'paragraph' && next.content.size && !next.attrs.tc && !hasFormat(next)) { body.push(PARA(`Heading${lv}`, inner + run(/[.:?!]$/.test(n.textContent) ? ' ' : ': '), ppr + '<w:rPr><w:vanish/><w:specVanish/></w:rPr>')); break; }

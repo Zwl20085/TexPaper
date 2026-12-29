@@ -72,7 +72,7 @@ export async function citeDialog(doc: PMNode, num: Numbering, selected: string[]
 export async function xrefDialog(num: Numbering, subs: Map<string, string[]> = new Map()): Promise<{ target: string; bare: boolean; sub: string } | null> {
   let out: { target: string; bare: boolean; sub: string } | null = null;
   await modal('Cross-reference', (close) => {
-    const kinds = [['fig', 'Figures'], ['tab', 'Tables'], ['eq', 'Equations'], ['sec', 'Sections']] as const; const bare = h('input', { type: 'checkbox' }); const list = h('div', { class: 'picklist' });
+    const kinds = [['fig', 'Figures'], ['tab', 'Tables'], ['eq', 'Equations'], ['sec', 'Sections'], ['alg', 'Algorithms']] as const; const bare = h('input', { type: 'checkbox' }); const list = h('div', { class: 'picklist' });
     for (const [k, name] of kinds) {
       const it = [...num.targets].filter(([, t]) => t.kind === k); if (!it.length) continue; list.append(h('h3', {}, name));
       for (const [id, t] of it) { const text = h('span', {}); if (k === 'eq') text.innerHTML = renderMath(t.text, false); else text.textContent = t.text || '(no caption)'; list.append(h('button', { type: 'button', class: 'pick', onclick: () => { out = { target: id, bare: bare.checked, sub: '' }; close(); } }, h('b', {}, refText(t, false)), text)); (subs.get(id) ?? []).forEach((s, i) => { const l = String.fromCharCode(97 + i); list.append(h('button', { type: 'button', class: 'pick subpick', onclick: () => { out = { target: id, bare: bare.checked, sub: l }; close(); } }, h('b', {}, `${refText(t, false)}(${l})`), h('span', {}, s || '(no caption)'))); }); }

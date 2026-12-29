@@ -15,7 +15,7 @@ npm run dev
 
 Then open the address it prints. Use a current Chrome or Edge for the two-column page view; browsers without that feature show the text in one column. Tested in Chrome 159 only.
 
-To give your group a link, switch on GitHub Pages once (Settings > Pages > Source > GitHub Actions). Each push to `main` then publishes the app.
+The newest version runs at https://zwl20085.github.io/ieee-paper-editor/ once GitHub Pages is on (Settings > Pages > Deploy from a branch > `gh-pages`, `/ (root)`). `npm run build && sh scripts/publish.sh` puts a new build on that branch.
 
 ## What it does
 

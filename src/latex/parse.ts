@@ -30,7 +30,7 @@ export function stripComments(s: string): string {
     const m = /(^|[^\\])((?:\\\\)*)%/.exec(l); if (!m) return l;
     const cut = m.index + m[1].length + m[2].length;
     return cut === 0 || !l.slice(0, cut).trim() ? '\u0000' : l.slice(0, cut) + '\u0001';
-  }).join('\n').replace(/\u0000\n?/g, '').replace(/\u0001\n[ \t]*/g, '').replace(/\u0001/g, '');
+  }).join('\n').replace(/\u0000\n?/g, '').replace(/\u0001(?=\n[ \t]*\n)/g, '').replace(/\u0001\n[ \t]*/g, '').replace(/\u0001/g, '');
 }
 
 const STYLE: Record<string, () => Mark> = {
@@ -108,7 +108,7 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
       const [g, e0] = arg(s, i); let bare = false, e = e0; const sf = cmd === 'ref' ? /^\(([a-z])\)/.exec(s.slice(e0, e0 + 3)) : null;
       if (cmd === 'ref') {
         // "Fig.~\ref{x}" becomes one cross-reference; a lone \ref keeps just the number.
-        const pre = /(?:(?:Fig\.|Figure|Table|TABLE|Section|Sec\.|Appendix)[ \u00a0]|\()$/.exec(buf);
+        const pre = /(?:(?:Fig\.|Figure|Table|TABLE|Section|Sec\.|Appendix|Algorithm)[ \u00a0]|\()$/.exec(buf);
         if (pre && (pre[0] !== '(' || s[e] === ')')) { buf = buf.slice(0, -pre[0].length); if (pre[0] === '(') { push(N.crossref.create({ target: g, bare: false })); i = e + 1; continue; } } else bare = true; if (sf) e += 3;
       }
       push(N.crossref.create({ target: g, bare, sub: sf?.[1] ?? '' })); i = e; continue;
@@ -240,7 +240,7 @@ function caption(body: string, labels: Map<string, string>, prefix: string) {
 }
 const subText = (t: string) => inlineFromLatex(t.replace(/\\label\s*\{[^}]*\}/g, '')).map((n) => (n.isText ? n.text : n.type.name === 'inline_math' ? `$${n.attrs.latex}$` : '')).join('').trim();
 function figureNode(body: string, wide: boolean, labels: Map<string, string>, asset: (p: string) => string): PMNode | null {
-  if (/\\begin\{(tikzpicture|algorithm|tabular)/.test(body) || !/\\includegraphics/.test(body) && body.replace(/\\(caption|label|fbox)\b\s*(\[[^\]]*\])?\{([^{}]|\{([^{}]|\{[^{}]*\})*\})*\}|\\\w+|\[\w+\]/g, '').trim()) return null;
+  if (/\\begin\{(tikzpicture|algorithm|tabular)/.test(body) || !/\\includegraphics/.test(body) && body.replace('\\fbox{\\rule{0pt}{1in}\\hspace{2in}}', '').replace(/\\(caption|label)\b\s*(\[[^\]]*\])?\{([^{}]|\{([^{}]|\{[^{}]*\})*\})*\}|\\\w+|\[\w+\]/g, '').trim()) return null;
   const cap = caption(body, labels, 'fig'); const images: FigImage[] = []; const full = wide ? 516 : 252;
   const re = /\\includegraphics\*?\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/g; let m: RegExpExecArray | null;
   while ((m = re.exec(body))) {

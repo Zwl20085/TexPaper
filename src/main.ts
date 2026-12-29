@@ -5,7 +5,7 @@ import 'katex/dist/katex.min.css';
 import './style.css';
 import { AllSelection, EditorState, NodeSelection, TextSelection, type Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
+import { closeHistory, history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, toggleMark } from 'prosemirror-commands';
 import { dropCursor } from 'prosemirror-dropcursor';
@@ -263,6 +263,11 @@ function paste(e: ClipboardEvent): boolean {
   if (isInTable(s) && !pics.length || isInTable(s) && /<table/i.test(html)) { if (/<table/i.test(html) && fillFromHtml(html)(s, view.dispatch)) return true; if (isGrid(text) && fillCells(gridCells(text))(s, view.dispatch)) return true; }
   // PowerPoint offers its shapes as SVG text beside a small PNG; the drawing is the better one.
   const drawn = cd.getData('image/svg+xml'); if (/<svg[\s>]/i.test(drawn) && (pics.length || !text.trim()) && !/<(table|p|li)[\s>]/i.test(html.replace(/<p[^>]*>\s*(<!--[\s\S]*?-->)*\s*<\/p>/gi, ''))) { void figure([new File([drawn], 'pasted.svg', { type: 'image/svg+xml' })]); return true; }
+  // Edge names the drawing here but hands it out only through the other clipboard, which may ask for permission.
+  if (!drawn && pics.length && !text.trim() && [...cd.types].includes('image/svg+xml') && navigator.clipboard?.read) {
+    const read = (async () => { for (const i of await navigator.clipboard.read()) if (i.types.includes('image/svg+xml')) { const t = await (await i.getType('image/svg+xml')).text(); if (/<svg[\s>]/i.test(t)) return t; } return ''; })();
+    void Promise.race([read, new Promise<string>((ok) => setTimeout(() => ok(''), 15000))]).catch(() => '').then((t) => { if (t) return figure([new File([t], 'pasted.svg', { type: 'image/svg+xml' })]); toast('Pasted as a pixel picture. For sharp lines, allow clipboard access when the browser asks, or save the drawing as EMF or SVG and drop the file here.', 9000); return figure(pics.slice(0, 1)); }); return true;
+  }
   const svg = !text.trim() && /<svg[\s>]/i.test(html);
   if (pics.length && (!text.trim() || !html) && !svg) {
     // One picture offered in several formats: take the sharpest. Several files are several pictures.
@@ -301,7 +306,9 @@ function mount() {
   view = new EditorView(page, {
     state: newState(blankDoc()), nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)), attributes: { class: 'doc', spellcheck: 'true', lang: 'en', 'aria-label': 'Paper' }, transformPastedHTML: (t) => (inner || /data-pm-slice/.test(t) ? t : readHtml(t).html.replace(/<figure[^>]*data-pending[^>]*>/g, '<figure>')), transformPastedText: (t) => reflow(t, isField(view.state)),
     transformPasted: T.cleanSlice, handleDOMEvents: { compositionstart(v) { const t = T.composing(v.state); if (t) v.dispatch(t); return false; } },
-    dispatchTransaction(tr0) { const tr = T.tracked(tr0, view.state); const r = view.state.applyTransaction(tr); view.updateState(r.state); if (tr.getMeta('unrecorded') && Date.now() - toldAt > 6e5) { toldAt = Date.now(); toast('This change is applied, but Track Changes does not record formatting. Your co-authors will not see it marked.', 7000); } if (tr.docChanged) { recorder.record(r.transactions, r.state.doc); if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } lazyUi(); },
+    dispatchTransaction(tr0) {
+      // An automatic change is one step of its own for Ctrl+Z, apart from the typing before and after it.
+      const auto = !!tr0.getMeta(C.rules), tr = T.tracked(tr0, view.state); if (auto || autoWas && tr.docChanged) closeHistory(tr); if (tr.docChanged) autoWas = auto; const r = view.state.applyTransaction(tr); view.updateState(r.state); if (tr.getMeta('unrecorded') && Date.now() - toldAt > 6e5) { toldAt = Date.now(); toast('This change is applied, but Track Changes does not record formatting. Your co-authors will not see it marked.', 7000); } if (tr.docChanged) { recorder.record(r.transactions, r.state.doc); if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } lazyUi(); },
     handlePaste(_v, e) { return paste(e); },
     handleClickOn(v, _p, n, pos, e) { if (n.type !== N.figure || !(e.target as HTMLElement).closest('.pics')) return false; v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos))); return true; },
     handleDrop(v, e) { const all = [...(e.dataTransfer?.files ?? [])]; if (!all.length) return false; const p = all.find((x) => /\.(zip|tex|paperbackup)$/i.test(x.name)); if (p) { void openPaper(p); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
@@ -347,6 +354,7 @@ function drawOutline() { const n = num(); outline.replaceChildren(h('b', {}, 'Na
 function schedule(ms = 450) { if (!view$.pdf || !paperId) return; clearTimeout(buildT); buildT = setTimeout(() => void compile(), ms); }
 let engine: Engine | null = null, pdf: PdfView | null = null;
 /** Blocks LaTeX rejected, by node: replaced by a marked box so the rest of the paper still builds. */
+let autoWas = false;
 const skipped = new Map<PMNode, string>(); let lastPre = '';
 /** An environment that is never closed would swallow the rest of the paper. */
 function unclosed(src: string): string | null {

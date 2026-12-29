@@ -48,7 +48,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       case 'crossref': {
         const t = targets.get(n.attrs.target); if (!t) return `\\lostref{${n.attrs.target}}`;
         if (t.kind === 'eq') return n.attrs.bare ? `\\ref{${n.attrs.target}}` : `\\eqref{${n.attrs.target}}`;
-        const pre = n.attrs.bare ? '' : { fig: 'Fig.~', tab: 'Table~', sec: t.app ? 'Appendix~' : 'Section~', cite: '' }[t.kind];
+        const pre = n.attrs.bare ? '' : { fig: 'Fig.~', tab: 'Table~', sec: t.app ? 'Appendix~' : 'Section~', cite: '', alg: 'Algorithm~' }[t.kind];
         return `${pre}\\ref{${n.attrs.target}}${n.attrs.sub ? `(${n.attrs.sub})` : ''}`;
       }
       case 'footnote': {

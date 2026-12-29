@@ -1,7 +1,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 
-export type RefKind = 'fig' | 'tab' | 'eq' | 'sec' | 'cite';
-export interface Target { kind: RefKind; num: string; pos: number; text: string; app?: boolean; /** Heading ids from the section down, for composite numbers in Word. */ path?: string[] }
+export type RefKind = 'fig' | 'tab' | 'eq' | 'sec' | 'cite' | 'alg';
+export interface Target { kind: RefKind; num: string; pos: number; text: string; app?: boolean; /** Heading ids from the section down, for composite numbers in Word. */ path?: string[]; /** Inside a block of LaTeX code. */ raw?: boolean }
 export interface Numbering {
   targets: Map<string, Target>;
   /** What each heading shows before its text. */
@@ -19,12 +19,18 @@ export function roman(x: number): string {
 /** A … Z, AA, BB, …, the way Word counts. */
 const alpha = (x: number) => String.fromCharCode(65 + ((x - 1) % 26)).repeat(Math.ceil(x / 26));
 
+/** Numbered floats in a block of LaTeX code, in order. */
+export function rawFloats(src: string): { kind: 'fig' | 'tab' | 'alg'; labels: string[]; text: string }[] {
+  if (!src.includes('\\caption')) return []; const t = src.replace(/(^|[^\\])%.*$/gm, '$1');
+  return [...t.matchAll(/\\begin\{(figure|table|algorithm)\*?\}([\s\S]*?)\\end\{\1\*?\}/g)].flatMap((m) => { const n = (m[2].match(/\\caption(?![a-zA-Z*])/g) ?? []).length; if (!n) return []; const one = { kind: ({ figure: 'fig', table: 'tab', algorithm: 'alg' } as const)[m[1] as 'figure'], labels: [] as string[], text: /\\caption\s*(?:\[[^\]]*\])?\{([^{}]*)/.exec(m[2])?.[1] ?? '' }; return [...Array.from({ length: n - 1 }, () => ({ ...one })), { ...one, labels: [...m[2].matchAll(/\\label\s*\{([^}]*)\}/g)].map((l) => l[1]) }]; });
+}
+
 /** Numbers everything the way IEEEtran does. Shared by the editor and the Word export. */
 export function computeNumbering(doc: PMNode): Numbering {
   const targets = new Map<string, Target>();
   const headings = new Map<number, string>();
   const order: string[] = []; const seen = new Set<string>();
-  const h = [0, 0, 0, 0]; let app = 0, fig = 0, tab = 0, eq = 0, bib = 0, fn = 0;
+  const h = [0, 0, 0, 0]; let app = 0, fig = 0, tab = 0, eq = 0, bib = 0, fn = 0, alg = 0;
   const sig: string[] = []; const path = ['', '', '', ''];
   const put = (id: string, t: Target) => { sig.push(id + '=' + t.num); if (id && !targets.has(id)) targets.set(id, t); };
   doc.descendants((n, pos) => {
@@ -49,6 +55,7 @@ export function computeNumbering(doc: PMNode): Numbering {
       }
       case 'figure': put(n.attrs.id, { kind: 'fig', num: String(++fig), pos, text: n.textContent }); return true;
       case 'table_block': put(n.attrs.id, { kind: 'tab', num: roman(++tab), pos, text: n.firstChild!.textContent }); return true;
+      case 'raw_block': for (const f of rawFloats(n.attrs.latex)) { const num = f.kind === 'fig' ? String(++fig) : f.kind === 'tab' ? roman(++tab) : String(++alg); sig.push(f.kind + num); for (const id of f.labels) put(id, { kind: f.kind, num, pos, text: f.text, raw: true }); } return false;
       case 'equation':
         if (n.attrs.numbered) put(n.attrs.id, { kind: 'eq', num: String(++eq), pos, text: n.attrs.latex }); else sig.push('e');
         return false;
@@ -81,7 +88,7 @@ export function refText(target: Target | undefined, bare: boolean): string {
   if (!target) return '??';
   if (target.kind === 'eq') return bare ? target.num : `(${target.num})`;
   if (bare) return target.num;
-  return { fig: 'Fig. ', tab: 'Table ', sec: target.app ? 'Appendix ' : 'Section ', cite: '' }[target.kind] + target.num;
+  return { fig: 'Fig. ', tab: 'Table ', sec: target.app ? 'Appendix ' : 'Section ', cite: '', alg: 'Algorithm ' }[target.kind] + target.num;
 }
 
 /** Text such as "where V is …" after an equation continues the paragraph, unindented. */

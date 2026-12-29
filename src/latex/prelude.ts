@@ -57,7 +57,7 @@ const FEATURES: [RegExp, string][] = [
   [/\\tc(ins|del|par|block|row)/, R`% Tracked changes: {author}{date}{text}.
 \DeclareRobustCommand{\tcins}[3]{{\color{blue}\uline{#3}}}
 \DeclareRobustCommand{\tcinsx}[3]{{\color{blue}#3}}
-\DeclareRobustCommand{\tcinsc}[3]{{\color{blue}\uline{\mbox{#3}}}}
+\makeatletter\DeclareRobustCommand{\tcinsc}[3]{{\color{blue}\let\cite@adjust\@empty\uline{\mbox{#3}}}}\makeatother
 \DeclareRobustCommand{\tcdel}[3]{{\color{red}\sout{#3}}}
 \DeclareRobustCommand{\tcdelx}[3]{{\color{red}\sout{\mbox{#3}}}}
 \providecommand{\tcpar}[3]{}

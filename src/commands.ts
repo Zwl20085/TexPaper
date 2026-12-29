@@ -119,8 +119,12 @@ export const rules = inputRules({ rules: [
   new InputRule(/(?:^|[\s({[“])'$/, (s, _m, _a, b) => s.tr.insertText('‘', b)), new InputRule(/'$/, '’'),
   new InputRule(/–-$/, '—'), new InputRule(/--$/, '–'),
   // \alpha and a space give a plain Greek letter in the text font, as many authors like it.
-  new InputRule(/\\([A-Za-z]+)([\s,.;:)\]=/-])$/, (s, m, a, b) => { const c = GREEK_NAMES[m[1]] ?? mathChars[m[1]]; return c ? s.tr.insertText(c + m[2], a, b) : null; }),
-  new InputRule(/\\([A-Za-z]+)([_^])(?:([A-Za-z0-9])|\{([^{}]{1,12})\})([\s,.;:)\]=/-])$/, (s, m, a, b) => { const c = GREEK_NAMES[m[1]] ?? mathChars[m[1]]; if (!c) return null; const had = s.selection.$from.marks(), tr = s.tr.insertText(c, a, b), at = a + c.length, t = m[3] ?? m[4]; tr.insert(at, [s.schema.text(t, (m[2] === '_' ? M.sub : M.sup).create().addToSet(had)), s.schema.text(m[5], had)]); return tr; }),
+  // \theta_1, \alpha^{ref} and \theta_1^2 work too. The next backslash ends a letter as well.
+  new InputRule(/\\([A-Za-z]+)((?:[_^](?:[A-Za-z0-9]|\{[^{}]{1,12}\}))*)([\s,.;:)\]=/\\-])$/, (s, m, a, b) => {
+    const c = GREEK_NAMES[m[1]] ?? mathChars[m[1]]; if (!c) return null; const had = s.selection.$from.marks(); if (!m[2]) return s.tr.insertText(c + m[3], a, b);
+    const parts = [...m[2].matchAll(/([_^])(?:\{([^{}]*)\}|(.))/g)].map((x) => s.schema.text(x[2] ?? x[3], (x[1] === '_' ? M.sub : M.sup).create().addToSet(had)));
+    return s.tr.insertText(c, a, b).insert(a + c.length, [...parts, s.schema.text(m[3], had)]);
+  }),
   // Typing $x^2$ makes an inline equation, for people who know LaTeX.
   new InputRule(/\$([^$\s](?:[^$]*[^$\s\\])?)\$$/, (s, m, a, b) => s.tr.replaceWith(a, b, N.inline_math.create({ latex: m[1] }))),
   wrappingInputRule(/^\s*[-*•]\s$/, N.bullet_list), wrappingInputRule(/^\s*1[.)]\s$/, N.ordered_list),

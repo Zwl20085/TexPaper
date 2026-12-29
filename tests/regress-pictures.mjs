@@ -1,5 +1,5 @@
 // Pictures that take long to come in: the author goes on working meanwhile. Run after `npm run build`.
-import { start, step, done, put, p, W, ev, caret, body, type, tab, toast, fig, picture, json } from './regress-lib.mjs';
+import { start, step, done, put, p, W, ev, caret, body, type, tab, toast, fig, picture, json, openAgain, word } from './regress-lib.mjs';
 const { page } = await start();
 /** A file takes 1.2 s to read, as a large drawing does. */
 await ev(() => { const f = Blob.prototype.arrayBuffer; window.slow = 1200; Blob.prototype.arrayBuffer = async function () { if (this instanceof File && window.slow) await new Promise((k) => setTimeout(k, window.slow)); return f.call(this); }; });
@@ -44,4 +44,12 @@ await step('[a138] words are kept in the browser when a picture is too large for
 const scatter = (n) => ev(async (n) => { window.slow = 0; let x = 7, s = ''; const r = () => (x = (x * 16807) % 2147483647) / 2147483647; for (let i = 0; i < n; i++) s += `<use href="#m" x="${(r() * 680).toFixed(6)}" y="${(r() * 390).toFixed(6)}" style="fill: #1f77b4; stroke: #1f77b4; stroke-width: 1"/>`; const a = __app.assets.get(await __app.assets.add(new File([`<svg xmlns="http://www.w3.org/2000/svg" width="687" height="400" viewBox="0 0 687 400"><defs><path id="m" d="M-1 0A1 1 0 1 0 1 0A1 1 0 1 0 -1 0z"/></defs>${s}</svg>`], 'scatter.svg'), 'scatter.svg')); return [a.mime, a.w]; }, n);
 await step('[a139] a plot with 3500 markers stays a drawing, which takes about a second', async () => { const [mime] = await scatter(3500); if (mime !== 'application/pdf') throw new Error(`it became ${mime}`); });
 await step('[a140] a drawing that becomes a picture has 600 dots per inch over both columns', async () => { const [mime, w] = await scatter(30000); if (mime === 'image/png' && w < 4290) throw new Error(`${w} pixels, ${Math.round(w / 7.16)} dots per inch`); });
+/** A paper with two figures from files of the same name, as two drawings from different folders have. Gives the colour of each drawing that is kept beside its picture. */
+const twoDrawings = async () => {
+  await ev(() => { window.slow = 0; }); const names = []; for (const c of ['#aa1111', '#11aa11']) names.push(await ev((c) => __app.assets.add(new File([`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="200" height="90" fill="${c}"/></svg>`], 'circuit.svg'), 'circuit.svg'), c));
+  await ev((names) => { const v = __app.view, S = v.state.schema.nodes; let e = 0; v.state.doc.forEach((n, q) => { if (n.type.name === 'bibliography') e = q; }); v.dispatch(v.state.tr.insert(e, names.map((asset, i) => S.figure.create({ id: `fig:${i}`, images: [{ asset, width: 1, sub: '' }] }, S.caption.create())))); }, names);
+};
+const drawings = () => ev(() => { const o = []; __app.view.state.doc.descendants((n) => { if (n.type.name === 'figure') { const a = __app.assets.get(n.attrs.images[0].asset); o.push(/#\w{6}/.exec(new TextDecoder().decode(a?.orig?.data ?? new Uint8Array(0)))?.[0] ?? 'none'); } }); return o.join(' '); });
+await step('[a141] the drawings stay in a paper that was saved and opened, so Word still gets them', async () => { await put([p('Alpha')]); await twoDrawings(); await openAgain(); const d = await drawings(); if (/none/.test(d)) throw new Error(`drawings: ${d}`); if (!(await word()).names.some((n) => /media\/.*\.svg$/.test(n))) throw new Error('the Word file has no drawing'); });
+await step('[a142] two drawings with the same file name are both in the saved file', async () => { await put([p('Alpha')]); await twoDrawings(); const n = await ev(async () => { const t = new TextDecoder('latin1').decode(await (await __app.toZip()).arrayBuffer()); return new Set(t.match(/figures\/originals\/[\w.-]+?\.svg/g)).size; }); if (n !== 2) throw new Error(`${n} drawing for two figures`); });
 await done();

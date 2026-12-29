@@ -95,14 +95,16 @@ const asks = new Map(); let askNo = 0;
 const ask = (w, what, ms) => new Promise((ok) => { const n = ++askNo; const t = setTimeout(() => { asks.delete(n); ok(null); }, ms); asks.set(n, { w, ok: (v) => { clearTimeout(t); ok(v); } }); w.webContents.send('ask', n, what); });
 const closeJobs = new Map();
 function askClose(w) { if (!closeJobs.has(w)) closeJobs.set(w, close(w).finally(() => closeJobs.delete(w))); return closeJobs.get(w); }
-async function close(w) {
-  const s = wins.get(w); if (!real(w) || !s) return true;
+/** Before the paper leaves the window: asks when its file does not have the newest words. False when the person wants to stay. */
+async function settled(w) {
   const r = await ask(w, 'state', 15000); if (!real(w)) return true;
   // For an update the paper comes back as it is, with the words that are not in its file yet, so there is nothing to ask.
-  if (r?.dirty && !installing) {
-    focus(w); const { response } = await dialog.showMessageBox(w, { type: 'question', message: `Save the changes to ${r.name}?`, detail: 'If you don’t save, the file stays as it was. The app still keeps this version under File, Recent papers.', buttons: ['Save', 'Don’t save', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true });
-    if (response === 2 || (response === 0 && !(await ask(w, 'save', 600000)))) { quitting = false; return false; }
-  }
+  if (!r?.dirty || installing) return true; focus(w);
+  const { response } = await dialog.showMessageBox(w, { type: 'question', message: `Save the changes to ${r.name}?`, detail: `${r.gone ? 'The file is no longer in its folder. Save writes it again.' : 'If you don’t save, the file stays as it was.'} The app still keeps this version under File, Recent papers.`, buttons: ['Save', 'Don’t save', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true });
+  return response === 1 || (response === 0 && !!(await ask(w, 'save', 600000)));
+}
+async function close(w) {
+  const s = wins.get(w); if (!real(w) || !s) return true; if (!(await settled(w))) { quitting = false; return false; }
   if (!real(w)) return true; if (!w.isMinimized()) { const b = w.getNormalBounds(); try { writeFileSync(stateFile(), JSON.stringify({ width: b.width, height: b.height, max: w.isMaximized() })); } catch { /* the next start uses the usual size */ } }
   s.closing = true; session.defaultSession.flushStorageData(); w.close(); return true;
 }
@@ -117,7 +119,7 @@ const from = (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w 
 const FILTERS = [{ name: 'Papers', extensions: ['texpaper', 'zip', 'tex', 'paperbackup'] }];
 /** A file for the page. When it is the one this app last wrote or read, the page takes its own copy, which may hold newer edits. */
 async function give(p) {
-  const data = await readFile(p), h = hash(data), id = files.idOf(p), f = id && files.get(id); files.note(p, h); return { path: p, name: path.basename(p), id: f && f.disk === h ? id : '', data };
+  const data = await readFile(p), h = hash(data), id = files.idOf(p), f = id && files.get(id); files.note(p, h); const same = f && f.disk === h; return { path: p, name: path.basename(p), id: same ? id : '', /** The app has its own version, and somebody else wrote the file since. */ mine: f && !same ? { id, sum: f.sum } : null, data };
 }
 function handle(name, f) { ipcMain.handle(name, (e, ...a) => f(from(e), ...a)); }
 ipcMain.on('user', (e) => { e.returnValue = { user, version: app.getVersion() }; });
@@ -128,7 +130,8 @@ handle('first', async (w) => {
 handle('open', async (w) => { const r = await dialog.showOpenDialog(w, { filters: FILTERS, properties: ['openFile'] }); if (r.canceled) return null; const p = r.filePaths[0], id = files.idOf(p); for (const [o, s] of wins) if (o !== w && id && s.id === id) { focus(o); return null; } return give(p); });
 /** The page read this file into the paper `id`; Save goes back to it. Only files the user picked can be named. */
 handle('adopt', async (w, id, p, sum) => { if (paperIn(p) && files.seen(p)) await files.set(id, { path: p, sum, disk: files.seen(p) }); });
-handle('current', (w, id) => { const s = wins.get(w); if (s) s.id = id; const f = files.get(id); w.setTitle(f ? `${path.basename(f.path)} - ${app.name}` : app.name); return f ? { name: path.basename(f.path), folder: path.dirname(f.path), sum: f.sum } : null; });
+handle('current', (w, id) => { const s = wins.get(w); if (s) s.id = id; const f = files.get(id); w.setTitle(f ? `${path.basename(f.path)} - ${app.name}` : app.name); return f ? stat(f.path).then(() => false, (e) => e.code === 'ENOENT').then((gone) => ({ name: path.basename(f.path), folder: path.dirname(f.path), sum: f.sum, gone })) : null; });
+handle('leave', (w) => settled(w));
 handle('save', async (w, id, data, sum, name, as) => {
   const buf = Buffer.from(data); let f = files.get(id), p = as ? '' : f?.path ?? '', there = null; const now = () => readFile(p).then(hash, (e) => (e.code === 'ENOENT' ? '' : 'unreadable'));
   if (p) {
@@ -148,8 +151,8 @@ handle('save', async (w, id, data, sum, name, as) => {
 const looked = new Map(), saving = new Set();
 async function look() {
   for (const [w, s] of wins) {
-    const f = s.id && files.get(s.id); if (!f || !real(w) || saving.has(s.id)) continue; const st = await stat(f.path).catch(() => null); if (!st) continue; const mark = `${f.path} ${st.mtimeMs} ${st.size}`; if (looked.get(s.id) === mark) continue;
-    const h = await readFile(f.path).then(hash, () => ''); if (!h || saving.has(s.id) || files.get(s.id)?.path !== f.path) continue; looked.set(s.id, mark); if (h !== files.get(s.id).disk && real(w)) w.webContents.send('changed');
+    const f = s.id && files.get(s.id); if (!f || !real(w) || saving.has(s.id)) continue; const was = looked.get(s.id), st = await stat(f.path).catch(() => null); if (!st) { if (was !== 'gone' && real(w)) { looked.set(s.id, 'gone'); w.webContents.send('changed'); } continue; } const mark = `${f.path} ${st.mtimeMs} ${st.size}`; if (was === mark) continue;
+    const h = await readFile(f.path).then(hash, () => ''); if (!h || saving.has(s.id) || files.get(s.id)?.path !== f.path) continue; looked.set(s.id, mark); if ((h !== files.get(s.id).disk || was === 'gone') && real(w)) w.webContents.send('changed');
   }
 }
 handle('reread', async (_w, id) => { const f = files.get(id); if (!f) return null; try { const g = await give(f.path); return { ...g, id: '', own: g.id === id }; } catch { return null; } });

@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session, s
 import { readFile, stat } from 'node:fs/promises';
 import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { addHistory, Backups, pathOf, toBin, versionsIn } from './beside.js';
 import { authorName, Files, hash, paperIn, writeWhole } from './files.js';
 import { jobFolder, runJob } from './job.js';
 import { locked as oneAtATime } from './lock.js';
@@ -33,7 +34,7 @@ async function serve(req) {
 // ---------- windows ----------
 /** What each window shows: the paper, and the file it is to open first. */
 const wins = new Map();
-let files, user = '', update = null, quitting = false, installing = null;
+let files, backups, user = '', update = null, quitting = false, installing = null;
 let lastFolder = '', tell = () => {}; tell.soon = tell;
 /** The papers that were open before an update. */
 const reopenFile = () => path.join(app.getPath('userData'), 'reopen.json');
@@ -121,7 +122,7 @@ app.on('window-all-closed', () => { if (!installing) app.quit(); });
 
 // ---------- what the page may ask for ----------
 const from = (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w || !e.senderFrame?.url.startsWith(ORIGIN) || e.senderFrame !== e.sender.mainFrame) throw new Error('not allowed'); return w; };
-const FILTERS = [{ name: 'Papers', extensions: ['texpaper', 'zip', 'tex', 'paperbackup'] }];
+const FILTERS = [{ name: 'Papers', extensions: ['texpaper', 'zip', 'tex', 'paperbackup', 'texhistory'] }];
 /** A file for the page. When it is the one this app last wrote or read, the page takes its own copy, which may hold newer edits. */
 async function give(p) {
   const data = await readFile(p), h = hash(data), id = files.idOf(p), f = id && files.get(id); files.note(p, h); const same = f && f.disk === h; return { path: p, name: path.basename(p), id: same && !f.declined ? id : '', /** The app has its own version, and somebody else wrote the file since, or the person chose not to save it. */ mine: f && (!same || f.declined) ? { id, sum: f.sum, declined: same } : null, data };
@@ -170,6 +171,17 @@ async function save(w, id, data, sum, name, as) {
   try { if (await oneAtATime(p, async () => { if (there !== null && await now() !== there) return true; await writeWhole(p, buf); ours.add(hash(buf)); await files.set(id, { path: p, sum, disk: hash(buf) }); return false; }, 15000)) return { changed: true }; } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; } finally { saving.delete(id); }
   app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh, again: there === '' && !whole };
 }
+// The page names a paper, never a folder: everything here happens beside the file of that paper.
+const fileOf = (id) => files.get(id)?.path ?? '';
+handle('backupList', (_w, id) => (fileOf(id) ? backups.list(fileOf(id)) : null));
+handle('backupSize', (_w, id, name) => (fileOf(id) ? backups.size(fileOf(id), name) : -1));
+handle('backupRead', (_w, id, name, from, to) => backups.read(fileOf(id), name, from, to));
+handle('backupAppend', async (_w, id, name, from, data) => { const p = fileOf(id); if (!p) return 'The paper has no file'; try { await backups.append(p, name, from, Buffer.from(data)); return ''; } catch (e) { note(`backup ${e.code}`); return e.code ? trouble(e, path.join(path.dirname(p), name)) : e.message; } });
+handle('versionsList', async (_w, id) => { const p = fileOf(id); return p ? { folder: path.dirname(p), open: path.basename(p), files: await versionsIn(path.dirname(p)).catch(() => []) } : null; });
+handle('versionsRead', (_w, id, name) => readFile(pathOf(path.dirname(fileOf(id)), name)));
+handle('versionsAdd', async (_w, id, name, was, data) => { const p = fileOf(id); try { return await addHistory(path.dirname(p), name, was, Buffer.from(data)); } catch (e) { note(`history ${e.code}`); return { error: trouble(e, path.join(path.dirname(p), name)) }; } });
+handle('versionsBin', (_w, id, list) => toBin(path.dirname(fileOf(id)), list, (p) => [...wins.values()].some((s) => s.id && fileOf(s.id) === p), (p) => shell.trashItem(p)));
+
 // An AI agent, a colleague or a sync program may write the file while the paper is open.
 const looked = new Map(), saving = new Set();
 async function look() {
@@ -196,14 +208,14 @@ function trouble(e, p) {
 }
 /** Exports are written here and not as a download: Word opens downloads in Protected View. */
 handle('export', async (w, data, name) => {
-  tell(w, 'export', path.basename(name)); const ext = path.extname(name).slice(1), r = await dialog.showSaveDialog(w, { title: 'Export', defaultPath: path.join(lastFolder || app.getPath('documents'), path.basename(name)), filters: [{ name: { docx: 'Word document', pdf: 'PDF', zip: 'LaTeX project', tex: 'LaTeX text', paperbackup: 'Backup' }[ext] ?? 'File', extensions: [ext] }] });
+  tell(w, 'export', path.basename(name)); const ext = path.extname(name).slice(1), r = await dialog.showSaveDialog(w, { title: 'Export', defaultPath: path.join(lastFolder || app.getPath('documents'), path.basename(name)), filters: [{ name: { docx: 'Word document', pdf: 'PDF', zip: 'LaTeX project', tex: 'LaTeX text', paperbackup: 'Backup', texpaper: 'Paper' }[ext] ?? 'File', extensions: [ext] }] });
   if (r.canceled || !r.filePath) return ''; lastFolder = path.dirname(r.filePath); const n = path.basename(r.filePath);
   try { await writeWhole(r.filePath, Buffer.from(data)); return `Saved to ${n}`; } catch (e) { const why = trouble(e, r.filePath); tell.soon(w, 'exportFailed', why); return why; }
 });
 
 // ---------- start ----------
 /** The paper named on the command line, which is how Windows passes a double-clicked file. */
-const named = (argv, cwd) => { const a = argv.slice(1).find((x) => !x.startsWith('-') && /\.(texpaper|paperbackup)$/i.test(x)); return a ? path.resolve(cwd, a) : ''; };
+const named = (argv, cwd) => { const a = argv.slice(1).find((x) => !x.startsWith('-') && /\.(texpaper|paperbackup|texhistory)$/i.test(x)); return a ? path.resolve(cwd, a) : ''; };
 const locked = !job && app.requestSingleInstanceLock(); if (!locked && !job) app.quit();
 if (job) void app.whenReady().then(() => runJob(job, serve, ORIGIN));
 // A Mac hands over a double-clicked file this way, also before the app is ready.
@@ -218,7 +230,7 @@ if (locked) {
 async function begin() {
   // The page has all the commands. A Mac needs a menu for its own ones, such as Quit and Copy; elsewhere a menu would only take the shortcuts.
   const mac = process.platform === 'darwin'; Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([{ role: 'appMenu' }, { label: 'Edit', submenu: [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }] }, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'close' }] }]) : null);
-  files = new Files(path.join(app.getPath('userData'), 'files.json')); protocol.handle('app', serve);
+  files = new Files(path.join(app.getPath('userData'), 'files.json')); backups = new Backups(path.join(app.getPath('userData'), 'Backups')); protocol.handle('app', serve);
   const ours = (u) => String(u ?? '').startsWith(ORIGIN), allowed = new Set(['fileSystem', 'clipboard-read', 'clipboard-sanitized-write', 'local-fonts', 'persistent-storage']), ses = session.defaultSession; ses.setSpellCheckerEnabled(false);
   // The microphone is for spoken comments; the camera is never given.
   const sound = (t) => t.length > 0 && t.every((x) => x === 'audio');

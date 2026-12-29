@@ -41,9 +41,11 @@ export const tab = (x) => page.click(`.tab:text-is("${x}")`), btn = async (x) =>
 export const tex = () => ev(() => { const x = __app.toLatex(__app.view.state.doc).tex; return x.slice(x.indexOf('\\maketitle')); });
 /** Waits for the PDF of the newest text and gives the status line and the log. */
 export async function build(want = /built in/) { await W(550); let last = '', k = 0; for (let i = 0; i < 200 && k < 5; i++) { const x = await page.textContent('.build'); k = x === last && !/Building/.test(x) ? k + 1 : 0; last = x; await W(100); } if (want && !want.test(last)) throw new Error(`status: ${last}`); return { status: last, log: await ev(() => __app.build?.log ?? '') }; }
+/** Saves and opens again. An open that fails leaves the old paper in place, which must not look like a good one. A .zip, so that old versions can read it too. */
+export const openAgain = async () => { const ok = await ev(async () => { const was = __app.view.state.doc, z = await __app.toZip(); await __app.open(new File([z], 'again.zip')); return __app.view.state.doc !== was; }); await W(60); if (!ok) throw new Error('the saved paper did not open'); };
 /** Saves and opens again; throws when the LaTeX or, unless told otherwise, the paper differs. */
 export async function reopen(strict = true) {
-  const at = () => ev(() => [__app.toLatex(__app.view.state.doc).tex, JSON.stringify(__app.view.state.doc.toJSON())]); const [a, x] = await at(); await ev(async () => { const z = await __app.toZip(); await __app.open(new File([z], 'again.texpaper')); }); await W(60); const [b, y] = await at();
+  const at = () => ev(() => [__app.toLatex(__app.view.state.doc).tex, JSON.stringify(__app.view.state.doc.toJSON())]); const [a, x] = await at(); await openAgain(); const [b, y] = await at();
   if (a !== b) { const B = b.split('\n'); throw new Error(`LaTeX differs after opening: ${JSON.stringify(a.split('\n').map((l, i) => [l, B[i]]).find(([l, m]) => l !== m))}`); } if (strict && x !== y) { let i = 0; while (x[i] === y[i]) i++; throw new Error(`paper differs after opening: ${x.slice(Math.max(0, i - 40), i + 60)} | ${y.slice(Math.max(0, i - 40), i + 60)}`); }
 }
 export const paste = async (html, plain = '') => { await ev(([a, b]) => { const d = new DataTransfer(); if (a) d.setData('text/html', a); d.setData('text/plain', b); document.querySelector('.doc').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, [html, plain]); await W(250); };

@@ -2,3 +2,4 @@
 - Dragging text, arranging figures with several pictures, and choosing a font color are easier.
 - Nomenclature: rows pasted from Excel or Word keep symbol and meaning apart, and meanings are set left.
 - The finished page and the editing page agree better: the first-page footnote stands at the foot of the left column. In Word files, a formula alone in its paragraph stays in the line.
+- **Notifications** of Windows and macOS, while you are in another program: an export is ready to save or did not work, saving failed, another program or an AI agent changed your open paper, or a new version is ready.

@@ -229,7 +229,7 @@ let stale = false, exporting = false; addEventListener('vite:preloadError', () =
 const missingPart = (e: unknown) => stale || /dynamically imported module|importing a module script|error loading|Failed to fetch|fake worker/i.test(String((e as Error)?.message ?? e));
 async function reloadApp() { rescue(); await flush(); location.reload(); }
 async function failed(what: string, e: unknown) {
-  console.error(e); if (!missingPart(e)) return void toast(`${what} did not work: ${String((e as Error)?.message ?? e).slice(0, 160)}`, 12000);
+  console.error(e); const why = String((e as Error)?.message ?? e).slice(0, 160); if (!missingPart(e)) return void toast(`${what} did not work: ${why}`, 12000);
   if (await confirmDialog(navigator.onLine ? 'TexPaper was updated' : 'No connection', navigator.onLine ? 'A newer version came online while this window was open, so a part of the old one is missing. Reload to go on. Your paper is saved and opens again as it is.' : `${what} needs a part of the program that was not loaded yet. Connect to the internet, then reload. Your paper is saved in this browser.`, 'Reload')) await reloadApp();
 }
 async function exportWord() {
@@ -237,9 +237,9 @@ async function exportWord() {
   try {
     const { toDocx } = await import('./docx/export'); const raws = await rawPictures(view.state.doc, toLatex(view.state.doc).tex, engine ??= new Engine(), assets); const r = await toDocx(view.state.doc, (n) => assets.get(n), raws);
     const b = new Blob([r.blob as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), name = fileName('docx'); download(b, name); handed(b, name, 'Word file', isBook(view.state.doc) ? ' In Word, press Ctrl+A and then F9 once to fill in the page numbers of the contents and the index.' : ''); if (r.warnings.length) await listDialog('Word file saved, with notes', 'These parts could not be turned into Word objects. Check them in Word:', r.warnings);
-  } catch (e) { document.querySelector('.toast')?.remove(); await failed('The Word export', e); } finally { exporting = false; }
+  } catch (e) { document.querySelector('.toast')?.remove(); void desk?.tell('exportFailed', String((e as Error)?.message ?? e)); await failed('The Word export', e); } finally { exporting = false; }
 }
-async function exportPdf() { toast('Making the PDF…', 120000); clearTimeout(buildT); await compile(true); if (build?.pdf && !texError(build.log)) { const boxes = [...skipped].map(([n, m]) => `${n.textContent.slice(0, 70) || n.type.name.replace('_', ' ')}: ${m}`); const b = new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), name = fileName('pdf'); download(b, name); handed(b, name, 'PDF'); if (boxes.length) await listDialog('PDF saved, with parts left out', 'LaTeX could not set these parts. The PDF shows a box in their place:', boxes); } else { toast('The PDF could not be built. See the LaTeX problem at the bottom.', 9000); } }
+async function exportPdf() { toast('Making the PDF…', 120000); clearTimeout(buildT); await compile(true); if (build?.pdf && !texError(build.log)) { const boxes = [...skipped].map(([n, m]) => `${n.textContent.slice(0, 70) || n.type.name.replace('_', ' ')}: ${m}`); const b = new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), name = fileName('pdf'); download(b, name); handed(b, name, 'PDF'); if (boxes.length) await listDialog('PDF saved, with parts left out', 'LaTeX could not set these parts. The PDF shows a box in their place:', boxes); } else { void desk?.tell('exportFailed', 'The PDF could not be built. TexPaper shows the LaTeX problem.'); toast('The PDF could not be built. See the LaTeX problem at the bottom.', 9000); } }
 
 async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
   if (paperId !== id) voice.stop();

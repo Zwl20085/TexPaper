@@ -1,0 +1,57 @@
+/* Phones and tablets. Everything stands inside a media query, so the look on a computer does not change. */
+.top .flip { display: none; }
+
+/* The finished pages have no room beside the text here; they take its place instead. */
+@media (max-width: 1000px) {
+  .top .flip { display: flex; margin-right: 6px; } .alone .top .flip { background: #fff; color: var(--blue-d); font-weight: 600; }
+  .alone .pdfpane { display: flex; } .ph { display: none; }
+}
+
+/* Fingers instead of a mouse */
+@media (pointer: coarse) {
+  html, body { overscroll-behavior: none; } #app { height: var(--seen, 100dvh); } body { overflow: hidden; }
+  .canvas, .pdfhost, .ribbon, .top, .status, .fs, .modal, .menu, .popup { touch-action: manipulation; } .canvas, .pdfhost, .rbody, .tabs, .fsheet, .mbody { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; } .alone .pdfhost { touch-action: pan-x pan-y; }
+  .top { padding: 4px 8px; } .top button { width: 38px; height: 36px; flex: none; } .top .pill { height: 32px; border-radius: 16px; }
+  .tabs { overflow-x: auto; scrollbar-width: none; } .tab { padding: 10px 14px 9px; flex: none; white-space: nowrap; }
+  .rbody { height: 96px; } .small { height: 68px; } .sm { height: 32px; min-width: 32px; } .small select { height: 32px; } .more { width: 26px; height: 20px; right: -6px; bottom: 0; }
+  .group:has(.sm[aria-label=Bold]) .sm, .group:has(.sm[aria-label=Bullets]) .sm { height: 32px; } .group:has(.sm[aria-label=Bold]) .gi, .group:has(.sm[aria-label=Bullets]) .gi { gap: 0; }
+  .status { height: 34px; } .status button { min-height: 30px; min-width: 32px; } .outline button { padding: 10px 8px; } .hitrow { padding: 10px 6px; }
+  .menu button, .menu.ctx button { min-height: 42px; } .menu.pm { width: 270px; } .pmlist [role=option] { padding: 10px 8px; } .pick, .picklist label { padding: 10px 4px; } .tgrid { grid-template-columns: repeat(8, 32px); } .tgrid button { width: 32px; height: 32px; }
+  .primary, .plain { min-height: 38px; } .x { width: 40px; height: 40px; } .mini { width: 38px; height: 38px; } .symtabs button { padding: 9px 12px; } .modal { max-height: calc(var(--seen, 100dvh) - 16px); }
+  .grip { width: 24px; height: 24px; right: -8px; bottom: -8px; border-radius: 50%; }
+  /* Safari enlarges the whole page when a field with smaller letters is tapped. */
+  input:not([type=checkbox], [type=radio], [type=range]), .modal textarea, .modal .code, .eqdlg textarea, .modal select, .rich .ProseMirror { font-size: 16px; } .name { font-size: 14px; }
+}
+/* The keyboard is up: the text gets the room. */
+.kbd .status { display: none; } .kbd .modal { margin-top: 8px; } .kbd .toast { bottom: calc(100dvh - var(--seen, 100dvh) + 12px); }
+
+@media (max-width: 700px) {
+  /* Word and PDF are under Home, Export and under File. */ .top .quick, .top .pill[title^="Track"] span { display: none; } .top .pill[title^="Track"] { padding: 0 10px; margin-left: 2px; } .top .grow { display: none; } .name { flex: 1; width: 0; min-width: 0; text-align: center; text-overflow: ellipsis; } .top .flip { margin: 0 2px 0 0; } .top .new { max-width: 40vw; overflow: hidden; }
+  .tabs { padding: 0 4px; } .tab { padding-inline: 12px; } .ribbon.shut .rbody { display: none; } .pane { padding-top: 0; } .big { min-width: 54px; padding: 2px 5px; }
+  .tight.drop .inner { height: auto; width: auto; max-width: calc(100vw - 8px); padding: 8px; } .tight.drop .gi { flex-wrap: wrap; gap: 6px; } .tight.drop .small, .group.tight.drop:has(.sm[aria-label=Bold]) .small, .group.tight.drop:has(.sm[aria-label=Bullets]) .small { flex-flow: row wrap; height: auto; justify-content: flex-start; gap: 4px; } .tight.drop .sm { height: 38px; min-width: 38px; justify-content: center; } .tight.drop .small select { height: 38px; } .tight.drop .gallery { flex-wrap: wrap; } .tight.drop .more { display: none; }
+  .status { gap: 6px; padding: 2px 8px; } .status > span:first-child { white-space: nowrap; } .status .build { max-width: 46vw; } .status .build[title^="Turn Track"], .status .build:nth-last-child(4) { display: none; }
+  .findbar { padding: 6px 8px; } .findbar input:not([type=checkbox]) { flex: 1 1 130px; width: auto; min-width: 0; }
+
+  /* The text: as wide as the screen, in sizes that can be read there. */
+  .canvas { padding: 0; } .page.web { width: 100%; } .page.web .doc { padding: 20px 16px 40vh; box-shadow: none; min-height: 100%; overflow-wrap: break-word; } #app { background: #fff; }
+  .page.web .doc p, .page.web .pf-abstract, .page.web .pf-keywords, .page.web .bibitem, .page.web figcaption, .page.web .bio .pf { text-align: start; } .page.web .tb figcaption { text-align: center; }
+  .page.web .pf-title { font-size: 19pt; line-height: 1.2; } .page.web .pf-authors { font-size: 11.5pt; line-height: 1.4; } .page.web :is(.pf-abstract, .pf-keywords) { font-size: 11pt; line-height: 1.45; } .page.web :is(figcaption, .bibitem, .bio, .pf-thanks) { font-size: 10.5pt; line-height: 1.4; } .page.web .tb { font-size: max(var(--ts, 8pt), 10pt); } .page.web .bibitem { padding-left: 26pt; } .page.web .bibitem::before { width: 22pt; }
+  .page.web.footend .doc { padding-bottom: calc(40px + var(--foot, 0px) + 16pt); } .page.web.footend .pf-thanks { left: 16px; right: 16px; bottom: 32px; font-size: 10.5pt; }
+  .pic img { max-width: 100%; }
+  .pdfhost { padding: 8px 6px; scrollbar-gutter: auto; } .alone .pdfpane { min-width: 0; }
+
+  /* What stands beside the text on a wide screen lies over it here. */
+  .work { position: relative; } .outline { position: absolute; z-index: 12; inset: 0 18% 0 0; width: auto; box-shadow: 6px 0 24px #0003; } .helper { position: absolute; z-index: 12; inset: 38% 0 0; width: auto; border: 0; border-top: 1px solid var(--line); border-radius: 12px 12px 0 0; box-shadow: 0 -6px 24px #0003; }
+  .toast { width: max-content; max-width: 94vw; } .recbar { width: 94vw; flex-wrap: wrap; justify-content: center; } .menu, .menu.ctx { max-width: calc(100vw - 16px); }
+
+  /* Boxes */
+  .modal, .modal.widedlg, .modal.fieldbox, .modal.symdlg, .vdlg { width: calc(100vw - 16px); max-width: none; } .modal footer { flex-wrap: wrap; } .refgrid, .biobox, .cols4, .cols3 { grid-template-columns: 1fr; } .cols4, .cols3 { gap: 0 12px; } .bxrow.half { grid-column: 1 / -1; } .flab { width: 76px; } .modal .person { flex-wrap: wrap; } .modal .person .rich { flex: 1 0 100%; } .modal .person input { width: auto; flex: 1 1 0; min-width: 0; } .biopic { flex-flow: row wrap; align-items: end; } .checks { flex-wrap: wrap; }
+  .symwrap { flex-direction: column; } .symside { width: auto; } .symbig { display: none; } .symgrid { height: 40vh; flex: none; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); grid-auto-rows: 42px; } .symrow { justify-content: center; } .vwrap { flex-direction: column; } .vleft { width: auto; max-height: 34%; } .vright { padding: 0; min-height: 0; }
+
+  /* The File screen: its places stand in a row at the top, with their names. */
+  .fs { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: var(--seen, 100dvh); } .fnav { flex-direction: row; align-items: stretch; padding: 6px 8px; gap: 2px; border-right: 0; border-bottom: 1px solid var(--line); overflow: auto hidden; scrollbar-width: none; } .fnav button { flex-direction: column; gap: 3px; padding: 6px 10px; min-width: 58px; font-size: 11px; justify-content: center; } .fnav button span { display: block; white-space: nowrap; } .fnav button span small { display: none; } .fnav .fback { margin: 0; min-width: 44px; width: 44px; height: auto; border-radius: 8px; } .fnav hr, .fnav > .grow { display: none; } .fnav button.on { box-shadow: inset 0 -3px 0 var(--fg); }
+  .fbody { padding: 18px 16px 40px; } .fhead h1 { font-size: 23px; margin-bottom: 12px; } .fcards { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); } .fcard .sheetlet { width: 78px; height: auto; } .fart { inset: 0; } .fsub { flex-wrap: wrap; gap: 6px 12px; } .ffind { width: 100%; } .rp > small { display: none; } .fnamebox { flex-wrap: wrap; } .fs .fnamebox .fsave { margin: 10px 0 0; flex: 1 0 100%; min-height: 44px; } .fs .fsave { text-align: center; } .fname { flex: 1 1 0; } .fsplit { gap: 12px; } .aname .adash { display: none; } .apart .at { width: 70vw; } .ago { flex-wrap: wrap; }
+}
+@media (min-width: 701px) and (max-width: 1060px) { .fart { left: 190px; } } @media (min-width: 701px) and (max-width: 800px) { .fart { left: 56px; } }
+/* A phone on its side: the ribbon would take half of the height. */
+@media (pointer: coarse) and (max-height: 480px) { .ribbon.shut .rbody { display: none; } .top { padding-block: 1px; } .tab { padding-block: 6px; } .status { height: 28px; } }

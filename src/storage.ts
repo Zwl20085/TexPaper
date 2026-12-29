@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import type { Node as PMNode } from 'prosemirror-model';
-import { Assets, guessMime, type Asset } from './assets';
+import { Assets, guessMime, plainStem, type Asset } from './assets';
 import { toLatex } from './latex/export';
 import { parseLatex } from './latex/parse';
 import { formatEntry, parseBibtex } from './bibtex';
@@ -70,9 +70,11 @@ export const heldAssets = (doc: PMNode) => new Set([...usedAssets(doc), ...voice
 
 /** The saved file is an ordinary LaTeX project: main.tex plus figures. Spoken comments lie beside it; a project that goes to a journal is made without them. */
 export async function toZip(doc: PMNode, assets: Assets, voice = true): Promise<Blob> {
+  // A photo is packed already, and packing it again took most of the time of a save. A very large drawing is packed fast.
+  const pack = (n: string, d: { length: number }) => (/\.(jpe?g|png|webp|webm|ogg|m4a|mp4)$/i.test(n) ? { compression: 'STORE' as const } : d.length > 4e6 ? { compression: 'DEFLATE' as const, compressionOptions: { level: 1 } } : {});
   const z = new JSZip(); const date = new Date(Date.UTC(1980, 0, 1)); z.file('main.tex', toLatex(doc).tex, { date });
-  for (const n of usedAssets(doc)) { const a = assets.get(n); if (a) { z.file(`figures/${n}`, a.data, { date, createFolders: false }); if (a.orig) z.file(`figures/originals/${a.orig.name}`, a.orig.data, { date, createFolders: false }); } }
-  if (voice && notesOf(doc).length) { z.file(VOICE_FILE, JSON.stringify({ v: 1, notes: notesOf(doc) }), { date, createFolders: false }); for (const n of voiceAssets(doc)) { const a = assets.get(n); if (a) z.file(`review/${n}`, a.data, { date, createFolders: false }); } }
+  for (const n of usedAssets(doc)) { const a = assets.get(n); if (a) { z.file(`figures/${n}`, a.data, { date, createFolders: false, ...pack(n, a.data) }); if (a.orig) z.file(`figures/originals/${n.replace(/\.\w+$/, '')}${/\.\w+$/.exec(a.orig.name)?.[0] ?? ''}`, a.orig.data, { date, createFolders: false, ...pack(a.orig.name, a.orig.data) }); } }
+  if (voice && notesOf(doc).length) { z.file(VOICE_FILE, JSON.stringify({ v: 1, notes: notesOf(doc) }), { date, createFolders: false }); for (const n of voiceAssets(doc)) { const a = assets.get(n); if (a) z.file(`review/${n}`, a.data, { date, createFolders: false, ...pack(n, a.data) }); } }
   return z.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
@@ -88,12 +90,15 @@ export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNod
   } else throw new Error('Open a .texpaper, .zip or .tex file.');
   assets.clear(); const names = new Map<string, string>(); const missing: string[] = []; const jobs: Promise<void>[] = []; const renamed = new Map<string, string>();
   const pathFor = (p: string) => { const c = p.replace(/^\.\//, ''); const all = [...files.keys()].filter((f) => !/(^|\/)originals\//.test(f)); const re = /\.(pdf|png|jpe?g|svg)$/i; return all.find((f) => f === c || f.endsWith('/' + c)) ?? all.find((f) => re.test(f) && (f.replace(re, '') === c || f.replace(re, '').endsWith('/' + c))) ?? all.find((f) => re.test(f) && f.split('/').pop()!.replace(re, '') === c.split('/').pop()!.replace(/\.\w+$/, '')); };
+  // The original of a picture has its name. Older files have the author's own file name there, which counts only when it can belong to one picture alone.
+  const stemOf = (p: string) => p.split('/').pop()!.replace(/\.\w+$/, ''), originals = [...files.keys()].filter((f) => /(^|\/)originals\//.test(f)), stems = [...files.keys()].filter((f) => /\.(pdf|png|jpe?g)$/i.test(f) && !originals.includes(f)).map(stemOf), bare = (s: string) => s.replace(/-[a-z0-9]{4}(-\d+)?$/, '');
+  const originalOf = (stem: string) => { const own = originals.find((f) => stemOf(f) === stem); if (own || bare(stem) === stem) return own; const l = originals.filter((f) => !stems.includes(stemOf(f)) && plainStem(stemOf(f)) === bare(stem)); return l.length === 1 && stems.filter((s) => bare(s) === bare(stem)).length === 1 ? l[0] : undefined; };
   const taken = new Set<string>();
   const asset = (p: string) => {
     const known = names.get(p); if (known) return known; const hit = pathFor(p); let n = (hit ?? p).split('/').pop()!; if (!/\.\w+$/.test(n)) n += '.png';
     const stem = n.replace(/\.\w+$/, ''), ext = n.slice(stem.length); for (let i = 2; taken.has(n); i++) n = `${stem}-${i}${ext}`; taken.add(n);
     names.set(p, n);
-    if (hit) jobs.push(files.get(hit)!.async('uint8array').then(async (d) => { const stem = hit.split('/').pop()!.replace(/\.\w+$/, ''); const o = [...files.keys()].find((f) => /(^|\/)originals\//.test(f) && f.split('/').pop()!.replace(/\.\w+$/, '') === stem); const real = await assets.add(new Blob([d as BlobPart], { type: guessMime(hit) }), n, true); if (real !== n) renamed.set(n, real); const a = assets.get(real); if (o && a) a.orig = { name: o.split('/').pop()!, mime: guessMime(o), data: await files.get(o)!.async('uint8array') }; }).catch(() => { missing.push(p); })); else missing.push(p); return n;
+    if (hit) jobs.push(files.get(hit)!.async('uint8array').then(async (d) => { const o = originalOf(stemOf(hit)); const real = await assets.add(new Blob([d as BlobPart], { type: guessMime(hit) }), n, true); if (real !== n) renamed.set(n, real); const a = assets.get(real); if (o && a) a.orig = { name: o.split('/').pop()!, mime: guessMime(o), data: await files.get(o)!.async('uint8array') }; }).catch(() => { missing.push(p); })); else missing.push(p); return n;
   };
   const bibs = await Promise.all([...files].filter(([p]) => /\.bib$/i.test(p)).map(([, f]) => f.async('string'))); const entries = new Map(bibs.flatMap((b) => parseBibtex(b)).map((e) => [e.key, e]));
   let doc = parseLatex(tex, { asset, bib: (keys) => keys.map((k) => { const e = entries.get(k); return e ? formatEntry(e) : schema.nodes.bibitem.create({ id: k }, schema.text(`${k} (not found in the .bib file)`)); }) });

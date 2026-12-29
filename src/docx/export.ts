@@ -9,7 +9,7 @@ import { isGroup, symbolLen } from '../nomen';
 import { katexMacros } from '../latex/parse';
 import { latexToOmml } from './omml';
 import { STYLES, NUMBERING, SETTINGS, NS, BOOK_COL } from './styles';
-import type { Asset } from '../assets';
+import { isBig, type Asset } from '../assets';
 import type { RawPicture } from '../rawpics';
 import type { Change, FigImage } from '../schema';
 
@@ -126,7 +126,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   function image(name: string, maxW: number, maxH = 12000): { xml: string; w: number; h: number } | null {
     const a = asset(name); if (!a) { warnings.push(`Missing figure file: ${name}`); return null; }
     let m = media.get(name);
-    if (!m) { const native = a.orig && /x-emf|x-wmf/.test(a.orig.mime), svg = a.orig?.mime === 'image/svg+xml'; const file = `image${media.size + 1}.${native ? (a.orig!.mime === 'image/x-emf' ? 'emf' : 'wmf') : a.preview ? 'png' : a.mime === 'image/jpeg' ? 'jpg' : 'png'}`; m = { rid: `rIdImg${media.size + 1}`, file, a, data: native ? a.orig!.data : a.preview ?? a.data, svg: svg ? a.orig!.data : undefined }; media.set(name, m); if (svg) rels.push(`<Relationship Id="${m.rid}s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file.replace('.png', '.svg')}"/>`); rels.push(`<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file}"/>`); }
+    if (!m) { const native = a.orig && /x-emf|x-wmf/.test(a.orig.mime), svg = a.orig?.mime === 'image/svg+xml' && !a.big && !isBig(new TextDecoder().decode(a.orig.data)); const file = `image${media.size + 1}.${native ? (a.orig!.mime === 'image/x-emf' ? 'emf' : 'wmf') : a.preview ? 'png' : a.mime === 'image/jpeg' ? 'jpg' : 'png'}`; m = { rid: `rIdImg${media.size + 1}`, file, a, data: native ? a.orig!.data : a.preview ?? a.data, svg: svg ? a.orig!.data : undefined }; media.set(name, m); if (svg) rels.push(`<Relationship Id="${m.rid}s" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file.replace('.png', '.svg')}"/>`); rels.push(`<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${file}"/>`); }
     let w = maxW, h = (maxW * a.h) / a.w; if (h > maxH) { w *= maxH / h; h = maxH; }
     const cx = Math.round(w * EMU), cy = Math.round(h * EMU), id = drawing++;
     const pic = `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${X(name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${m.rid}">${m.svg ? `<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="${m.rid}s"/></a:ext></a:extLst>` : ''}</a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;

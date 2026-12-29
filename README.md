@@ -61,6 +61,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 
 - **Familiar editing.** Tabs and buttons, heading styles, lists, tables with merged cells, find and replace, undo, and the usual shortcuts. Right-click for the options that fit the place, with paste choices. Font and Paragraph windows open from the corner of their groups. Spaces and paragraph marks are shown, and never printed.
 - **Spelling.** Misspelled words get a red line, in American or British English. Right-click one for corrections, or press `F7` for the next.
+- **Insert from the keyboard.** `Ctrl+Shift+C` refers to something and `Ctrl+/` puts in something new. Each opens a small menu at the cursor: press the letter of a kind, type a few letters or a number to filter, press Enter. View > Shortcuts lists all keys.
 - **Symbols.** One window with 570 signs, sorted into pages, from Greek and arrows to circled numbers.
 - **Automatic numbers.** Sections, figures, tables, equations and citations number themselves the way IEEEtran does. References sort by first citation.
 - **Equations.** Type visually or in LaTeX. `Alt+=` starts one in a sentence, `Ctrl+Shift+E` one on its own line. Typing `$x^2$` works too.
@@ -74,7 +75,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 - **Two screens.** Second screen, above the LaTeX page or in the View tab, puts the finished pages in a window of their own. Write on one screen and see the paper on the other, up to date as you type. The installed app opens that window on the other screen by itself; from the browser you drag it there once.
 - **Track Changes.** One click starts it, with no questions asked. Insertions and deletions are recorded by author, in text, lists and table rows. They stay as real revisions in the Word file. Formatting changes are not recorded.
 - **Spoken comments.** A supervisor with little time can press Review > Record comments and talk while reading. The sound goes into the `.texpaper` file, together with where the mouse was and what was clicked or selected. Whoever opens the file presses play, and the page follows the speaker. No camera is used and nothing is uploaded. Word, PDF and LaTeX exports do not contain the recording.
-- **Backup file.** Choose a folder once (Chrome or Edge), and every change is added to a `.paperbackup` file there, with or without Track Changes. Open that file on any computer to go back to an earlier state.
+- **Backup file.** The installed app adds every change to a `.paperbackup` file beside the paper, with or without Track Changes, and there is nothing to set up. On the website, choose a folder once (Chrome or Edge). Open that file on any computer to go back to an earlier state.
 - **References.** Paste several at once, as BibTeX, RIS, EndNote, or copied from a paper, Google Scholar (APA, MLA) or CNKI (GB/T 7714), and get IEEE-formatted entries.
 - **Boxes instead of punctuation.** Click an author, a reference, a citation or the name in a biography, and its fields open. Commas, quotation marks and “and” are set for you. “Edit as text on the page” gives the line back to the keyboard.
 - **Word export.** Equations become native Word equations, citations and cross-references become Word fields, and style names and page sizes are modelled on the IEEE Transactions template.
@@ -85,8 +86,9 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 | Shortcut | Does |
 | --- | --- |
 | `Ctrl+Alt+1` / `2` / `3` / `0` | Heading 1 / 2 / 3 / body text |
-| `Ctrl+Shift+C` | Citation |
-| `Ctrl+Shift+R` | Cross-reference |
+| `Ctrl+Shift+C` | Menu at the cursor for referring to literature, a figure, table, equation or section |
+| `Ctrl+/` | Menu at the cursor for a new table, figure, equation, heading, footnote and more |
+| `Ctrl+Shift+R` | Box for a cross-reference |
 | `Alt+Enter` | Box for the author line, reference or citation at the cursor |
 | `Ctrl+click` on a citation | Jump to the reference |
 | `F7` | Next misspelled word |
@@ -94,6 +96,8 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 | `Ctrl+S` | Save (`.texpaper`) |
 
 **File names with versions.** File > Academic Save names each version as many research groups do by hand: `261229-PMSM loss model-v3-ZWT`, which is the date, a short title, the version and the initials of the person who saved it. The title and the version go with the paper, so a co-author who opens it only gives their own initials, once. Every Academic Save makes a new file and raises the version by one. It counts by itself and cannot be typed; another short title starts again at `v0`. The initials are kept on your computer, and nothing about the computer is written into the paper.
+
+**Old versions in one file.** Each version is a complete file, so the same pictures are on your disk many times. File > Academic Save > Tidy old versions… puts the older ones into one `.texhistory` file that keeps each picture only once, and restores every version from it as a test. The newest version stays a file of its own. The small versions that your computer recorded lie under the version they led to. Open the file to look at any version, to open it, or to save it again exactly as it was. The old files stay where they are, unless you then move them to the bin. The history file holds your small versions, so send others only the paper file.
 
 ## Same source, same output
 

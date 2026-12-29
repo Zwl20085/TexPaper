@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { parseRef } from '../src/fields';
 import { newOnes, readRefs } from '../src/refread';
 
 const read = (s: string) => readRefs(s).map((x) => x.node.textContent), one = (s: string) => { const l = read(s); expect(l.length).toBe(1); return l[0]; };
@@ -19,4 +20,10 @@ test('several at once, also mixed', () => {
 test('the italics of a pasted journal come back', () => { const f = readRefs('A. Bee, “A,” IEEE Trans. X, vol. 1, 2020.')[0].node; let it = ''; f.forEach((n) => { if (n.marks.length) it += n.text; }); expect(it).toBe('IEEE Trans. X'); });
 test('the same paper comes in once, and a taken key is replaced', () => {
   const l = readRefs('@article{a, title={A long enough title}, year=2001}\n@article{b, title={A Long Enough Title}, year=2001}\n@article{a, title={Another long title}, year=2002}'), r = newOnes(l, []); expect(r.add.length).toBe(2); expect(r.twice).toBe(1); expect(new Set(r.add.map((x) => x.node.attrs.id)).size).toBe(2); expect(r.ids[1]).toBe('a'); expect(newOnes(l, [{ id: 'z', text: '“A long enough title,” 2001.' }]).ids[0]).toBe('z');
+});
+test('Chicago, Harvard and Vancouver, and what IEEE Xplore gives [SS2] [SS3]', () => {
+  expect(one('Bee, Ann, and Carl D. Dee. "A study of drives." IEEE Transactions on Power Electronics 35, no. 4 (2020): 100-110.')).toBe(WANT); expect(one('Bee, A. and Dee, C.D., 2020. A study of drives. IEEE Transactions on Power Electronics, 35(4), pp.100-110.')).toBe(WANT);
+  expect(one('Bee A, Dee CD. A study of drives. IEEE Transactions on Power Electronics. 2020 Mar 3;35(4):100-10.')).toBe(WANT.replace(' 2020', ' Mar. 2020'));
+  const x = 'A. Bee and C. Dee, "A study of drives," in IEEE Transactions on Systems, Man, and Cybernetics: Systems, vol. 35, no. 4, pp. 100-110, April 2020, doi: 10.1109/X.2020.1.\nkeywords: {Motors;Torque, rotor;Drives},'; for (const s of [x, x.replace('\n', ' ')]) { const f = readRefs(s); expect(f.length).toBe(1); expect(f[0].node.textContent).toBe('A. Bee and C. Dee, "A study of drives," IEEE Transactions on Systems, Man, and Cybernetics: Systems, vol. 35, no. 4, pp. 100-110, April 2020, doi: 10.1109/X.2020.1.'); expect(parseRef(f[0].node.content).type).toBe('article'); }
+  expect(one('A. Bee, "T," in 2021 IEEE Energy Conversion Congress and Exposition (ECCE), Rome, Italy, 2021, pp. 1-5, doi: 10.1/x. keywords: {a;b}')).toContain('in 2021 IEEE'); expect(one('A. Bee, “T,” in Proc. IEEE Conf. Trans. Things, vol. 2, 2001.')).toContain(' in Proc.');
 });

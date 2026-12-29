@@ -137,5 +137,9 @@
 {"id": "a135", "what": "Nothing shows that a large picture is on its way, for seconds or minutes", "by": "attack", "test": "tests/regress-pictures.mjs"},
 {"id": "a136", "what": "A drawing with very many labels or markers takes ten times as long to come in as the browser needs to draw it, and the window stands still; 100 MB of it crashed the page", "by": "attack", "test": "tests/regress-pictures.mjs"},
 {"id": "a137", "what": "An SVG that holds a PNG photo takes 8 s to come in; with a JPEG it takes less than one", "by": "attack", "test": "tests/regress-pictures.mjs"},
-{"id": "a138", "what": "With a picture of more than 133 MB in the store (drawing and its PDF together) the browser keeps nothing of the paper any more, also none of the words", "by": "attack", "test": "tests/regress-pictures.mjs"}
+{"id": "a138", "what": "With a picture of more than 133 MB in the store (drawing and its PDF together) the browser keeps nothing of the paper any more, also none of the words", "by": "attack", "test": "tests/regress-pictures.mjs"},
+{"id": "a139", "what": "A plot with little more than 3000 markers (0.36 MB) becomes a picture, although the drawing took only a second", "by": "attack", "test": "tests/regress-pictures.mjs"},
+{"id": "a140", "what": "The picture that replaces a very detailed drawing has 335 dots per inch over both columns; IEEE asks for 600 for black and white line art", "by": "attack", "test": "tests/regress-pictures.mjs"},
+{"id": "a141", "what": "A paper that was saved and opened has lost the SVG of its figures: Word gets only the picture, and the next save drops the SVG from the file", "by": "attack", "test": "tests/regress-pictures.mjs"},
+{"id": "a142", "what": "Of two drawings with the same file name only one is in the saved file", "by": "attack", "test": "tests/regress-pictures.mjs"}
 ]

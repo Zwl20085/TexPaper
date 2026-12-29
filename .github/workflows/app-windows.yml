@@ -15,4 +15,4 @@ jobs:
       - run: npm ci && npm run build
       - run: cd desktop && npm ci
       - shell: bash
-        run: cd desktop; a=0; for t in test notify saving regress-saving; do echo "== $t"; node $t.mjs || a=1; done; exit $a
+        run: cd desktop; a=0; for t in test notify saving regress-saving versions; do echo "== $t"; node $t.mjs || a=1; done; exit $a

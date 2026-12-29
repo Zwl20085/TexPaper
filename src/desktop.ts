@@ -8,17 +8,21 @@ interface Desk {
   adopt(id: string, path: string, sum: string): Promise<void>; current(id: string): Promise<FileInfo | null>; /** Asks when the file does not have the newest words. False: the person stays with this paper. */ leave(): Promise<boolean>; /** The name of the file of any paper, when it is still there. */ filed(id: string): Promise<{ name: string; sum: string } | null>;
   save(id: string, data: Uint8Array, sum: string, name: string, /** “beside”: under the new name in the folder of its present file. It asks only when that is not possible. */ as: boolean | 'beside'): Promise<FileInfo | null>;
   /** The file was written by another program. */ onChanged(f: () => void): void; reread(id: string): Promise<Given | null>; agent(): Promise<Agent>;
+  /** The backup file, beside the file of the paper `id`. */
+  backup: { /** Nothing for a paper without a file. `away`: that folder takes no files, so it is one of the app. */ list(id: string): Promise<{ folder: string; away: boolean; files: string[] } | null>; size(id: string, name: string): Promise<number>; read(id: string, name: string, from: number, to: number): Promise<Uint8Array>; /** Says why it failed. */ append(id: string, name: string, from: number, data: Uint8Array): Promise<string> };
+  /** The files in the folder of the paper `id`; see attic.ts. */
+  versions: { list(id: string): Promise<{ folder: string; open: string; files: { name: string; size: number; time: number }[] } | null>; read(id: string, name: string): Promise<Uint8Array>; add(id: string, name: string, was: string, data: Uint8Array): Promise<{ changed?: boolean; error?: string }>; bin(id: string, files: { name: string; sum: string }[]): Promise<{ done: string[]; kept: { name: string; why: string }[] }> };
   onAsk(f: (what: string) => unknown): void; /** Asks where to put it, and says how it went; nothing when the person cancels. */ export(data: Uint8Array, name: string): Promise<string>; update(): Promise<Update>; onUpdate(f: (u: Update) => void): void; restart(): Promise<void>; /** Brings this window in front of the others. */ front(): Promise<void>; /** A notification of the system, when the person is in another program. */ tell(kind: 'came' | 'clash' | 'exportFailed', name: string): Promise<void>;
 }
 export interface Agent { command: string; args: string[]; env: Record<string, string>; /** The command for a terminal, in the installed app. */ terminal: string }
 interface Update { ready: boolean; /** Being downloaded. */ coming: boolean; version: string }
-export const desk = (window as unknown as { desktop?: Desk }).desktop;
+export const desk = (globalThis as unknown as { desktop?: Desk }).desktop;
 export const PAPER = 'texpaper';
 export const isPaperFile = (n: string) => /\.(texpaper|zip|tex)$/i.test(n);
 /** The same paper always gives the same bytes, so this tells whether a file is up to date. */
 export const sumOf = async (b: Blob) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-interface Page { /** The name of the paper when its newest words could not be stored. */ lost(): string; /** Shows whether the file has the newest words. */ check(): void; /** The hash of a paper in the app's store, as its file would have it. */ stored(id: string): Promise<string>; /** The window is about to close: what is still being recorded is put into the paper. */ closing(): Promise<unknown>; id(): string; zip(): Promise<Blob>; settle(): Promise<unknown>; restore(id: string): Promise<boolean>; open(f: File): Promise<void>; save(): Promise<boolean>; tell(t: string): void; badge: HTMLElement; /** Shows another version of the open paper in place, as one step to undo. With `base`, the version that both come from, only the changes since then come in, and those made here stay. */ swap(f: File, still: () => boolean, base?: File): Promise<Swapped>; ask(t: string, ...acts: [string, () => void][]): void }
+interface Page { /** The name of the paper when its newest words could not be stored. */ lost(): string; /** Shows whether the file has the newest words. */ check(): void; /** The hash of a paper in the app's store, as its file would have it. */ stored(id: string): Promise<string>; /** The window is about to close: what is still being recorded is put into the paper. */ closing(): Promise<unknown>; id(): string; zip(): Promise<Blob>; /** The hash that a file's paper has when this version of the app writes it. */ packed(f: File): Promise<string>; settle(): Promise<unknown>; restore(id: string): Promise<boolean>; open(f: File): Promise<void>; save(): Promise<boolean>; tell(t: string): void; badge: HTMLElement; /** Shows another version of the open paper in place, as one step to undo. With `base`, the version that both come from, only the changes since then come in, and those made here stay. */ swap(f: File, still: () => boolean, base?: File): Promise<Swapped>; ask(t: string, ...acts: [string, () => void][]): void }
 /** “busy”: the paper changed meanwhile. “both”: the same block was changed on both sides. “kept”: done, and the paper has changes that the file does not have. */
 export type Swapped = 'busy' | 'both' | 'bad' | 'done' | 'kept';
 let page: Page;
@@ -31,7 +35,12 @@ export const agreed = (id: string, data: Blob) => { base = { id, data }; };
 export async function reopened(id: string) { const f = await desk?.current(id); if (!f || base?.id === id) return; const g = await desk!.reread(id); if (g?.own && page.id() === id && base?.id !== id) agreed(id, new Blob([g.data as BlobPart])); }
 export const exportTo = async (b: Blob, name: string) => page.tell(await desk!.export(new Uint8Array(await b.arrayBuffer()), name));
 /** The app's own version of a paper is on screen: says so when its file does not have all of it. */
-export async function newest(id: string) { const f = await desk?.current(id); if (f && !f.gone && f.sum !== await sumOf(await page.zip())) page.ask(`This is your newest version. It has changes that are not in ${f.name}. Save puts them there.`, ['Show the file’s version', () => void showFile()]); }
+export async function newest(id: string) {
+  const f = await desk?.current(id), mine = f && !f.gone ? await sumOf(await page.zip()) : ''; if (!f || f.gone || f.sum === mine) return;
+  // Another version of the app may have written the same paper in other bytes. That is no change of the author.
+  const g = await desk!.reread(id); if (g?.own && !g.mine && await page.packed(new File([g.data as BlobPart], g.name)).catch(() => '') === mine && page.id() === id) { await desk!.adopt(id, g.path, mine); await desk!.current(id); page.check(); return; }
+  page.ask(`This is your newest version. It has changes that are not in ${f.name}. Save puts them there.`, ['Show the file’s version', () => void showFile()]);
+}
 /** Opens a file so that Save goes back to it. */
 export async function take(g: Given | null): Promise<boolean> {
   if (!g) return false; if (g.error) { page.tell(g.error); return false; }

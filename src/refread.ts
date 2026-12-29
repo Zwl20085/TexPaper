@@ -41,8 +41,12 @@ export function readStyled(line: string): BibEntry | null {
     if ((r = new RegExp(`^(.+?[?!.])\\s+In\\s+(.+?)(?:\\s*\\(pp?\\. (${PAGES})\\))?(?:\\.\\s*[^.]+)?$`).exec(rest))) return made('inproceedings', a, { ...f, title: tex(r[1].replace(/\.$/, '')), booktitle: tex(r[2]), pages: r[3] });
     if ((r = new RegExp(`^(.+?[?!.])\\s+([^.?!]+?(?:\\.[^.?!]+)*?),\\s*(\\d+)(?:\\s*\\(([^)]+)\\))?(?:,\\s*(?:Article\\s+)?(${PAGES}))?$`).exec(rest))) return made('article', a, { ...f, title: tex(r[1].replace(/\.$/, '')), journal: tex(r[2]), volume: r[3], number: tex(r[4] ?? ''), pages: r[5] }); return null;
   }
-  // MLA: Bee, Ann, and Carl Dee. "Title." Journal 35.4 (2020): 100-110.
-  if ((m = new RegExp(`^(.+?\\.)\\s*[“"](.+?)[.,]?[”"]\\s*(.+?)\\s+(\\d+)(?:\\.(\\d+(?:-\\d+)?))?\\s*\\((?:[A-Z][a-z]+\\.? )?(\\d{4})\\)(?::\\s*(${PAGES}))?\\.?$`).exec(s))) return made('article', fullNames(m[1]), { title: tex(m[2]), journal: tex(m[3]), volume: m[4], number: m[5], year: m[6], pages: m[7] });
+  // Harvard: Bee, A. and Dee, C., 2020. Title. Journal, 35(4), pp.100-110.
+  if ((m = new RegExp(`^(.+?),\\s*((?:19|20)\\d{2})[a-z]?\\.\\s+(.+?[.?!])\\s+([^.?!]+?(?:\\.[^.?!]+)*?),\\s*(\\d+)(?:\\s*\\(([^)]+)\\))?(?:,\\s*pp?\\.\\s*(${PAGES}))?\\.?$`).exec(s)) && names(m[1])) return made('article', names(m[1]), { title: tex(m[3].replace(/\.$/, '')), journal: tex(m[4]), year: m[2], volume: m[5], number: tex(m[6] ?? ''), pages: m[7] });
+  // Vancouver: Bee A, Dee C. Title. Journal. 2020 Mar 3;35(4):100-10.
+  if ((m = new RegExp(`^(.+?)\\.\\s+(.+?[.?!])\\s+([^?!]+?)\\.\\s*((?:19|20)\\d{2})(?:\\s+([A-Z][a-z]{2})[^;]*)?;\\s*(\\d+)(?:\\s*\\(([^)]+)\\))?(?::\\s*(${PAGES}))?\\.?$`).exec(s)) && names(m[1])) { const p = /^(\d+)\s*[-–]\s*(\d+)$/.exec(m[8] ?? ''), pages = p && p[2].length < p[1].length ? `${p[1]}-${p[1].slice(0, p[1].length - p[2].length)}${p[2]}` : m[8]; return made('article', names(m[1]), { title: tex(m[2].replace(/\.$/, '')), journal: tex(m[3]), year: m[4], month: m[5] ?? '', volume: m[6], number: tex(m[7] ?? ''), pages }); }
+  // MLA: Bee, Ann, and Carl Dee. "Title." Journal 35.4 (2020): 100-110. Chicago: Journal 35, no. 4 (2020): 100-110.
+  if ((m = new RegExp(`^(.+?\\.)\\s*[“"](.+?)[.,]?[”"]\\s*(.+?)\\s+(\\d+)(?:(?:\\.|,\\s*no\\.\\s*)(\\d+(?:[-–]\\d+)?))?\\s*\\((?:[A-Z][a-z]+\\.?(?: \\d+,)? )?(\\d{4})\\)(?::\\s*(${PAGES}))?\\.?$`).exec(s))) return made('article', fullNames(m[1]), { title: tex(m[2]), journal: tex(m[3]), volume: m[4], number: m[5], year: m[6], pages: m[7] });
   return null;
 }
 /** EndNote's own export: %A Author, %T Title. */
@@ -52,9 +56,11 @@ function readEnw(s: string): BibEntry[] {
     return { type, key: newId('ref'), f: clean({ author: (all.A ?? []).map(tex).join(' and '), title: g('T'), journal: g('J') || (type === 'article' || type === 'misc' ? g('B') : ''), booktitle: type === 'inproceedings' ? g('B') : '', volume: g('V'), number: g('N'), pages: (all.P?.[0] ?? '').replace(/-+/, '--'), year: g('D'), doi: all.R?.[0] ?? '', url: all.U?.[0] ?? '', [type === 'phdthesis' ? 'school' : 'publisher']: pub }) };
   });
 }
+/** What IEEE Xplore gives under "Cite This": the list of keywords goes, and a journal is no conference. */
+const xplore = (s: string) => s.replace(/\s*\bkeywords:\s*\{[^{}]*\}[,.;]?/gi, '').replace(/([,.?!][”"]\s*)in\s+(?=([^“”"\n]{3,200}?),\s*vol\.)/g, (all, a: string, name: string) => (/\b(?:Conf|Congr|Symp|Workshop|Meeting|Expo|Proceedings of the \d|Lecture Notes)|^\d{4}\b|\b(?:19|20)\d\d\b/i.test(name) || !/\b(?:Transactions|Trans\.|Journal|J\.|Letters|Lett\.|Magazine|Mag\.|Access|Reviews|Surveys|Spectrum|Proceedings of the IEEE|Proc\. IEEE$)/i.test(name) ? all : a));
 /** What was pasted, one entry for each reference, in the order it stood there. */
 export function readRefs(src: string): Found[] {
-  const s = src.replace(/\r\n?/g, '\n'), out: Found[] = [], known = (l: BibEntry[]) => { for (const e of l) out.push({ node: formatEntry(e), known: true }); };
+  const s = xplore(src.replace(/\r\n?/g, '\n')), out: Found[] = [], known = (l: BibEntry[]) => { for (const e of l) out.push({ node: formatEntry(e), known: true }); };
   const strings = [...s.matchAll(/@string\s*[{(].*[})]\s*$/gim)].map((m) => m[0]).join('\n');
   const text = (t: string) => { for (const line of t.trim() ? splitRefs(t) : []) { const e = readStyled(line); if (e) { known([e]); continue; } const f = dressRef(schema.nodes.paragraph.create(null, schema.text(line)).content); out.push({ node: schema.nodes.bibitem.create({ id: newId('ref') }, f), known: parseRef(f).type !== 'text' }); } };
   // Blocks of code are taken out where they stand; what lies between them is text.

@@ -1,9 +1,9 @@
-- **A new File screen**: new papers and journal templates, recent papers, and Save As for TexPaper, Word, PDF and LaTeX files, each on its own page.
-- **No lost text when you cut and paste**: select all, cut and paste brings back the whole paper, and a passage with equations, tables or figures keeps them when it goes into a caption, a cell, a footnote or a reference.
-- **An equation stays when you go on typing**: the letter typed right after inserting an equation no longer takes its place.
-- Dragging text, arranging figures with several pictures, and choosing a font color are easier.
-- Nomenclature: rows pasted from Excel or Word keep symbol and meaning apart, and meanings are set left.
-- The finished page and the editing page agree better: the first-page footnote stands at the foot of the left column. In Word files, a formula alone in its paragraph stays in the line.
-- **Notifications** of Windows and macOS, while you are in another program: an export is ready to save or did not work, saving failed, another program or an AI agent changed your open paper, or a new version is ready.
-- When another program holds your file, TexPaper says so and saves by itself once the file is free.
-- Text copied into Word or an email brings its equations, pictures and numbers along.
+- **Academic Save**, in File above Save: names each version by date, short title, version and initials, such as 261229-PMSM loss model-v3-ZWT, and counts the version by itself.
+- **Tidy old versions**: File > Academic Save puts the old versions into one file that keeps each picture only once. Any version can be taken out again, exactly as it was.
+- **Backup beside the paper**: every change goes into a backup file in the folder of the paper, with nothing to set up. File > Info > Backup file turns it off.
+- **Boxes for authors and references**: click a name, a reference, a citation or a footnote mark and its fields open. Paste several references at once, as BibTeX, RIS, EndNote or copied from Google Scholar or CNKI, and they are set in IEEE style.
+- **Two menus at the cursor**: Ctrl+Shift+C refers to literature, figures, tables, equations and sections; Ctrl+/ puts in something new.
+- **Original drawings stay in the file**: the SVG, EMF or WMF of a figure is no longer lost when a paper is saved, opened and saved again.
+- **Large pictures and drawings**: saving is faster, and the words are kept even when a picture is too large to store.
+- After an update, a paper that was saved still counts as saved.
+- Plots with many points stay sharp drawings, and Word no longer compresses pictures.

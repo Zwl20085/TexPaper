@@ -40,4 +40,8 @@ await step('[a138] words are kept in the browser when a picture is too large for
   const kept = await ev(async () => { const d = await new Promise((k) => { const r = indexedDB.open('ieee-paper-editor'); r.onsuccess = () => k(r.result); }); const all = await new Promise((k) => { const r = d.transaction('papers').objectStore('papers').getAll(); r.onsuccess = () => k(r.result); }); d.close(); return all.some((x) => JSON.stringify(x.doc).includes('must not get lost')); });
   if (!kept) throw new Error(`the words are not in the store; the page says “${said}”; ${await toast()}`);
 });
+/** A plot as Matplotlib writes it. */
+const scatter = (n) => ev(async (n) => { window.slow = 0; let x = 7, s = ''; const r = () => (x = (x * 16807) % 2147483647) / 2147483647; for (let i = 0; i < n; i++) s += `<use href="#m" x="${(r() * 680).toFixed(6)}" y="${(r() * 390).toFixed(6)}" style="fill: #1f77b4; stroke: #1f77b4; stroke-width: 1"/>`; const a = __app.assets.get(await __app.assets.add(new File([`<svg xmlns="http://www.w3.org/2000/svg" width="687" height="400" viewBox="0 0 687 400"><defs><path id="m" d="M-1 0A1 1 0 1 0 1 0A1 1 0 1 0 -1 0z"/></defs>${s}</svg>`], 'scatter.svg'), 'scatter.svg')); return [a.mime, a.w]; }, n);
+await step('[a139] a plot with 3500 markers stays a drawing, which takes about a second', async () => { const [mime] = await scatter(3500); if (mime !== 'application/pdf') throw new Error(`it became ${mime}`); });
+await step('[a140] a drawing that becomes a picture has 600 dots per inch over both columns', async () => { const [mime, w] = await scatter(30000); if (mime === 'image/png' && w < 4290) throw new Error(`${w} pixels, ${Math.round(w / 7.16)} dots per inch`); });
 await done();

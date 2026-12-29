@@ -1,4 +1,4 @@
-import type { Asset } from './assets';
+import { isBig, type Asset } from './assets';
 
 /** What a picture file really is; clipboards and Windows often give no type, or a wrong one. */
 export function sniff(d: Uint8Array, name = '', mime = ''): string {
@@ -95,9 +95,6 @@ function cleanSvg(src: string, many = false): { el: SVGSVGElement; w: number; h:
 }
 let ents: Record<string, string> = {};
 
-/** Drawings with tens of thousands of parts would take a minute to turn into PDF, and as long in every viewer. */
-const count = (s: string, re: RegExp) => { let n = 0; while (re.test(s)) n++; return n; };
-const isBig = (s: string) => s.length > 3e5 && (count(s, /<[a-z]/gi) > 20000 || count(s, /<(?:\w+:)?(?:text|use)\b/gi) > 3000 || s.replace(/data:[^"')]*/g, '').length > 6e6);
 /** jsPDF reads transparent PNG photos dot by dot. One without real transparency goes in as a JPEG, unless it is small. */
 async function lightPhotos(el: SVGSVGElement): Promise<SVGSVGElement> {
   const big = (e: Element) => { const h = e.getAttribute('href') ?? e.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? ''; return /^data:image\/png/.test(h) && h.length > 3e5 ? h : ''; }; if (![...el.querySelectorAll('image')].some(big)) return el; const copy = el.cloneNode(true) as SVGSVGElement;
@@ -106,10 +103,10 @@ async function lightPhotos(el: SVGSVGElement): Promise<SVGSVGElement> {
 }
 
 async function fromSvg(src: string, orig: { name: string; mime: string; data?: Uint8Array }): Promise<Picture> {
-  const many = isBig(src), s = cleanSvg(src, many), text = new XMLSerializer().serializeToString(s.el); const wide = Math.min(4300, Math.max(2400, s.w)), k = Math.min(wide / s.w, 6000 / s.h);
+  const many = isBig(src), s = cleanSvg(src, many), text = new XMLSerializer().serializeToString(s.el); const scale = (px: number) => Math.min(Math.min(4300, Math.max(px, s.w)) / s.w, 6000 / s.h), k = scale(many ? 4300 : 2400);
   // The untouched source is drawn when it holds HTML labels, since the browser sets those exactly.
   let img: HTMLImageElement; try { img = await (many && !s.html ? decodeBlob(text) : decode(dataUrl(s.html ?? text))); } catch { img = await decode(dataUrl(text)); }
-  const [c, g] = canvasOf(s.w * k, s.h * k); g.drawImage(img, 0, 0, c.width, c.height); const png = await encode(c); if (many) return { ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, big: true };
+  const [c, g] = canvasOf(s.w * k, s.h * k); g.drawImage(img, 0, 0, c.width, c.height); const png = await encode(c); if (many) { const d = orig.data ?? new TextEncoder().encode(s.html ?? text); return { ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, big: true, orig: d.length <= 1e7 ? { name: orig.name, mime: orig.mime, data: d } : undefined }; }
   const pdf = COVERED.test([...s.el.querySelectorAll('text')].map((t) => t.textContent).join('')) ? await toPdf(await lightPhotos(s.el), s.w, s.h).catch(() => null) : null; const same = pdf && (await alike(pdf, c, textAreas(s.el, s.w, s.h)).catch(() => false));
   const keep = orig.data ?? (same || !s.html ? new TextEncoder().encode(text) : undefined); const o = keep && { name: orig.name, mime: orig.mime, data: keep };
   return same ? { ext: '.pdf', mime: 'application/pdf', data: pdf, w: c.width, h: c.height, preview: png, orig: o } : { ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, orig: o };

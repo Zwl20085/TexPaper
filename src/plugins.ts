@@ -52,7 +52,8 @@ export const numbering = new Plugin<NumState>({
       if (!tr.docChanged) return old;
       const num = computeNumbering(tr.doc), st = structure(tr.doc);
       // Plain typing changes no numbers, so existing decorations are just shifted.
-      if (num.sig === old.num.sig && st.sig === old.struct) return { num, struct: old.struct, deco: old.deco.map(tr.mapping, tr.doc) };
+      // A block that was put in again with the same number has lost its decoration, and then all are built anew.
+      if (num.sig === old.num.sig && st.sig === old.struct) { let lost = false; const deco = old.deco.map(tr.mapping, tr.doc, { onRemove: () => { lost = true; } }); if (!lost) return { num, struct: old.struct, deco }; }
       return { num, struct: st.sig, deco: build(tr.doc, num, st) };
     },
   },

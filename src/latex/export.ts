@@ -107,7 +107,8 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     return n.attrs.numbered ? `\\begin{equation}\n${wrapAlign(body)}\n${label(n.attrs.id)}\n\\end{equation}` : `\\begin{equation*}\n${wrapAlign(body)}\n\\end{equation*}`;
   }
   function figure(n: PMNode): string {
-    const env = n.attrs.wide && !book ? 'figure*' : 'figure'; const imgs = n.attrs.images as FigImage[];
+    // On a book's single column the star changes nothing, and it keeps the choice for when the book is a paper again.
+    const env = n.attrs.wide ? 'figure*' : 'figure'; const imgs = n.attrs.images as FigImage[];
     const many = imgs.length > 1; let used = 0;
     const body = imgs.map((im, i) => {
       const g = `\\includegraphics[width=${im.width.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}\\linewidth]{figures/${im.asset}}`;
@@ -130,7 +131,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   }
   const guard = (s: string) => (/^[[*]/.test(s) ? `{}${s}` : s);
   function table(n: PMNode): string {
-    const env = n.attrs.wide && !book ? 'table*' : 'table', look = n.attrs.look as string, grid = look === 'grid', size = n.attrs.size as number;
+    const env = n.attrs.wide ? 'table*' : 'table', look = n.attrs.look as string, grid = look === 'grid', size = n.attrs.size as number;
     let body = n.child(1); if (opts.final) { const keep: PMNode[] = []; body.forEach((r) => { if (r.attrs.tc?.kind !== 'del') keep.push(r); }); if (keep.length && keep.length < body.childCount) body = body.copy(Fragment.from(keep)); }
     const g = layoutTable(body, n.attrs.wide ? PAGE : COLUMN, size, n.attrs.fit); const bar = grid ? '|' : '';
     const ragged: Record<string, string> = { left: '\\raggedright', right: '\\raggedleft' };

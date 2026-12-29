@@ -214,16 +214,18 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
   const look = tl?.[1] ?? (/\\rowcolor/.test(inner) ? 'shaded' : spec.includes('|') ? 'grid' : /\\hline\s*\\hline/.test(inner) ? 'double' : lines > 4 ? 'rows' : !lines && !/rule/.test(inner) ? 'plain' : 'three');
   const dec = (/dec=([\d.]+)/.exec(tl?.[4] ?? '')?.[1] ?? '').split('.').map(Number); const size = Number(/size=([\d.]+)/.exec(tl?.[4] ?? '')?.[1]) || 8;
   const rows: { tc: Change | null; cells: { tex: string; cs: number; rs: number; align?: string }[] }[] = []; const headAt: number[] = [];
-  for (const raw of splitTop(inner, '\\\\')) {
+  let open = 0; const parts = splitTop(inner, '\\\\');
+  for (const [at, raw] of parts.entries()) {
     let r = raw; const rules = /^\s*(?:\\(toprule|midrule|bottomrule|hline|cline|cmidrule|addlinespace|specialrule|rule)\b(?:\([^)]*\))?(?:\[[^\]]*\])?(?:\{[^}]*\})*\s*)+/.exec(r);
     if (rules) { if (rows.length && /midrule|hline/.test(rules[0])) headAt.push(rows.length); r = r.slice(rules[0].length); }
     let tc: Change | null = null; if (/^\s*\\tcrow\{/.test(r)) { const [k, e1] = arg(r, r.indexOf('{')); const [au, e2] = arg(r, e1); const [date, e] = arg(r, e2); tc = changeOf(k, au, date); r = r.slice(e); }
     r = r.replace(/^\s*\\(rowcolor|cellcolor)(\[\w+\])?\{[^}]*\}(\[[^\]]*\])*/, '').replace(/^\s*\{\}(?=[[*])/, '');
-    if (!r.trim() && splitTop(r, '&').length === 1) continue;
+    // An empty line is a row in a table of one column, or under a cell merged downwards; elsewhere it is only space.
+    if (!r.trim() && !tc && (at === parts.length - 1 || (aligns.length > 1 && open <= rows.length))) continue;
     rows.push({ tc, cells: splitTop(r, '&').map((c) => {
       let t = c.trim(), cs = 1, rs = 1, align: string | undefined;
       let q = /^\\multicolumn/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [sp, e2] = arg(t, e1); const [g] = arg(t, e2); cs = Number(n) || 1; align = columns(sp)[0]; t = g.trim(); }
-      q = /^\\multirow(\[\w\])?/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [, e2] = arg(t, opt(t, e1)[1]); const [g] = arg(t, opt(t, e2)[1]); rs = Math.abs(Number(n)) || 1; t = g.trim(); }
+      q = /^\\multirow(\[\w\])?/.exec(t); if (q) { const [n, e1] = arg(t, q[0].length); const [, e2] = arg(t, opt(t, e1)[1]); const [g] = arg(t, opt(t, e2)[1]); rs = Math.abs(Number(n)) || 1; open = Math.max(open, rows.length + rs); t = g.trim(); }
       q = /^\\shortstack(\[\w\])?/.exec(t); if (q) t = arg(t, q[0].length)[0];
       t = t.replace(LEADPAD, '$1').replace(TAILPAD, '$1').replace(/^\{\}(?=[[*])/, '');
       return { tex: t, cs, rs, align };
@@ -235,7 +237,7 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
   rows.forEach((row, r) => {
     const cells: PMNode[] = []; let c = 0;
     const cell = (tex: string, cs: number, rs: number, al: string) => {
-      const head = r < headers || c < headCols, align = !head && cs === 1 && dec.includes(c + 1) ? 'decimal' : al; let t = tex.replace(/^\\(centering|raggedright|raggedleft)\s+(?=\\textbf)/, ''); if (head) { const b = /^\\textbf\s*\{/.exec(t); if (b) { const [g, e] = group(t, b[0].length - 1); if (e === t.length) t = g; if (/^\\shortstack\{/.test(t)) t = arg(t, 11)[0]; } }
+      const head = r < headers || c < headCols, align = !head && cs === 1 && dec.includes(c + 1) ? 'decimal' : al; let t = tex.replace(/^\\(centering|raggedright|raggedleft)\s+(?=\\textbf)/, ''); if (head) { const b = /^\\textbf\s*\{/.exec(t); if (b) { const [g, e] = group(t, b[0].length - 1); if (e === t.length) t = g; if (/^\\shortstack\{/.test(t)) t = arg(t, 11)[0]; } } else t = boldLines(t);
       const ps = splitTop(t.replace(/ ?\\newline\b/g, '\\\\').replace(/^\\(centering|raggedright|raggedleft)\s+/, ''), '\\\\').map((p0) => { const [p, tc] = takeChange(p0); return N.paragraph.create({ tc }, inl(p.trim() === '~' ? '' : p.replace(/^\s*\{\}/, ''))); });
       cells.push(N[head ? 'table_header' : 'table_cell'].create({ colspan: cs, rowspan: rs, align }, ps));
     };
@@ -250,6 +252,11 @@ function tableNode(body: string, wide: boolean, labels: Map<string, string>): PM
     pmRows.push(N.table_row.create({ tc: row.tc }, cells));
   });
   return N.table_block.create({ id: cap.id, wide, look, size, fit: /fit/.test(tl?.[4] ?? '') ? 'column' : 'content' }, [N.caption.create(null, cap.content), N.table.create(null, pmRows)]);
+}
+/** Bold around several lines becomes bold in each line. */
+function boldLines(t: string): string {
+  const b = /^\\textbf\s*\{/.exec(t); if (!b) return t; let [g, e] = group(t, b[0].length - 1); if (e !== t.length) return t; if (/^\\shortstack\{/.test(g)) g = arg(g, 11)[0];
+  const l = splitTop(g.replace(/ ?\\newline\b/g, '\\\\'), '\\\\'); return l.length < 2 ? t : l.map((x) => (x.trim() && x.trim() !== '~' ? `\\textbf{${x.trim()}}` : '~')).join('\\\\');
 }
 /** `date;author;date` holds the insertion under a deletion. */
 const changeOf = (kind: string, au: string, date: string): Change => { const [d, a0, d0] = date.split(';'); return { kind: kind as 'ins' | 'del', author: plainFromLatex(au), date: d, ...(d0 !== undefined ? { was: { kind: 'ins', author: plainFromLatex(a0), date: d0 } } : {}) }; };

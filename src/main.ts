@@ -458,8 +458,8 @@ let inner = false;
 /** A title or caption is one line of text: pasted paragraphs are joined with a space. */
 const oneLiner = () => { const p = view.state.selection.$from.parent; return p.isTextblock && p.type !== N.paragraph && p.type !== N.heading && p.type !== N.bibitem; };
 function oneLine(s: Slice): Slice {
-  if (s.content.childCount < 2 || !oneLiner()) return s; const out: PMNode[] = []; let all = true;
-  s.content.forEach((n) => { if (!n.isTextblock) { all = false; return; } if (n.content.size) { if (out.length) out.push(schema.text(' ')); n.forEach((c) => out.push(c)); } }); return all ? new Slice(Fragment.fromArray(out), 0, 0) : s;
+  if (!s.content.firstChild?.isBlock || !oneLiner()) return s; const out: PMNode[] = []; let all = true;
+  s.content.descendants((n) => { if (!n.isTextblock) { if (n.type !== N.bullet_list && n.type !== N.ordered_list && n.type !== N.list_item) all = false; return all; } if (n.content.size) { if (out.length) out.push(schema.text(' ')); n.forEach((c) => out.push(c)); } return false; }); return all ? new Slice(Fragment.fromArray(out), 0, 0) : s;
 }
 /** Pastes from Word, Excel, PowerPoint, PDF viewers and drawing programs. Returns false for the editor's own content. */
 function paste(e: ClipboardEvent): boolean {

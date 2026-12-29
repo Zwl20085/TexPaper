@@ -7,7 +7,7 @@ import { openFile, toZip } from '../storage';
 interface Done { info: Record<string, unknown>; files: Record<string, Uint8Array> }
 async function job(kind: string, data: Uint8Array, name: string): Promise<Done> {
   if (kind === 'picture') {
-    const { convertPicture } = await import('../pictures'), { data: d, preview: _p, orig, ...info } = await convertPicture(data, name);
+    const { convertPicture } = await import('../pictures'), { data: d, preview: _p, orig, ...info } = await convertPicture(data, name, '', () => {});
     return { info: { ...info, ...(orig ? { orig: { name: orig.name, mime: orig.mime } } : {}) }, files: { picture: d, ...(orig ? { orig: orig.data } : {}) } };
   }
   const assets = new Assets(), { doc, missing } = await openFile(new File([data as BlobPart], name), assets);

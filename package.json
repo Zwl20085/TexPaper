@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && vite build -c vite.cli.ts",
+    "shrink-svg": "node scripts/shrink-svg.ts",
     "cli": "vite build -c vite.cli.ts",
     "preview": "vite preview",
     "test": "vitest run",

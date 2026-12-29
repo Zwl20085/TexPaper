@@ -1,4 +1,5 @@
 import { isBig, type Asset } from './assets';
+import { LARGE, LARGE_SVG, metafileAside, shrinkDots, shrinkDrawing, type Tell } from './large';
 
 /** What a picture file really is; clipboards and Windows often give no type, or a wrong one. */
 export function sniff(d: Uint8Array, name = '', mime = ''): string {
@@ -24,25 +25,33 @@ function jpegInfo(d: Uint8Array) {
   return { turn, comps };
 }
 
-/** The drawing in an EMF or WMF file, or null when it cannot be read. */
-export async function metafileSvg(data: Uint8Array): Promise<string | null> { const { convertMetafileToSvg } = await import('emf-converter'), buf = data.slice().buffer; return await convertMetafileToSvg(buf, { viewport: 'frame' }).catch(() => null) ?? await convertMetafileToSvg(buf).catch(() => null); }
+async function fromTiff(data: Uint8Array): Promise<HTMLCanvasElement> {
+  const U = await import('utif2'); const buf = data.slice().buffer; const ifds = U.decode(buf); if (!ifds.length) throw new Error('This TIFF could not be read.'); const f = ifds.reduce((a, b) => ((b.t256 as number[])?.[0] > (a.t256 as number[])?.[0] ? b : a)); U.decodeImage(buf, f); const px = U.toRGBA8(f); const t = document.createElement('canvas'); t.width = f.width; t.height = f.height; t.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(px), f.width, f.height), 0, 0); const [c, g] = canvasOf(f.width, f.height); g.drawImage(t, 0, 0); return c;
+}
+
+/** The drawing in an EMF or WMF as SVG, or null. */
+export const metafileSvg = async (data: Uint8Array) => (data.length >= 1e6 ? metafileAside(data) : (await import('./metafile')).metafileToSvg(data));
 
 type Picture = Omit<Asset, 'name'> & { ext: string };
 /** Any picture people paste or drop → something pdfTeX, Word and the screen all show alike. */
-export async function convertPicture(data: Uint8Array, fileName: string, hint = ''): Promise<Picture> {
+export async function convertPicture(data: Uint8Array, fileName: string, hint = '', tell?: Tell): Promise<Picture> {
   let mime = sniff(data, fileName, hint); if (mime === 'application/gzip') { data = await gunzip(data); mime = sniff(data, fileName.replace(/z$/i, '')); }
   const stem = fileName.replace(/\.\w+$/, '');
+  // Only pictures that the author adds are made smaller, never those of a paper that is opened.
+  if (tell && data.length >= LARGE && /^image\/(png|jpeg|gif|webp|bmp|avif|tiff)$/.test(mime)) {
+    tell({ start: fileName, size: data.length }); let img: HTMLImageElement | HTMLCanvasElement; if (mime === 'image/tiff') img = await fromTiff(data); else { const url = URL.createObjectURL(new Blob([data as BlobPart], { type: mime })); img = await decode(url).finally(() => setTimeout(() => URL.revokeObjectURL(url), 5000)); }
+    const wide = img instanceof HTMLImageElement ? img.naturalWidth : img.width, r = await shrinkDots(img, data.length); if (r) { tell({ name: fileName, how: 'photo', before: data.length, after: r.data.length, w: r.w, wide: wide > r.w ? wide : undefined }); return { ext: r.mime === 'image/jpeg' ? '.jpg' : '.png', ...r }; }
+    tell({ name: fileName, how: 'same', before: data.length, after: data.length, w: wide });
+  }
   switch (mime) {
     case 'application/pdf': { const r = await rasterPdf(data.slice(), 2100); return { ext: '.pdf', mime, data, w: r.c.width, h: r.c.height, preview: await encode(r.c) }; }
-    case 'image/svg+xml': return fromSvg(new TextDecoder().decode(data), { name: `${stem}.svg`, mime });
+    case 'image/svg+xml': return fromSvg(new TextDecoder().decode(data), { name: `${stem}.svg`, mime }, tell && { tell, name: fileName });
     case 'image/x-emf': case 'image/x-wmf': {
-      const svg = await metafileSvg(data);
+      if (tell && data.length >= LARGE_SVG) tell({ start: fileName, size: data.length }); const svg = await metafileSvg(data);
       if (!svg) throw new Error(`“${fileName}” uses drawing commands that could not be read. In PowerPoint or Visio, save it as SVG or PDF and add that.`);
-      return fromSvg(svg, { name: `${stem}${mime === 'image/x-emf' ? '.emf' : '.wmf'}`, mime, data });
+      return fromSvg(svg, { name: `${stem}${mime === 'image/x-emf' ? '.emf' : '.wmf'}`, mime, data }, tell && { tell, name: fileName });
     }
-    case 'image/tiff': {
-      const U = await import('utif2'); const buf = data.slice().buffer; const ifds = U.decode(buf); if (!ifds.length) throw new Error('This TIFF could not be read.'); const f = ifds.reduce((a, b) => ((b.t256 as number[])?.[0] > (a.t256 as number[])?.[0] ? b : a)); U.decodeImage(buf, f); const px = U.toRGBA8(f); const t = document.createElement('canvas'); t.width = f.width; t.height = f.height; t.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(px), f.width, f.height), 0, 0); const [c, g] = canvasOf(f.width, f.height); g.drawImage(t, 0, 0); return { ext: '.png', mime: 'image/png', data: await encode(c), w: c.width, h: c.height };
-    }
+    case 'image/tiff': { const c = await fromTiff(data); return { ext: '.png', mime: 'image/png', data: await encode(c), w: c.width, h: c.height }; }
     case 'image/png': case 'image/jpeg': case 'image/gif': case 'image/webp': case 'image/bmp': case 'image/avif': {
       const url = URL.createObjectURL(new Blob([data as BlobPart], { type: mime })); const img = await decode(url).finally(() => setTimeout(() => URL.revokeObjectURL(url), 5000)); const w = img.naturalWidth, h = img.naturalHeight;
       const j = mime === 'image/jpeg' ? jpegInfo(data) : null; const alpha = mime === 'image/png' && (data[25] === 4 || data[25] === 6 || findChunk(data, 'tRNS'));
@@ -51,6 +60,7 @@ export async function convertPicture(data: Uint8Array, fileName: string, hint = 
       const [c, g] = canvasOf(w, h); g.drawImage(img, 0, 0); return j ? { ext: '.jpg', mime, data: await encode(c, 'image/jpeg', 0.95), w, h } : { ext: '.png', mime: 'image/png', data: await encode(c), w, h };
     }
   }
+  if (/\.vsdx?m?$/i.test(fileName)) throw new Error(`“${fileName}” is a whole Visio file. In Visio, choose File > Save As and the type SVG, and add that file here. It stays a sharp drawing, however large it is.`);
   throw new Error(`“${fileName}” is not a picture this app can read. Use PNG, JPG, TIFF, SVG, EMF, WMF or PDF.`);
 }
 const findChunk = (d: Uint8Array, name: string) => { for (let i = 8; i + 8 < d.length;) { const n = String.fromCharCode(...d.subarray(i + 4, i + 8)); if (n === name) return true; if (n === 'IDAT') return false; i += 12 + new DataView(d.buffer, d.byteOffset + i, 4).getUint32(0); } return false; };
@@ -105,14 +115,26 @@ async function lightPhotos(el: SVGSVGElement): Promise<SVGSVGElement> {
   return copy;
 }
 
-async function fromSvg(src: string, orig: { name: string; mime: string; data?: Uint8Array }): Promise<Picture> {
-  const many = isBig(src), s = cleanSvg(src, many), text = new XMLSerializer().serializeToString(s.el); const scale = (px: number) => Math.min(Math.min(4300, Math.max(px, s.w)) / s.w, 6000 / s.h), k = scale(many ? 4300 : 2400);
+/** Large pictures inside a drawing are packed like large pictures of their own. */
+async function lighten(el: SVGSVGElement) {
+  for (const e of el.querySelectorAll('image')) { const h = e.getAttribute('href') ?? e.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? ''; if (!h.startsWith('data:image/') || h.length < LARGE_SVG) continue; const img = await decode(h).catch(() => null); if (!img || !(await opaque(img))) continue; const r = await shrinkDots(img, h.length * 0.75); if (!r) continue; e.removeAttributeNS('http://www.w3.org/1999/xlink', 'href'); e.setAttribute('href', `data:${r.mime};base64,${b64(r.data)}`); }
+}
+async function opaque(img: HTMLImageElement) { const k = Math.min(1, 1000 / img.naturalWidth), c = document.createElement('canvas'); c.width = big(img.naturalWidth * k); c.height = big(img.naturalHeight * k); const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(img, 0, 0, c.width, c.height); const d = g.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 255) return false; return true; }
+
+async function fromSvg(src: string, orig: { name: string; mime: string; data?: Uint8Array }, ask?: { tell: Tell; name: string }): Promise<Picture> {
+  // A drawing that the author adds is made smaller first. What the paper then holds is that smaller drawing.
+  const before = orig.data?.length ?? src.length, large = !!ask && (src.length >= LARGE_SVG || isBig(src)); let less = false;
+  if (large) { ask.tell({ start: ask.name, size: before }); const r = await shrinkDrawing(src); if (r) { src = r; less = true; if (orig.mime !== 'image/svg+xml') orig = { name: orig.name.replace(/\.\w+$/, '.svg'), mime: 'image/svg+xml' }; } }
+  const many = isBig(src), s = cleanSvg(src, many); if (large) { await lighten(s.el); if (!less) less = new XMLSerializer().serializeToString(s.el).length < src.length * 0.9; } const text = new XMLSerializer().serializeToString(s.el); const scale = (px: number) => Math.min(Math.min(4300, Math.max(px, s.w)) / s.w, 6000 / s.h), k = scale(many ? 4300 : 2400);
+  const said = (p: Picture): Picture => { if (large) ask.tell({ name: ask.name, how: p.ext === '.png' ? 'picture' : less ? 'vector' : 'same', before, after: p.ext === '.pdf' ? Math.max(p.data.length, p.orig?.data.length ?? 0) : p.data.length, w: p.w }); return p; };
   // The untouched source is drawn when it holds HTML labels, since the browser sets those exactly.
   let img: HTMLImageElement; try { img = await (many && !s.html ? decodeBlob(text) : decode(dataUrl(s.html ?? text))); } catch { img = await decode(dataUrl(text)); }
-  const [c, g] = canvasOf(s.w * k, s.h * k); g.drawImage(img, 0, 0, c.width, c.height); const png = await encode(c); if (many) { const d = orig.data ?? new TextEncoder().encode(s.html ?? text); return { ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, big: true, orig: d.length <= 1e7 ? { name: orig.name, mime: orig.mime, data: d } : undefined }; }
+  const [c, g] = canvasOf(s.w * k, s.h * k); g.drawImage(img, 0, 0, c.width, c.height); const png = await encode(c); if (many) { const d = orig.data ?? new TextEncoder().encode(s.html ?? text); return said({ ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, big: true, orig: d.length <= 1e7 ? { name: orig.name, mime: orig.mime, data: d } : undefined }); }
   const pdf = COVERED.test([...s.el.querySelectorAll('text')].map((t) => t.textContent).join('')) ? await toPdf(await lightPhotos(s.el), s.w, s.h).catch(() => null) : null; const same = pdf && (await alike(pdf, c, textAreas(s.el, s.w, s.h)).catch(() => false));
+  // Finer than the PDF can show: as sharp as print needs. Word still gets the drawing.
+  if (large && !same) { const z = scale(4300) / k; if (z > 1) { const [f, q] = canvasOf(c.width * z, c.height * z); q.drawImage(img, 0, 0, f.width, f.height); const keep = orig.data ?? new TextEncoder().encode(s.html ?? text); return said({ ext: '.png', mime: 'image/png', data: await encode(f), w: f.width, h: f.height, orig: { name: orig.name, mime: orig.mime, data: keep } }); } }
   const keep = orig.data ?? (same || !s.html ? new TextEncoder().encode(text) : undefined); const o = keep && { name: orig.name, mime: orig.mime, data: keep };
-  return same ? { ext: '.pdf', mime: 'application/pdf', data: pdf, w: c.width, h: c.height, preview: png, orig: o } : { ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, orig: o };
+  return said(same ? { ext: '.pdf', mime: 'application/pdf', data: pdf, w: c.width, h: c.height, preview: png, orig: o } : { ext: '.png', mime: 'image/png', data: png, w: c.width, h: c.height, orig: o });
 }
 const FONTS = ['sans-r', 'sans-b', 'sans-i', 'sans-z', 'serif-r', 'serif-b', 'serif-i', 'serif-z'];
 let fonts: Promise<[string, string][]> | null = null;

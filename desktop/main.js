@@ -97,8 +97,8 @@ const closeJobs = new Map();
 function askClose(w) { if (!closeJobs.has(w)) closeJobs.set(w, close(w).finally(() => closeJobs.delete(w))); return closeJobs.get(w); }
 /** Before the paper leaves the window: asks when its file does not have the newest words. False when the person wants to stay. */
 async function settled(w) {
-  const r = await ask(w, 'state', 15000); if (!real(w)) return true;
-  if (!r) { if (w.webContents.isCrashed()) return true; focus(w); const { response } = await dialog.showMessageBox(w, { type: 'warning', message: 'TexPaper does not answer in this window.', detail: 'It may still be busy. Words typed in the last seconds may not be stored yet.', buttons: ['Wait', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true }); return response === 1; }
+  const r = await ask(w, 'state', Number(process.env.EDITOR_PATIENCE) || 15000); if (!real(w)) return true;
+  if (!r) { if (w.webContents.isCrashed()) return true; focus(w); const { response } = await dialog.showMessageBox(w, { type: 'warning', message: 'TexPaper does not answer in this window.', detail: 'It may still be busy. Words typed in the last seconds may not be stored yet.', buttons: ['Wait', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true }); const s = wins.get(w); if (response === 1 && s) s.hung = true; return response === 1; }
   if (r.open) { focus(w); return false; }
   // For an update the paper comes back as it is, with the words that are not in its file yet, so there is nothing to ask.
   if (!r.lost && (!r.dirty || installing)) return true; focus(w);
@@ -110,7 +110,7 @@ async function settled(w) {
 async function close(w) {
   const s = wins.get(w); if (!real(w) || !s) return true; if (!(await settled(w))) { quitting = false; if (installing) { installing = null; try { unlinkSync(reopenFile()); } catch { /* not there */ } } return false; }
   if (!real(w)) return true; if (!w.isMinimized()) { const b = w.getNormalBounds(); try { writeFileSync(stateFile(), JSON.stringify({ width: b.width, height: b.height, max: w.isMaximized() })); } catch { /* the next start uses the usual size */ } }
-  s.closing = true; session.defaultSession.flushStorageData(); w.close(); return true;
+  s.closing = true; session.defaultSession.flushStorageData(); if (s.hung) /* It would wait for the page for ever. */ w.destroy(); else w.close(); return true;
 }
 app.on('before-quit', (e) => {
   if (![...wins.values()].some((s) => !s.closing)) return; e.preventDefault(); if (quitting) return; quitting = true;
@@ -138,11 +138,13 @@ handle('current', (w, id) => { const s = wins.get(w); if (s) s.id = id; const f 
 handle('leave', (w) => settled(w));
 /** The file of a paper that is not open here, if it is still there. */
 handle('filed', async (_w, id) => { const f = files.get(id); return f && await stat(f.path).then(() => true, () => false) ? { name: path.basename(f.path), sum: f.sum } : null; });
+/** What this app has written since it started. */
+const ours = new Set();
 handle('save', async (w, id, data, sum, name, as) => {
   const buf = Buffer.from(data); let f = files.get(id), p = as ? '' : f?.path ?? '', there = null; const now = () => readFile(p).then(hash, (e) => (e.code === 'ENOENT' ? '' : 'unreadable'));
   if (p) {
     there = await now();
-    if (there && there !== f.disk && there !== hash(buf)) { const { response } = await dialog.showMessageBox(w, { type: 'warning', message: `${path.basename(p)} was changed by someone else or another program.`, detail: 'Saving here replaces those changes.', buttons: ['Save as a new file…', 'Replace the file', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true }); if (response === 2) return null; if (response === 0) { p = ''; there = null; } }
+    if (there && there !== f.disk && there !== hash(buf)) { const { response } = await dialog.showMessageBox(w, { type: 'warning', message: ours.has(there) ? `${path.basename(p)} holds another version of this paper, which you saved here.` : `${path.basename(p)} was changed by someone else or another program.`, detail: ours.has(there) ? 'Saving replaces that version.' : 'Saving here replaces those changes.', buttons: ['Save as a new file…', 'Replace the file', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true }); if (response === 2) return null; if (response === 0) { p = ''; there = null; } }
   }
   if (!p) {
     const dir = f && (await stat(path.dirname(f.path)).catch(() => null)) ? path.dirname(f.path) : app.getPath('documents');
@@ -154,7 +156,7 @@ handle('save', async (w, id, data, sum, name, as) => {
   if (await stat(p).then((s) => !(s.mode & 0o222), () => false)) return { error: `${path.basename(p)} is read-only, so it was not saved. Save somewhere else, or remove the protection.` };
   const fresh = p !== f?.path; saving.add(id);
   // An agent may have written since the look above. Then the question comes first.
-  try { if (await oneAtATime(p, async () => { if (there !== null && await now() !== there) return true; await writeWhole(p, buf); await files.set(id, { path: p, sum, disk: hash(buf) }); return false; }, 15000)) return { changed: true }; } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; } finally { saving.delete(id); }
+  try { if (await oneAtATime(p, async () => { if (there !== null && await now() !== there) return true; await writeWhole(p, buf); ours.add(hash(buf)); await files.set(id, { path: p, sum, disk: hash(buf) }); return false; }, 15000)) return { changed: true }; } catch (e) { note(`save ${e.code}`); return { error: trouble(e, p) }; } finally { saving.delete(id); }
   app.addRecentDocument(p); w.setTitle(`${path.basename(p)} - ${app.name}`); return { name: path.basename(p), folder: path.dirname(p), sum, fresh, again: there === '' };
 });
 // An AI agent, a colleague or a sync program may write the file while the paper is open.

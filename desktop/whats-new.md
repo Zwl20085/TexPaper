@@ -7,3 +7,16 @@
 - After "Don't save", the file opens as it was saved, and the words you turned down are one click away.
 - An update, closing and two windows no longer lose words when the disk is full. Save as does not write over a file that is open in another window, and a read-only file stays as it is.
 - Closing waits when a box, such as the equation box, still holds text that is not in the paper, and Ctrl+S says so.
+
+New since 0.3.1 as well, if you skipped 0.3.2:
+
+- **Second screen**, above the LaTeX page or in the View tab, puts the finished pages in a window of their own. On two screens it opens on the other one.
+- **AI agents** such as Claude Code can now read, change, check and export your papers. Their edits arrive as tracked changes. File > Connect an AI agent… shows how. Nothing connects unless you set it up.
+- When another program changes the file of an open paper, its changes come in and your own unsaved ones stay. The app asks only when both changed the same place.
+- In Word files of a book, the contents list no longer lists itself.
+- Ctrl+S during Save as goes to the new file.
+- **Spoken comments**: Review > Record comments records your voice while you read, with what you point at. Save, send the `.texpaper` file, and the author hears it while the page follows. Both of you need this version. Nothing is uploaded.
+- **Tables and figures** are on the Home tab, with rows and columns added the way Word does it.
+- The top bar says whether the newest words are in the file, or only kept in the app.
+- A new version shows while it downloads. A word added to the dictionary counts in every open window.
+- Fixed: tables with one column and merged cells, and heading cells with two lines, lost text when a paper was opened again. Files saved before are whole: open them with this version.

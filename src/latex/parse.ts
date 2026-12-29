@@ -61,7 +61,7 @@ const IGNORED = new Set(['centering', 'noindent', 'indent', 'small', 'footnotesi
 const IGNORED_ARG = new Set(['vspace', 'hspace', 'vskip', 'pagestyle', 'thispagestyle', 'bibliographystyle', 'label', 'pagenumbering', 'IEEEoverridecommandlockouts', 'enlargethispage', 'hyphenation']);
 
 export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNode[] {
-  const out: PMNode[] = []; let buf = '', cur = marks, i = 0; const s = src;
+  const out: PMNode[] = []; let buf = '', cur = marks, i = 0, brk: Mark | null = null; const s = src;
   const flush = () => { if (buf) out.push(schema.text(buf, cur)); buf = ''; };
   const push = (n: PMNode) => { flush(); out.push(cur.length && n.type !== N.hard_break ? n.mark(cur) : n); };
   const sub = (t: string, m: readonly Mark[]) => { flush(); out.push(...inlineFromLatex(t, m)); };
@@ -84,7 +84,7 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
     const m = /^\\([a-zA-Z@]+\*?|[\s\S])/.exec(s.slice(i, i + 64)); if (!m) { i++; continue; }
     const cmd = m[1], word = /^[a-zA-Z]/.test(cmd); const at = i; i += m[0].length; if (word) { while (s[i] === ' ' || s[i] === '\n') i++; }
     const spaced = word && i > at + m[0].length;
-    if (cmd === '\\') { const [, e] = opt(s, i); i = e; if (s[i] === '*') i++; push(N.hard_break.create()); i = skip(s, i); if (s.startsWith('{}', i)) i += 2; continue; }
+    if (cmd === '\\') { const [, e] = opt(s, i); i = e; if (s[i] === '*') i++; push(brk ? N.hard_break.create(null, null, [...cur.filter((m) => m.type !== brk!.type), brk]) : N.hard_break.create()); brk = null; i = skip(s, i); if (s.startsWith('{}', i)) i += 2; continue; }
     if (cmd === '(') { const e = s.indexOf('\\)', i); const end = e < 0 ? s.length : e; push(N.inline_math.create({ latex: mathSrc(s.slice(i, end)) })); i = end + 2; continue; }
     if ('{}$&#%_'.includes(cmd)) { buf += cmd; continue; }
     if (cmd === ',' || cmd === ';' || cmd === ':') { buf += '\u2009'; continue; }
@@ -108,7 +108,8 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
     if (cmd === 'textcolor') { const [mode, e0] = opt(s, i); const [col, e1] = arg(s, e0); const [g, e] = arg(s, e1); const k = colorMark(mode, col); sub(g, k ? k.addToSet(cur) : cur); i = e; continue; }
     if (cmd === 'color') { const [mode, e0] = opt(s, i); const [col, e] = arg(s, e0); flush(); const k = colorMark(mode, col); if (k) cur = k.addToSet(cur); i = e; continue; }
     if (cmd === 'shortstart') { if (s.startsWith('{}', i)) i += 2; continue; }
-    if (cmd === 'IEEEPARstart') { const [a, e1] = arg(s, i); const [b, e] = arg(s, e1); sub(a + b, cur); i = e; continue; }
+    if (cmd === 'IEEEPARstart') { const [a, e1] = arg(s, i); const [b, e] = arg(s, e1); const f = /^\\fsize\{[\d.]+\}\{/.exec(b || s.slice(e)); if (f) { sub(`${f[0]}${a}}`, cur); sub(b, cur); } else sub(a + b, cur); i = e; continue; }
+    if (cmd === 'tcbr') { const [k, e1] = arg(s, i); const [au, e2] = arg(s, e1); const [date, e] = arg(s, e2); i = e; brk = (k === 'del' ? M.del : M.ins).create(changeOf(k, au, date)); continue; }
     if (cmd === 'ensuremath') {
       const [g, e] = arg(s, i); const w = /^\\([a-zA-Z]+)$/.exec(g.trim())?.[1]; i = e;
       if (g === '-') buf += '−'; else if (w && w in mathChars) buf += mathChars[w]; else push(N.inline_math.create({ latex: g })); continue;

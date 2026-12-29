@@ -67,6 +67,7 @@ const FEATURES: [RegExp, string][] = [
 \DeclareRobustCommand{\tcdel}[3]{{\color{red}\sout{#3}}}
 \DeclareRobustCommand{\tcdelx}[3]{{\color{red}\sout{\mbox{#3}}}}
 \providecommand{\tcpar}[3]{}
+\providecommand{\tcbr}[3]{}
 \providecommand{\tcblock}[3]{}
 \providecommand{\tcrow}[3]{\noalign{}}`],
 ];

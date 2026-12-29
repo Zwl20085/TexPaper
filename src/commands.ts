@@ -35,7 +35,8 @@ const splitBib: Command = (state, dispatch) => {
 
 /** Enter in a heading, with Word's numbering in mind: before the text it makes room for a new heading above, after a lettered heading comes the next letter, and an empty heading turns into text. */
 const headingEnter: Command = (state, dispatch) => {
-  const { $from, empty } = state.selection, p = $from.parent; if (p.type !== N.heading || !empty) return false; const id = newId('sec');
+  const { $from, empty } = state.selection, p = $from.parent; if (p.type !== N.heading || !empty) return false; const id = newId('sec'), no = sentence(state);
+  if (no) { if (dispatch) { const tr = backToText(state, no); dispatch(tr.split(tr.selection.from).scrollIntoView()); } return true; }
   if (!p.content.size) return setBlockType(N.paragraph)(state, dispatch);
   if (!$from.parentOffset) { dispatch?.(state.tr.insert($from.before(), N.heading.create({ ...p.attrs, id, tc: null })).scrollIntoView()); return true; }
   if ($from.parentOffset < p.content.size || p.attrs.style !== 'num' || p.attrs.level < 2) return false;
@@ -146,11 +147,18 @@ export const keys = (ui: Record<string, () => void>): Record<string, Command> =>
 /** Whether AutoCorrect works while typing. */
 export const auto = { on: () => false };
 const inP = (s: EditorState) => s.selection.$from.parent.type === N.paragraph && s.selection.$from.depth === 1 && inBody(s);
+/** The letter that the next heading of this level gets; "A. Smith" further down is a name. */
+const nextLetter = (s: EditorState) => { const at = s.selection.$from.before(); let k = 0; s.doc.forEach((n, p) => { if (p < at && n.type === N.heading) { if (n.attrs.level === 1) k = 0; else if (n.attrs.level === 2 && n.attrs.style === 'num') k++; } }); return String.fromCharCode(65 + k); };
+/** Headings made from typed numbers, with that number. One that turns out to be a sentence becomes text again. */
+const made = new Map<string, string>();
+const sentence = (s: EditorState): string | null => { const p = s.selection.$from.parent; if (p.type !== N.heading) return null; const no = made.get(p.attrs.id); return no && /\p{Ll}.*[.?!:]$|^.{100,}/u.test(p.textContent) ? no : null; };
+const backToText = (s: EditorState, no: string) => { const { $from } = s.selection; made.delete($from.parent.attrs.id); return s.tr.setBlockType($from.start(), $from.start(), N.paragraph).insertText(no, $from.start()); };
 /** A number typed by hand before a title makes a heading, which then numbers itself. */
 const inH = (s: EditorState) => s.selection.$from.parent.type === N.heading && s.selection.$from.parent.attrs.style === 'num';
-const numbered = (level: number, only?: (s: EditorState) => boolean) => (s: EditorState, _m: RegExpMatchArray, a: number, b: number) => (auto.on() && inH(s) ? s.tr.setNodeMarkup(s.selection.$from.before(), null, { ...s.selection.$from.parent.attrs, level }).delete(a, b) : !auto.on() || !inP(s) || only && !only(s) ? null : s.tr.delete(a, b).setBlockType(a, a, N.heading, { level, id: newId('sec'), style: 'num' }));
+const numbered = (level: number, only?: (s: EditorState, m: RegExpMatchArray) => boolean) => (s: EditorState, m: RegExpMatchArray, a: number, b: number) => { const id = newId('sec'); const r = (auto.on() && inH(s) ? s.tr.setNodeMarkup(s.selection.$from.before(), null, { ...s.selection.$from.parent.attrs, level }).delete(a, b) : !auto.on() || !inP(s) || only && !only(s, m) ? null : s.tr.delete(a, b).setBlockType(a, a, N.heading, { level, id, style: 'num' })); if (r && !inH(s)) made.set(id, m[0]); return r; };
 const after = (s: EditorState) => { const { $from } = s.selection, b = s.doc.resolve($from.before()).nodeBefore; return b?.type === N.heading ? b.attrs.level as number : 0; };
 export const rules = inputRules({ rules: [
+  new InputRule(/[.?!:]\s$/, (s, m) => { const no = sentence(s); return no ? backToText(s, no).insertText(m[0].slice(-1)) : null; }),
   new InputRule(/(?:^|[^\p{L}\p{N}\\’'-])(\p{L}{3,})([\s.,;:)])$/u, (s, m, _a, b) => {
     if (!auto.on()) return null; const w = m[1], low = w.toLowerCase(); let to = Object.hasOwn(TYPOS, low) && !/[A-Z].*[A-Z]/.test(w) ? TYPOS[low] : ''; if (to && /^[A-Z]/.test(w)) to = to[0].toUpperCase() + to.slice(1);
     if (!to && /^(THis|THe|THat|THese|THen|WHen|WHere|WIth|FOr|ANd|FRom|WE)$/.test(w)) to = w[0] + w.slice(1).toLowerCase(); if (!to || s.selection.$from.parent.type === N.bibitem || M.code.isInSet(s.selection.$from.marks())) return null;
@@ -158,7 +166,7 @@ export const rules = inputRules({ rules: [
   }),
   // A caption numbers itself, so a number typed out of habit goes.
   new InputRule(/^(?:Fig(?:ure|\.)?|Table)\s*(?:\d+|[IVX]+)\s*[.:]\s$/i, (s, _m, a, b) => (s.selection.$from.parent.type === N.caption ? s.tr.delete(a, b) : null)),
-  new InputRule(/^(?:I|II|III|IV|V|VI|VII|VIII|IX|X)\. $/, numbered(1)), new InputRule(/^[A-H]\. $/, numbered(2, (s) => { let any = false; s.doc.forEach((n) => { any ||= n.type === N.heading; }); return any; })), new InputRule(/^\d\) $/, numbered(3, (s) => after(s) === 2)), new InputRule(/^[a-h]\) $/, numbered(4, (s) => after(s) === 3)),
+  new InputRule(/^(?:I|II|III|IV|V|VI|VII|VIII|IX|X)\. $/, numbered(1)), new InputRule(/^[A-H]\. $/, numbered(2, (s, m) => { let any = false; s.doc.forEach((n) => { any ||= n.type === N.heading; }); return any && m[0][0] === nextLetter(s); })), new InputRule(/^\d\) $/, numbered(3, (s) => after(s) === 2)), new InputRule(/^[a-h]\) $/, numbered(4, (s) => after(s) === 3)),
   new InputRule(/(?:^|[\s({[“‘—–\ufffc])"$/, (s, _m, _a, b) => s.tr.insertText('“', b)), new InputRule(/"$/, '”'),
   new InputRule(/(?:^|[\s({[“])'$/, (s, _m, _a, b) => s.tr.insertText('‘', b)), new InputRule(/'$/, '’'),
   new InputRule(/–-$/, '—'), new InputRule(/--$/, '–'),
@@ -186,14 +194,15 @@ function recase(t: string, k: Case, start: boolean): string {
   let first = start; return t.replace(/[\p{L}\p{N}’']+/gu, (w) => { const r = /\p{Lu}.*\p{Lu}/u.test(w.slice(1)) || /^\p{Lu}{2,4}$/u.test(w) && t !== t.toUpperCase() ? w : !first && SMALL.test(w) ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase(); first = false; return r; });
 }
 /** The selection, or the word at the cursor. */
-export function reach(state: EditorState): [number, number] { const { from, to, empty, $from } = state.selection; if (!empty || !$from.parent.isTextblock) return [from, to]; const t = $from.parent.textBetween(0, $from.parent.content.size, undefined, '\ufffc'); let a = $from.parentOffset, b = a; while (a > 0 && /[\p{L}\p{N}’'-]/u.test(t[a - 1])) a--; while (b < t.length && /[\p{L}\p{N}’'-]/u.test(t[b])) b++; return [$from.start() + a, $from.start() + b]; }
+export function reach(state: EditorState): [number, number] { const { from, to, empty, $from } = state.selection; if (!empty || !$from.parent.isTextblock) return [from, to]; const t = $from.parent.textBetween(0, $from.parent.content.size, undefined, '\ufffc'); let a = $from.parentOffset, b = a; const p = $from.parent, gone = (i: number) => { const n = p.nodeAt(i); return !!n && !!M.del.isInSet(n.marks); }; while (a > 0 && !gone(a - 1) && /[\p{L}\p{N}’'-]/u.test(t[a - 1])) a--; while (b < t.length && !gone(b) && /[\p{L}\p{N}’'-]/u.test(t[b])) b++; return [$from.start() + a, $from.start() + b]; }
 export const changeCase = (k: Case): Command => (state, dispatch) => {
   const [from, to] = reach(state); if (from === to) return false; if (!dispatch) return true; const jobs: [number, number, PMNode][] = []; let last: PMNode | null = null, start = true;
-  state.doc.nodesBetween(from, to, (n, p, parent) => { if (!n.isText || !parent) return true; if (parent !== last) { last = parent; start = true; } const a = Math.max(from, p), b = Math.min(to, p + n.nodeSize), t = n.text!.slice(a - p, b - p), r = recase(t, k, start); if (/\p{L}/u.test(t)) start = false; if (r !== t) jobs.push([a, b, state.schema.text(r, n.marks)]); return false; });
+  state.doc.nodesBetween(from, to, (n, p, parent) => { if (!n.isText || !parent) return true; if (M.del.isInSet(n.marks)) return false; if (parent !== last) { last = parent; start = true; } const a = Math.max(from, p), b = Math.min(to, p + n.nodeSize), t = n.text!.slice(a - p, b - p), r = recase(t, k, start); if (/\p{L}/u.test(t)) start = false; if (r !== t) jobs.push([a, b, state.schema.text(r, n.marks)]); return false; });
   const tr = state.tr; for (const [a, b, n] of jobs.reverse()) tr.replaceWith(a, b, n); if (tr.docChanged) { const m = tr.mapping; if (!state.selection.empty) tr.setSelection(TextSelection.create(tr.doc, m.map(from, -1), m.map(to, 1))); else tr.setSelection(TextSelection.create(tr.doc, Math.min(state.selection.from, tr.doc.content.size))); dispatch(tr); } return true;
 };
+const live = (d: PMNode, a: number, b: number) => { let t = ''; d.nodesBetween(a, b, (n, p) => { if (n.isText && !M.del.isInSet(n.marks)) t += n.text!.slice(Math.max(0, a - p), b - p) + ' '; }); return t; };
 /** Shift+F3, as in Word: small letters, Capitals, ALL CAPITALS. */
-export const cycleCase: Command = (state, dispatch) => { const [a, b] = reach(state), t = state.doc.textBetween(a, b, ' '); if (!/\p{L}/u.test(t)) return false; return changeCase(t === t.toUpperCase() ? 'lower' : t === t.toLowerCase() ? 'title' : 'upper')(state, dispatch); };
+export const cycleCase: Command = (state, dispatch) => { const [a, b] = reach(state), t = live(state.doc, a, b); if (!/\p{L}/u.test(t)) return false; return changeCase(t === t.toUpperCase() ? 'lower' : t === t.toLowerCase() ? 'title' : 'upper')(state, dispatch); };
 export interface FontFormat { face: 'serif' | 'sans' | 'mono'; size: number; bold: boolean; italic: boolean; underline: boolean; strike: boolean; caps: '' | 'all' | 'small'; script: '' | 'sup' | 'sub'; color: string }
 export function fontOf(state: EditorState): FontFormat {
   const { empty, from, to, $from } = state.selection; let ms = state.storedMarks ?? $from.marks(); if (!empty) { let got = false; state.doc.nodesBetween(from, to, (n) => { if (n.isInline && !got) { ms = n.marks; got = true; } return !got; }); }

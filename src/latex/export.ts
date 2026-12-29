@@ -68,7 +68,9 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     return '';
   }
   function leaf(n: PMNode, first: boolean): string {
-    let s = atom(n, first); if (!s || n.type.name === 'hard_break') return s;
+    let s = atom(n, first); if (!s) return s;
+    // A tracked line break keeps its author in front of it.
+    if (n.type.name === 'hard_break') { const c = n.marks.find((m) => /^(ins|del)$/.test(m.type.name)); return c && !late && !opts.final ? `\\tcbr{${c.type.name}}${who(c.attrs as Change)}${s}` : s; }
     const own = n.marks.filter((m) => LEAF.has(m.type.name)).sort((a, b) => ORDER.indexOf(b.type.name) - ORDER.indexOf(a.type.name)); const x = n.isText ? '' : 'x';
     for (const m of own) {
       if (m.type.name === 'allcaps') { if (n.isText) s = `\\MakeUppercase{${s}}`; }
@@ -221,7 +223,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     let s = inline(n, false, true); const a = n.attrs; if (!s) { if (opts.final && a.tc?.kind === 'del') return ''; s = '\\emptyline'; } const cap = pos >= 0 && pos === capAt ? dropCapOf(n) : null;
     if (cap && n.firstChild!.marks.every((m) => m.type.name === 'size')) {
       const word = esc(n.firstChild!.text!.slice(0, 1 + cap.rest.length));
-      const sized = /^\\fsize\{[\d.]+\}\{/.exec(s)?.[0] ?? ''; if (sized && s.startsWith(sized + word)) s = `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${cap.upper ? esc(cap.rest) : ''}}${sized}${s.slice(sized.length + (cap.upper ? word : esc(n.firstChild!.text![0])).length)}`; else if (s.startsWith(word)) s = cap.upper && cap.rest ? `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${esc(cap.rest)}}${s.slice(word.length)}` : `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{}${s.slice(esc(n.firstChild!.text![0]).length)}`;
+      const sized = /^\\fsize\{[\d.]+\}\{/.exec(s)?.[0] ?? ''; if (sized && s.startsWith(sized + word)) s = `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${cap.upper && cap.rest ? `${sized}${esc(cap.rest)}}` : ''}}${sized}${s.slice(sized.length + (cap.upper ? word : esc(n.firstChild!.text![0])).length)}`; else if (s.startsWith(word)) s = cap.upper && cap.rest ? `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{${esc(cap.rest)}}${s.slice(word.length)}` : `\\IEEEPARstart{${esc(n.firstChild!.text![0])}}{}${s.slice(esc(n.firstChild!.text![0]).length)}`;
     }
     if (a.tc && s) s += `\\tcpar${change(n)}`;
     if (cap && n.textContent.length + n.childCount * 3 < 90) s += '\\shortstart{}';

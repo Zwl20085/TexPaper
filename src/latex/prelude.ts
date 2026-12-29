@@ -125,7 +125,9 @@ ${keep}`;
 }
 
 export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) => string): string {
-  const extra = slim(l), pre = (doc.attrs.preamble as string).trim(), book = l.look === 'book', heads = book ? '' : headers(doc, l, esc); const all = body + pre + heads;
+  const extra: Record<string, unknown> = slim(l), pre = (doc.attrs.preamble as string).trim(), book = l.look === 'book', heads = book ? '' : headers(doc, l, esc); const all = body + pre + heads;
+  // A book prints no journal line; what the paper had is kept here, for turning it back into one.
+  const line = [doc.attrs.journal, doc.attrs.issue, doc.attrs.running] as string[]; if (book && line.some(Boolean)) extra.paperHead = line;
   const alg = [/\\begin\{algorithm\*?\}/.test(body) && !/\{[^}]*\balgorithm(2e)?\b[^}]*\}/.test(pre) && 'algorithm', /\\begin\{algorithmic\}/.test(body) && !/algorithmic|algpseudocode|algcompatible|algorithm2e/.test(pre) && (/\\(State|If|For|While|Function|Procedure|Require|Ensure)\b/.test(body) ? 'algpseudocode' : 'algorithmic')].filter(Boolean).map((p) => `\\usepackage{${p}}\n`).join('');
   const compat = Object.entries(COMPAT).filter(([k, v]) => v && new RegExp(`\\\\${k}(?![a-zA-Z])`).test(body)).map(([k, v]) => `\\providecommand{\\${k}}{${v}}\n`).join('');
   return BASE + FEATURES.filter(([re]) => re.test(all)).map(([, t]) => t + '\n').join('') + symbols(all)

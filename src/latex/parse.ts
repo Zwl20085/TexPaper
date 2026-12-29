@@ -306,6 +306,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   author = author.replace(/\\IEEEauthorblockN\s*\{/g, '{').replace(/\\IEEEauthorblockA\s*\{/g, '{');
   const mb = book ? null : /\\markboth\s*\{/.exec(full); let journal = '', issue = '', running = '';
   if (mb) { const [a, e] = group(full, mb.index + mb[0].length - 1); ({ journal, issue } = splitJournal(plainFromLatex(a))); running = plainFromLatex(arg(full, e)[0]); if (running === plainFromLatex(a)) running = ''; }
+  const kept = book && paperHead(pre); if (kept) [journal, issue, running] = kept;
   const envOf = (name: string) => new RegExp(`\\\\begin\\{${name}\\}([\\s\\S]*?)\\\\end\\{${name}\\}`).exec(body);
   const abs = envOf('abstract'), kw = envOf('IEEEkeywords') ?? envOf('keywords');
   for (const m of [abs, kw]) if (m) body = body.replace(m[0], '\n\n');
@@ -417,6 +418,10 @@ function splitItems(s: string): string[] {
   const out: string[] = []; let d = 0, start = -1; const re = /\\(begin|end|item)\b(\s*\[[^\]]*\])?/g; let m: RegExpExecArray | null;
   while ((m = re.exec(s))) { if (m[1] === 'begin') d++; else if (m[1] === 'end') d--; else if (!d) { if (start >= 0) out.push(s.slice(start, m.index)); start = re.lastIndex; } }
   if (start >= 0) out.push(s.slice(start)); return out;
+}
+/** The journal line and running header that a book keeps from when it was a paper; see prelude.ts. */
+function paperHead(pre: string): string[] | null {
+  try { const v = (JSON.parse(/^% paper-editor: (\{.*\})$/m.exec(pre)?.[1] ?? '{}') as { paperHead?: unknown }).paperHead; return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'string') ? v as string[] : null; } catch { return null; }
 }
 /** Page setup from our own comment, or guessed from the class of someone else's paper. */
 function readSetup(pre: string): Partial<Layout> {

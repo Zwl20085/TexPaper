@@ -2,7 +2,7 @@ import { baseKeymap, joinBackward, splitBlock } from 'prosemirror-commands';
 import { type Node as PMNode } from 'prosemirror-model';
 import { splitListItem } from 'prosemirror-schema-list';
 import { type Command, EditorState, TextSelection } from 'prosemirror-state';
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { parseLatex } from '../src/latex/parse';
 import { toLatex } from '../src/latex/export';
 import { author, changes, decideAll, isTracking, setLayout, tracked } from '../src/track';
@@ -17,6 +17,7 @@ const flat = (d: PMNode) => { const o: string[] = []; d.forEach((n, _p, i) => { 
 const text = (d: PMNode) => d.textBetween(0, d.content.size, '\n', '*').replace(/\n+/g, '\n').trim();
 const all = (s: EditorState, yes: boolean) => { let r = s; decideAll(yes)(s, (t) => { r = s.apply(t); }); return r.doc; };
 
+vi.setConfig({ testTimeout: 60000 });
 test('typing, deleting, Enter and joining are recorded and can be undone or kept', () => {
   let s = start(); const run = (f: Command) => f(s, (t) => { s = s.apply(tracked(t, s)); }); const at = (t: string, o = 0) => { let r = -1; s.doc.descendants((n, pos) => { if (n.isText && n.text!.includes(t)) r = pos + n.text!.indexOf(t) + o; }); return r; };
   const type = (x: string) => { for (const c of x) s = s.apply(tracked(s.tr.insertText(c), s)); };

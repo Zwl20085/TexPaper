@@ -21,7 +21,7 @@ const markOf = (c: Change) => M[c.kind].create({ author: c.author, date: c.date 
 const mine = (marks: readonly Mark[]) => marks.some((m) => m.type === M.ins && m.attrs.author === me());
 const minePos = (n: PMNode) => n.attrs.tc?.kind === 'ins' && n.attrs.tc.author === me();
 /** The spot where the next text block starts, when it can be joined to the one ending at `end`. */
-function nextText(doc: PMNode, end: number): number {
+export function nextText(doc: PMNode, end: number): number {
   let $p = doc.resolve(end); while ($p.depth && $p.pos === $p.end()) $p = doc.resolve($p.after()); let p = $p.pos, n = $p.nodeAfter; while (n && !n.isTextblock && n.firstChild && /list/.test(n.type.name)) { p++; n = n.firstChild; }
   return n?.isTextblock && ENDS.has(n.type.name) ? p + 1 : -1;
 }

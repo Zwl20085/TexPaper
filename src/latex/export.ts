@@ -12,6 +12,9 @@ const COLUMN = 252, PAGE = 516;
 const ORDER = ['strong', 'em', 'sup', 'sub', 'code', 'revised', 'size', 'ins', 'del', 'underline'];
 const LEAF = new Set(['ins', 'del', 'underline']);
 
+/** Characters that LaTeX would act on cannot stay in a key. */
+const citeKey = (k: string) => k.replace(/[\\{}%#~^$&,\s]+/g, '-');
+
 export interface LatexResult { tex: string; unsupported: string[]; /** Top-level node positions by output line. */ lines: [number, number][] }
 export interface LatexOptions { numbering?: Numbering; /** Blocks replaced by a marked box, because LaTeX rejected them. */ skip?: Set<number>; /** Show the paper with all tracked changes accepted. */ final?: boolean }
 
@@ -41,7 +44,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       case 'text': return esc(n.text!);
       case 'hard_break': return `${first ? '\\leavevmode' : ''}${late ? '\\protect' : ''}\\\\{}`;
       case 'inline_math': { const l = math(n.attrs.latex); return l ? `$${wrapAlign(l)}$` : ''; }
-      case 'citation': { const ids = n.attrs.ids.filter((i: string) => targets.has(i)); return ids.length ? `\\cite{${ids.join(',')}}` : `\\lostcite{${n.attrs.ids.join(',')}}`; }
+      case 'citation': { const ids = n.attrs.ids.filter((i: string) => targets.has(i)); return ids.length ? `\\cite{${ids.map(citeKey).join(',')}}` : `\\lostcite{${n.attrs.ids.map(citeKey).join(',')}}`; }
       case 'crossref': {
         const t = targets.get(n.attrs.target); if (!t) return `\\lostref{${n.attrs.target}}`;
         if (t.kind === 'eq') return n.attrs.bare ? `\\ref{${n.attrs.target}}` : `\\eqref{${n.attrs.target}}`;
@@ -108,6 +111,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   function lines(cell: PMNode): string[] {
     const out: string[] = [];
     cell.forEach((p) => { let from = 0; const cut = (to: number) => out.push(inline(p.cut(from, to)) + (to === p.content.size && p.attrs.tc && p !== cell.lastChild && !opts.final ? `\\tcpar${change(p)}` : '')); p.forEach((c, o) => { if (c.type.name === 'hard_break') { cut(o); from = o + 1; } }); cut(p.content.size); });
+    if (cell.children.some((p) => p.attrs.tc) && !opts.final) return out;
     while (out.length > 1 && !out.at(-1)) out.pop(); while (out.length > 1 && !out[0]) out.shift();
     return out;
   }
@@ -239,7 +243,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     if (i < 5) return;
     if (n.type.name === 'bibliography') {
       if (!n.childCount) return;
-      const items: string[] = []; n.forEach((b) => items.push(`\\bibitem{${b.attrs.id}}\n${inline(b)}`));
+      const items: string[] = []; n.forEach((b) => items.push(`\\bibitem{${citeKey(b.attrs.id)}}\n${inline(b)}`));
       push(`\\begin{thebibliography}{${'9'.repeat(String(n.childCount).length)}}\n${items.join('\n\n')}\n\\end{thebibliography}\n`, o);
     } else if (n.type.name === 'biography') {
       const env = n.attrs.photo ? 'IEEEbiography' : 'IEEEbiographynophoto';

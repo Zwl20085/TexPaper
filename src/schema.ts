@@ -176,7 +176,7 @@ const marks: Record<string, MarkSpec> = {
   revised: { parseDOM: [{ tag: 'span.revised' }], toDOM: () => ['span', { class: 'revised' }, 0] },
   size: {
     attrs: { pt: {} }, parseDOM: [{ tag: 'span[data-pt]', getAttrs: (d) => ({ pt: Number((d as HTMLElement).dataset.pt) }) }],
-    toDOM: (m) => ['span', { 'data-pt': m.attrs.pt, style: `font-size:${m.attrs.pt / 10}em` }, 0],
+    toDOM: (m) => ['span', { 'data-pt': m.attrs.pt, style: `font-size:calc(${m.attrs.pt} * var(--pt, 1pt))` }, 0],
   },
   ins: change('ins'), del: change('del'),
 };

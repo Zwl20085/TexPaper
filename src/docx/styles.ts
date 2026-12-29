@@ -3,7 +3,7 @@ export const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 const style = (id: string, name: string, ppr: string, rpr: string, o: { based?: string; next?: string; q?: boolean; link?: string } = {}) =>
-  `<w:style w:type="paragraph" ${['Title', 'Header', 'Footer', 'FootnoteText', 'ListParagraph'].includes(id) || id.startsWith('Heading') ? '' : 'w:customStyle="1" '}w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${o.based ?? 'Normal'}"/>${o.next ? `<w:next w:val="${o.next}"/>` : ''}${o.q === false ? '' : '<w:qFormat/>'}<w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
+  `<w:style w:type="paragraph" ${['Title', 'Header', 'Footer', 'FootnoteText', 'ListParagraph'].includes(id) || id.startsWith('Heading') ? '' : 'w:customStyle="1" '}w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="${o.based ?? 'Normal'}"/>${o.next ? `<w:next w:val="${o.next}"/>` : ''}${o.q === false ? '' : '<w:qFormat/>'}<w:pPr>${/^(Title|Authors|Heading|TableTitle|TableText|SubCaption|ReferenceHead)/.test(id) ? ppr.replace('<w:spacing', '<w:suppressAutoHyphens/><w:spacing') : ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
 const sp = (before: number, after: number, line = 240, rule = 'auto') => `<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="${rule}"/>`;
 const sz = (half: number) => `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`;
 const jc = (v: string) => `<w:jc w:val="${v}"/>`;
@@ -22,8 +22,8 @@ export const STYLES = (look: string, line: number) => { const ff = look === 'iee
   + style('Text', 'Text', '<w:widowControl w:val="0"/>' + sp(0, 0, L) + '<w:ind w:firstLine="202"/>' + jc('both'), '')
   + style('Heading1', 'heading 1', '<w:keepNext/>' + numPr(0, 1) + sp(240, 80) + jc('center') + '<w:outlineLvl w:val="0"/>', ff + '<w:smallCaps/>' + blue + '<w:kern w:val="28"/>', { next: 'Text' })
   + style('Heading2', 'heading 2', '<w:keepNext/>' + numPr(1, 1) + sp(120, 60) + '<w:outlineLvl w:val="1"/>', ff + '<w:i/><w:iCs/>', { next: 'Text' })
-  + style('Heading3', 'heading 3', '<w:keepNext/>' + numPr(2, 1) + sp(0, 0) + '<w:outlineLvl w:val="2"/>', '<w:i/><w:iCs/>', { next: 'Text' })
-  + style('Heading4', 'heading 4', '<w:keepNext/>' + numPr(3, 1) + sp(0, 0) + '<w:outlineLvl w:val="3"/>', '<w:i/><w:iCs/>', { next: 'Text' })
+  + style('Heading3', 'heading 3', '<w:keepNext/>' + numPr(2, 1) + sp(0, 0) + jc('both') + '<w:outlineLvl w:val="2"/>', '<w:i/><w:iCs/>', { next: 'Text' })
+  + style('Heading4', 'heading 4', '<w:keepNext/>' + numPr(3, 1) + sp(0, 0) + jc('both') + '<w:outlineLvl w:val="3"/>', '<w:i/><w:iCs/>', { next: 'Text' })
   + style('Equation', 'Equation', '<w:widowControl w:val="0"/>' + sp(60, 60) + jc('center'), '', { next: 'Text' })
   + style('Figure', 'Figure', '<w:keepNext/>' + sp(120, 60) + jc('center'), '', { next: 'FigureCaption' })
   + style('SubCaption', 'Sub Caption', '<w:keepNext/>' + sp(0, 40) + jc('center'), sz(16), { next: 'FigureCaption' })
@@ -46,7 +46,7 @@ export const NUMBERING = (nums: string) => `${HEAD}<w:numbering ${NS}>`
   + `<w:abstractNum w:abstractNumId="2"><w:multiLevelType w:val="singleLevel"/>${lvl(0, 'decimal', '[%1]', 360, 360, '<w:pStyle w:val="References"/>')}</w:abstractNum>`
   + `<w:abstractNum w:abstractNumId="3"><w:multiLevelType w:val="hybridMultilevel"/>${['•', '–', '•'].map((b, i) => lvl(i, 'bullet', b, 360 * (i + 1), 200, '', '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>')).join('')}</w:abstractNum>`
   + `<w:abstractNum w:abstractNumId="4"><w:multiLevelType w:val="hybridMultilevel"/>${lvl(0, 'decimal', '%1)', 360, 240)}${lvl(1, 'lowerLetter', '%2)', 720, 240)}${lvl(2, 'lowerRoman', '%3)', 1080, 240)}</w:abstractNum>`
-  + `<w:abstractNum w:abstractNumId="5"><w:multiLevelType w:val="multilevel"/>${lvl(0, 'upperLetter', 'Appendix %1', 0, 0, '', '', 'nothing')}${lvl(1, 'upperLetter', '%2.', 0, 0, '', '', 'space')}${lvl(2, 'decimal', '%3)', 0, -202, '', '', 'space')}${lvl(3, 'lowerLetter', '%4)', 0, -404, '', '', 'space')}</w:abstractNum>`
+  + `<w:abstractNum w:abstractNumId="5"><w:multiLevelType w:val="multilevel"/>${lvl(0, 'upperLetter', 'Appendix %1', 0, 0, '', '<w:smallCaps/>', 'nothing')}${lvl(1, 'upperLetter', '%2.', 0, 0, '', '', 'space')}${lvl(2, 'decimal', '%3)', 0, -202, '', '', 'space')}${lvl(3, 'lowerLetter', '%4)', 0, -404, '', '', 'space')}</w:abstractNum>`
   + `<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num><w:num w:numId="3"><w:abstractNumId w:val="5"/></w:num>${nums}</w:numbering>`;
 
 export const SETTINGS = (tracking: boolean) => `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/>${tracking ? '<w:trackRevisions/>' : ''}<w:autoHyphenation/><w:hyphenationZone w:val="202"/><w:doNotHyphenateCaps/><w:evenAndOddHeaders/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:defJc m:val="centerGroup"/></m:mathPr></w:settings>`;

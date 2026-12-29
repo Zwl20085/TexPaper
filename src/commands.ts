@@ -6,6 +6,10 @@ import { addRowAfter, goToNextCell, isInTable } from 'prosemirror-tables';
 import type { Node as PMNode, NodeType } from 'prosemirror-model';
 import { InputRule, inputRules, wrappingInputRule } from 'prosemirror-inputrules';
 import { schema, newId } from './schema';
+import { nextText } from './track';
+import { GREEK_NAMES, mathChars } from './latex/chars';
+import { layoutTable } from './latex/tableLayout';
+import type { ParaFormat } from './layout';
 
 const N = schema.nodes, M = schema.marks;
 
@@ -87,16 +91,26 @@ export function enclosing(state: EditorState, ...types: NodeType[]): { node: PMN
 export const setAttr = (name: string, value: unknown, ...types: NodeType[]): Command => (state, dispatch) => { const e = enclosing(state, ...types); if (!e) return false; dispatch?.(state.tr.setNodeAttribute(e.pos, name, value)); return true; };
 export const removeBlock = (...types: NodeType[]): Command => (state, dispatch) => { const e = enclosing(state, ...types); if (!e) return false; dispatch?.(state.tr.delete(e.pos, e.pos + e.node.nodeSize).scrollIntoView()); return true; };
 
+/** Delete at the end of a paragraph or heading takes in the first list item after it, as Word does. */
+const joinList: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection; if (!empty || $from.parentOffset < $from.parent.content.size || ![N.paragraph, N.heading].includes($from.parent.type)) return false; const next = state.doc.resolve($from.after()).nodeAfter; if (next?.isTextblock || next && !/_list$/.test(next.type.name) || !next && $from.depth === 1) return false; for (let d = $from.depth; d > 0; d--) if (/^table_|thanks/.test($from.node(d).type.name)) return false;
+  const to = nextText(state.doc, $from.after()); if (to < 0) return false; dispatch?.(state.tr.delete($from.pos, to).scrollIntoView()); return true;
+};
+/** Backspace at the start of a paragraph after a list joins the last item, as Word does. */
+const joinItem: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection; if (!empty || $from.parentOffset || $from.depth !== 1 || $from.parent.type !== N.paragraph) return false; let n = state.doc.resolve($from.before()).nodeBefore, p = $from.before(); if (!n || !/_list$/.test(n.type.name)) return false;
+  while (n && !n.isTextblock && n.lastChild) { p--; n = n.lastChild; } if (n?.type !== N.paragraph) return false; if (!dispatch) return true; const full = $from.parent.content.size > 0, tr = full ? state.tr.delete(p - 1, $from.pos) : state.tr.delete($from.before(), $from.after()); dispatch((full ? tr : tr.setSelection(TextSelection.create(tr.doc, p - 1))).scrollIntoView()); return true;
+};
 /** Tab in the last cell adds a row, as in Word. */
 const newRow: Command = (state, dispatch, view) => { if (!isInTable(state)) return false; addRowAfter(state, dispatch); if (view && dispatch) goToNextCell(1)(view.state, dispatch); return true; };
 export const keys = (ui: Record<string, () => void>): Record<string, Command> => {
   const call = (n: string): Command => () => { ui[n](); return true; };
   return {
-    'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo, 'Mod-b': toggleMark(M.strong), 'Mod-i': toggleMark(M.em), 'Mod-u': toggleMark(M.underline), 'Mod-=': toggleMark(M.sub), 'Mod-Shift-=': toggleMark(M.sup), 'Mod-Shift-+': toggleMark(M.sup), 'Mod-Space': clearFormat,
+    'Mod-z': undo, 'Mod-y': redo, 'Shift-Mod-z': redo, 'Mod-b': toggleMark(M.strong), 'Mod-i': toggleMark(M.em), 'Mod-u': toggleMark(M.underline), 'Mod-=': toggleMark(M.sub), 'Mod-Shift-=': toggleMark(M.sup), 'Mod-Shift-+': toggleMark(M.sup), 'Mod-Space': clearFormat, 'Mod-]': growSize(1), 'Mod-[': growSize(-1), 'Mod-Shift->': growSize(1), 'Mod-Shift-<': growSize(-1), 'Mod-Shift-.': growSize(1), 'Mod-Shift-,': growSize(-1), 'Mod-l': alignText('left'), 'Mod-e': alignText('center'), 'Mod-r': alignText('right'), 'Mod-j': alignText('justify'),
     'Mod-Alt-1': setStyle('h1'), 'Mod-Alt-2': setStyle('h2'), 'Mod-Alt-3': setStyle('h3'), 'Mod-Alt-0': setStyle('body'), 'Mod-Shift-n': setStyle('body'), 'Mod-Shift-l': toggleList(N.bullet_list),
     'Alt-=': call('inlineMath'), 'Mod-Shift-e': call('equation'), 'Mod-s': call('save'), 'Mod-o': call('open'), 'Mod-f': call('find'), 'Mod-h': call('find'), 'Mod-Shift-c': call('cite'), 'Mod-Shift-r': call('xref'), 'Mod-Alt-t': call('track'),
     Tab: chainCommands(goToNextCell(1), newRow, (s, d) => { let k = 0; for (let i = s.selection.$from.depth; i > 0; i--) if (s.selection.$from.node(i).type === N.list_item) k++; return k >= 4 || sinkListItem(N.list_item)(s, d); }, (s, d) => { if (s.selection.$from.parent.type.name.match(/title|authors|abstract|keywords|bio_name/)) return nextField(s, d); return true; }), 'Shift-Tab': chainCommands(goToNextCell(-1), liftListItem(N.list_item), () => true),
-    Enter: chainCommands(nextField, splitBib, splitListItem(N.list_item), liftListItem(N.list_item), baseKeymap.Enter), 'Shift-Enter': (s, d) => { if (!s.selection.$from.parent.inlineContent) return false; d?.(s.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView()); return true; }, 'Mod-a': selectAll,
+    Delete: joinList, Backspace: joinItem, Enter: chainCommands(nextField, splitBib, splitListItem(N.list_item), liftListItem(N.list_item), baseKeymap.Enter), 'Shift-Enter': (s, d) => { if (!s.selection.$from.parent.inlineContent) return false; d?.(s.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView()); return true; }, 'Mod-a': selectAll,
   };
 };
 
@@ -104,7 +118,40 @@ export const rules = inputRules({ rules: [
   new InputRule(/(?:^|[\s({[“‘—–\ufffc])"$/, (s, _m, _a, b) => s.tr.insertText('“', b)), new InputRule(/"$/, '”'),
   new InputRule(/(?:^|[\s({[“])'$/, (s, _m, _a, b) => s.tr.insertText('‘', b)), new InputRule(/'$/, '’'),
   new InputRule(/–-$/, '—'), new InputRule(/--$/, '–'),
+  // \alpha and a space give a plain Greek letter in the text font, as many authors like it.
+  new InputRule(/\\([A-Za-z]+)([\s,.;:)\]=/-])$/, (s, m, a, b) => { const c = GREEK_NAMES[m[1]] ?? mathChars[m[1]]; return c ? s.tr.insertText(c + m[2], a, b) : null; }),
   // Typing $x^2$ makes an inline equation, for people who know LaTeX.
   new InputRule(/\$([^$\s](?:[^$]*[^$\s\\])?)\$$/, (s, m, a, b) => s.tr.replaceWith(a, b, N.inline_math.create({ latex: m[1] }))),
   wrappingInputRule(/^\s*[-*•]\s$/, N.bullet_list), wrappingInputRule(/^\s*1[.)]\s$/, N.ordered_list),
 ] });
+
+// ---------- sizes, spacing, tables ----------
+const BASE_SIZE: Record<string, number> = { title: 24, authors: 11, abstract: 9, keywords: 9, caption: 8, bibitem: 8, bio_name: 8, bio_text: 8 };
+function baseSize(state: EditorState): number { const { $from } = state.selection; for (let d = $from.depth; d > 0; d--) { const n = $from.node(d); if (n.type === N.table_block && $from.parent.type !== N.caption) return n.attrs.size; if (n.type === N.thanks) return 8; } return BASE_SIZE[$from.parent.type.name] ?? 10; }
+export function fontSize(state: EditorState): number { const { from, to, empty, $from } = state.selection; let m = M.size.isInSet(state.storedMarks ?? $from.marks()); if (!empty) { m = undefined; let first = true; state.doc.nodesBetween(from, to, (n) => { if (n.isText && first) { m = M.size.isInSet(n.marks); first = false; } }); } return m?.attrs.pt ?? baseSize(state); }
+export const setSize = (pt: number): Command => (state, dispatch) => {
+  const { from, to, empty } = state.selection, base = baseSize(state); if (!state.selection.$from.parent.inlineContent && empty) return false; if (!dispatch) return true;
+  if (empty) dispatch(pt === base ? state.tr.removeStoredMark(M.size) : state.tr.addStoredMark(M.size.create({ pt }))); else { let tr = state.tr.removeMark(from, to, M.size); if (pt !== base) tr = tr.addMark(from, to, M.size.create({ pt })); dispatch(tr); } return true;
+};
+export const SIZES = [6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24];
+export const growSize = (d: 1 | -1): Command => (state, dispatch) => { const s = fontSize(state), next = d > 0 ? SIZES.find((x) => x > s) : SIZES.findLast((x) => x < s); return next ? setSize(next)(state, dispatch) : false; };
+
+/** The body paragraphs in the selection. Text in cells and front matter keeps the journal's format. */
+export function paragraphs(state: EditorState): number[] { const out: number[] = []; const { from, to } = state.selection; state.doc.nodesBetween(from, to, (n, p, parent) => { if (n.type === N.table_block || n.type === N.thanks) return false; if (n.type === N.paragraph && parent?.type.name !== 'thanks') out.push(p); return !n.isTextblock; }); return out; }
+export const setPara = (attrs: Partial<ParaFormat>): Command => (state, dispatch) => { const l = paragraphs(state); if (!l.length) return false; if (dispatch) { let tr = state.tr; for (const p of l) for (const [k, v] of Object.entries(attrs)) if (state.doc.nodeAt(p)!.attrs[k] !== v) tr = tr.setNodeAttribute(p, k, v); if (tr.docChanged) dispatch(tr); } return true; };
+export const paraOf = (state: EditorState): ParaFormat | null => { const p = paragraphs(state)[0]; return p === undefined ? null : state.doc.nodeAt(p)!.attrs as ParaFormat; };
+export const alignText = (a: 'left' | 'center' | 'right' | 'justify'): Command => (state, dispatch) => (isInTable(state) ? a !== 'justify' && setAlign(a)(state, dispatch) : setPara({ align: a === 'justify' ? null : a })(state, dispatch));
+export const alignOf = (state: EditorState): string => { const c = enclosing(state, N.table_cell, N.table_header); return c ? c.node.attrs.align : paraOf(state)?.align ?? (paraOf(state) ? 'justify' : ''); };
+
+const NUMERIC = /^[+\-−–±<>≤≥~≈]?\s*\d[\d,]*(\.\d+)?\s*(%|°C?|[kKmMµnpGT]?(V|A|W|Hz|Ω|H|F|s|m|g|J|N)|×.*|[a-zµ]{0,3}\d?)?$/;
+/** One click for a tidy table: numbers on the decimal point, words on the left, short entries centred, and a width that fits. */
+export const autoAlign: Command = (state, dispatch) => {
+  const e = enclosing(state, N.table_block); if (!e) return false; if (!dispatch) return true; const table = e.node.child(1), at = e.pos + 1 + e.node.child(0).nodeSize + 1; const g = layoutTable(table, 252, e.node.attrs.size, 'content'); let tr = state.tr;
+  const where = new Map<PMNode, number>(); table.forEach((row, ro) => row.forEach((c, co) => { where.set(c, at + ro + 1 + co); }));
+  for (let c = 0; c < g.cols; c++) {
+    const body = g.cells.filter((x) => x.col === c && x.cs === 1 && x.row >= g.headerRows), texts = body.map((x) => x.node.textContent.trim()).filter((t) => t && !/^[-–—]+$|^n\/?a$/i.test(t)); const num = texts.length > 0 && texts.every((t) => NUMERIC.test(t)), long = texts.some((t) => t.length > 22), points = new Set(texts.map((t) => /\.(\d+)/.exec(t)?.[1].length ?? 0));
+    const al = num ? (points.size > 1 || new Set(texts.map((t) => t.replace(/\D.*$/, '').length)).size > 1 ? 'decimal' : 'center') : long || c === 0 && g.cols > 1 && texts.length > 1 ? 'left' : 'center';
+    for (const x of g.cells.filter((x) => x.col === c && x.cs === 1)) { const want = x.row < g.headerRows ? (al === 'left' ? 'left' : 'center') : al; if (x.align !== want) tr = tr.setNodeAttribute(where.get(x.node)!, 'align', want); }
+  }
+  const crowded = !!g.widths, wide = crowded && g.natural.reduce((a, b) => a + b, 0) > 252 * 1.35; if (wide !== e.node.attrs.wide && (wide || !crowded)) tr = tr.setNodeAttribute(e.pos, 'wide', wide); if (tr.docChanged) dispatch(tr); return true;
+};

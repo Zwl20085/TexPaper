@@ -1,4 +1,5 @@
 import type { Node as PMNode } from 'prosemirror-model';
+import type { ParaFormat } from '../layout';
 import type { Numbering } from '../numbering';
 import { refText } from '../numbering';
 import { renderMath } from '../math';
@@ -68,13 +69,13 @@ export async function citeDialog(doc: PMNode, num: Numbering, selected: string[]
   return out;
 }
 
-export async function xrefDialog(num: Numbering): Promise<{ target: string; bare: boolean } | null> {
-  let out: { target: string; bare: boolean } | null = null;
+export async function xrefDialog(num: Numbering, subs: Map<string, string[]> = new Map()): Promise<{ target: string; bare: boolean; sub: string } | null> {
+  let out: { target: string; bare: boolean; sub: string } | null = null;
   await modal('Cross-reference', (close) => {
     const kinds = [['fig', 'Figures'], ['tab', 'Tables'], ['eq', 'Equations'], ['sec', 'Sections']] as const; const bare = h('input', { type: 'checkbox' }); const list = h('div', { class: 'picklist' });
     for (const [k, name] of kinds) {
       const it = [...num.targets].filter(([, t]) => t.kind === k); if (!it.length) continue; list.append(h('h3', {}, name));
-      for (const [id, t] of it) { const text = h('span', {}); if (k === 'eq') text.innerHTML = renderMath(t.text, false); else text.textContent = t.text || '(no caption)'; list.append(h('button', { type: 'button', class: 'pick', onclick: () => { out = { target: id, bare: bare.checked }; close(); } }, h('b', {}, refText(t, false)), text)); }
+      for (const [id, t] of it) { const text = h('span', {}); if (k === 'eq') text.innerHTML = renderMath(t.text, false); else text.textContent = t.text || '(no caption)'; list.append(h('button', { type: 'button', class: 'pick', onclick: () => { out = { target: id, bare: bare.checked, sub: '' }; close(); } }, h('b', {}, refText(t, false)), text)); (subs.get(id) ?? []).forEach((s, i) => { const l = String.fromCharCode(97 + i); list.append(h('button', { type: 'button', class: 'pick subpick', onclick: () => { out = { target: id, bare: bare.checked, sub: l }; close(); } }, h('b', {}, `${refText(t, false)}(${l})`), h('span', {}, s || '(no caption)'))); }); }
     }
     if (!list.children.length) list.append(h('p', { class: 'hint' }, 'Add a figure, table, numbered equation or heading first.'));
     return { body: [list, h('div', { class: 'checks' }, h('label', {}, bare, ' Number only'))], actions: [plain('Cancel', close)] };
@@ -88,6 +89,19 @@ export async function infoDialog(attrs: Record<string, string>): Promise<Record<
     const f = (k: string, label: string, ph = '') => { const i = h('input', { value: attrs[k], placeholder: ph }); return { k, i, row: h('label', { class: 'field' }, label, i) }; };
     const fs = [f('journal', 'Journal name in the page header'), f('issue', 'Volume line', 'VOL. XX, NO. X, XXXX 2026'), f('running', 'Header on odd pages', 'AUTHOR et al.: SHORT TITLE')]; const pre = h('textarea', { rows: 6, spellcheck: false, value: attrs.preamble });
     return { body: [...fs.map((x) => x.row), h('details', { open: !!attrs.preamble }, h('summary', {}, 'Extra LaTeX preamble (macros and packages)'), pre)], actions: [plain('Cancel', close), primary('Save', () => { out = { preamble: pre.value }; for (const x of fs) out[x.k] = x.i.value.trim(); close(); })] };
+  });
+  return out;
+}
+/** Word's Paragraph dialog, with the settings that matter in a paper. Empty means the journal's own format. */
+export async function paraDialog(p: ParaFormat): Promise<ParaFormat | null> {
+  let out: ParaFormat | null = null;
+  await modal('Paragraph', (close) => {
+    const sel = (label: string, v: string, o: [string, string][]) => { const s = h('select', {}, ...o.map(([k, l]) => h('option', { value: k }, l))); s.value = v; return { s, row: h('label', { class: 'field pf2' }, h('span', {}, label), s) }; };
+    const pt = (label: string, v: number | null, ph: string) => { const i = h('input', { type: 'number', min: 0, max: 200, step: 0.5, value: v ?? '', placeholder: ph }); return { i, row: h('label', { class: 'field pf2' }, h('span', {}, label), i, h('span', {}, 'pt')) }; };
+    const exact = !!p.line && /pt$/.test(p.line); const al = sel('Alignment', p.align ?? '', [['', 'Justified (journal)'], ['left', 'Left'], ['center', 'Centered'], ['right', 'Right']]); const ln = sel('Line spacing', exact ? 'exact' : p.line ?? '', [['', 'Single (journal)'], ['1.15', '1.15'], ['1.5', '1.5 lines'], ['2', 'Double'], ['exact', 'Exactly']]); if (p.line && !exact && ln.s.value !== p.line) { ln.s.append(h('option', { value: p.line }, p.line)); ln.s.value = p.line; }
+    const at = pt('At', exact ? parseFloat(p.line!) : null, '12'); at.row.hidden = !exact; ln.s.onchange = () => { at.row.hidden = ln.s.value !== 'exact'; }; const before = pt('Before', p.before, '0'), after = pt('After', p.after, '0'), ind = pt('First line indent', p.indent, 'journal');
+    const n = (i: HTMLInputElement) => { const v = parseFloat(i.value); return Number.isFinite(v) ? Math.min(200, Math.max(0, v)) : null; };
+    return { body: [al.row, ind.row, before.row, after.row, ln.row, at.row, h('p', { class: 'hint' }, 'IEEE sets these for you. Leave a field empty to keep the journal’s value.')], actions: [plain('Journal format', () => { out = { align: null, line: null, before: null, after: null, indent: null }; close(); }), plain('Cancel', close), primary('OK', () => { out = { align: (al.s.value || null) as ParaFormat['align'], line: ln.s.value === 'exact' ? `${n(at.i) || 12}pt` : ln.s.value || null, before: n(before.i), after: n(after.i), indent: n(ind.i) }; close(); })] };
   });
   return out;
 }

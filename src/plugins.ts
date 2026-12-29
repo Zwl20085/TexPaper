@@ -5,6 +5,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { Fragment } from 'prosemirror-model';
 import { citeText, computeNumbering, dropCapOf, dropCapPos, isContinuation, refText, type Numbering } from './numbering';
 import { schema, newId } from './schema';
+import { decimalPads, layoutTable } from './latex/tableLayout';
 
 interface NumState { num: Numbering; deco: DecorationSet; struct: string }
 export const numberingKey = new PluginKey<NumState>('numbering');
@@ -165,3 +166,13 @@ function gapPara(v: EditorView): boolean {
   const s = v.state, g = s.selection; if (!(g instanceof GapCursor)) return false; const p = g.from, $p = s.doc.resolve(p), n = schema.nodes.paragraph; if (!$p.parent.canReplaceWith($p.index(), $p.index(), n)) return false;
   const tr = s.tr.insert(p, n.create()); v.dispatch(tr.setSelection(TextSelection.create(tr.doc, p + 1))); return v.state.selection instanceof TextSelection;
 }
+
+/** Invisible digits before and after a number, so a column lines up on the decimal point here as in the PDF. */
+const padded = new WeakMap<PMNode, [number, string, string][]>();
+function padsOf(table: PMNode): [number, string, string][] {
+  let l = padded.get(table); if (l) return l; l = []; let any = false; table.descendants((n) => { if (n.attrs.align === 'decimal') any = true; return !any && !n.isTextblock; });
+  if (any) { const pads = decimalPads(layoutTable(table, 516).cells); table.forEach((row, ro) => row.forEach((c, co) => { const p = pads.get(c); if (p && (p[0] || p[1])) l!.push([ro + 1 + co + 1, ...p]); })); } padded.set(table, l); return l;
+}
+const decimalDeco = (doc: PMNode) => { const d: Decoration[] = []; doc.forEach((n, p) => { if (n.type.name !== 'table_block') return; const at = p + 1 + n.child(0).nodeSize + 1; for (const [o, l, r] of padsOf(n.child(1))) { const q = at + o, x = doc.nodeAt(q); if (x) d.push(Decoration.node(q, q + x.nodeSize, { 'data-pl': l, 'data-pr': r })); } }); return DecorationSet.create(doc, d); };
+const decKey = new PluginKey<DecorationSet>('decimals');
+export const decimals = new Plugin<DecorationSet>({ key: decKey, state: { init: (_c, s) => decimalDeco(s.doc), apply: (tr, old) => (tr.docChanged ? decimalDeco(tr.doc) : old) }, props: { decorations: (s) => decKey.getState(s) } });

@@ -3,7 +3,7 @@ import type { IconNode } from 'lucide';
 import { h, icon } from './dom';
 
 export interface Item { label: string; icon?: IconNode; text?: string; tip?: string; big?: boolean; run: (el: HTMLElement) => void; active?: (s: EditorState) => boolean; enabled?: (s: EditorState) => boolean; cls?: string }
-export type Entry = Item | { select: [string, string][]; value: (s: EditorState) => string; run: (v: string) => void; label: string } | { gallery: { id: string; label: string; cls: string }[]; value: (s: EditorState) => string; run: (v: string) => void } | 'break';
+export type Entry = Item | { select: [string, string][]; value: (s: EditorState) => string; run: (v: string) => void; label: string; /** Sits in a row of small buttons. */ inline?: boolean; enabled?: (s: EditorState) => boolean } | { gallery: { id: string; label: string; cls: string }[]; value: (s: EditorState) => string; run: (v: string) => void } | 'break';
 export interface Group { name: string; items: Entry[] }
 export interface Tab { id: string; name: string; groups: Group[]; when?: (s: EditorState) => boolean }
 
@@ -24,7 +24,7 @@ export class Ribbon {
     const cols: HTMLElement[] = []; let small: HTMLElement | null = null;
     for (const it of items) {
       if (it === 'break') { small = null; continue; }
-      if ('select' in it) { const s = h('select', { 'aria-label': it.label, onchange: () => it.run(s.value) }, ...it.select.map(([v, l]) => h('option', { value: v }, l))); this.upd.push({ tab, f: (st) => { const v = it.value(st); if (s.value !== v) s.value = v; } }); cols.push(h('div', { class: 'small' }, s)); continue; }
+      if ('select' in it) { const s = h('select', { 'aria-label': it.label, title: it.label, onchange: () => it.run(s.value) }, ...it.select.map(([v, l]) => h('option', { value: v }, l))); this.upd.push({ tab, f: (st) => { const v = it.value(st); if (s.value !== v) { if (v && ![...s.options].some((o) => o.value === v)) s.append(h('option', { value: v }, v)); s.value = v; } if (it.enabled) s.disabled = !it.enabled(st); } }); if (it.inline) { if (!small) { small = h('div', { class: 'small' }); cols.push(small); } small.append(s); continue; } cols.push(h('div', { class: 'small' }, s)); continue; }
       if ('gallery' in it) { const g = h('div', { class: 'gallery' }); for (const x of it.gallery) { const b = h('button', { type: 'button', class: `sty ${x.cls}`, title: x.label, onclick: () => it.run(x.id) }, x.label); g.append(b); this.upd.push({ tab, f: (st) => b.classList.toggle('on', it.value(st) === x.id) }); } cols.push(g); continue; }
       const b: HTMLButtonElement = h('button', { type: 'button', class: `${it.big ? 'big' : 'sm'} ${it.cls ?? ''}`, title: it.tip ?? it.label, 'aria-label': it.label, onclick: () => it.run(b) }, it.icon && icon(it.icon, it.big ? 26 : 17), it.text ? h('span', { class: 'tx' }, it.text) : it.big && h('span', {}, it.label));
       if (it.active || it.enabled) this.upd.push({ tab, f: (st) => { if (it.active) { const a = it.active(st); b.classList.toggle('on', a); b.setAttribute('aria-pressed', String(a)); } if (it.enabled) b.disabled = !it.enabled(st); } });

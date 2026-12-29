@@ -29,6 +29,8 @@ export const deletePaper = async (id: string) => { await tx('readwrite', 'papers
 export const addHistory = (id: string, at: string, l: string) => tx('readwrite', 'history', (s) => s.put(l, key(id, at)));
 export async function historyOf(id: string): Promise<[string, string][]> { const [k, v] = await Promise.all([tx<IDBValidKey[]>('readonly', 'history', (s) => s.getAllKeys(range(id))), tx<string[]>('readonly', 'history', (s) => s.getAll(range(id)))]); return k.slice(0, v.length).map((x, i) => [String(x), v[i]]); }
 export const dropHistory = (id: string, before: string) => tx('readwrite', 'history', (s) => s.delete(IDBKeyRange.bound(`${id}/`, before, false, true)));
+/** Every picture a paper has held, also those deleted from it since. */
+export const picturesOf = (id: string) => tx<Asset[]>('readonly', 'files', (s) => s.getAll(range(id)));
 export const getSetting = <T>(k: string) => tx<T | undefined>('readonly', 'settings', (s) => s.get(k));
 export const setSetting = (k: string, v: unknown) => tx('readwrite', 'settings', (s) => (v === undefined ? s.delete(k) : s.put(v, k)) as IDBRequest<unknown>);
 /** Finds a picture in any stored paper, for figures copied from one paper to another. */

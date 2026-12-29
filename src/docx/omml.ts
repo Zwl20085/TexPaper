@@ -16,7 +16,7 @@ const VARIANT: Record<string, Style> = {
 const run = (t: string, s: Style) => t ? `<m:r><m:rPr>${s.nor ? '<m:nor/>' : `${s.scr ? `<m:scr m:val="${s.scr}"/>` : ''}<m:sty m:val="${s.sty ?? 'i'}"/>`}</m:rPr>${FONT}<m:t xml:space="preserve">${X(t)}</m:t></m:r>` : '';
 
 const kids = (e: Element) => [...e.children].filter((c) => c.localName !== 'annotation');
-const text = (e: Element | undefined) => (e?.textContent ?? '').replace(/[\u2061-\u2064\u200b]/g, '');
+const text = (e: Element | undefined) => (e?.textContent ?? '').replace(/^\u2223$/, '|').replace(/[\u2061-\u2064\u200b]/g, '');
 /** Unwraps single-child mrow/mstyle so operators are recognised. */
 function core(e: Element | undefined): Element | undefined {
   while (e && ['mrow', 'mstyle', 'mpadded', 'semantics'].includes(e.localName) && kids(e).length === 1) e = kids(e)[0];
@@ -53,11 +53,12 @@ function seq(list: Element[]): string {
   return out;
 }
 function fenced(list: Element[]): string | null {
-  const a = core(list[0]), z = core(list.at(-1)); const f = (e?: Element) => e?.localName === 'mo' && e.getAttribute('fence') === 'true';
-  if (list.length < 2 || !f(a) || !f(z)) return null;
+  const a = core(list[0]), z = core(list.at(-1)); const f = (e?: Element) => e?.localName === 'mo' && e.getAttribute('fence') === 'true' && !e.hasAttribute('minsize');
+  // KaTeX leaves out the empty side of \\left. and of cases.
+  const L = f(a), R = f(z) && list.length > 1; if (list.length < 2 || !L && !R) return null;
   const parts: Element[][] = [[]]; let sep = '';
-  for (const e of list.slice(1, -1)) if (f(core(e)) && core(e)!.getAttribute('lspace') === '0.05em' && '|∣/'.includes(text(e))) { sep = text(e); parts.push([]); } else parts.at(-1)!.push(e);
-  return E('d', `<m:dPr><m:begChr m:val="${X(text(a))}"/>${sep ? `<m:sepChr m:val="${X(sep)}"/>` : ''}<m:endChr m:val="${X(text(z))}"/>${CTRL}</m:dPr>${parts.map((p) => E('e', seq(p))).join('')}`);
+  for (const e of list.slice(L ? 1 : 0, R ? -1 : undefined)) if (f(core(e)) && core(e)!.getAttribute('lspace') === '0.05em' && '|∣/'.includes(text(e))) { sep = text(e); parts.push([]); } else parts.at(-1)!.push(e);
+  return E('d', `<m:dPr><m:begChr m:val="${L ? X(text(a)) : ''}"/>${sep ? `<m:sepChr m:val="${X(sep)}"/>` : ''}<m:endChr m:val="${R ? X(text(z)) : ''}"/>${CTRL}</m:dPr>${parts.map((p) => E('e', seq(p))).join('')}`);
 }
 const ACC: Record<string, string> = { '^': '\u0302', '\u02c6': '\u0302', '~': '\u0303', '\u02dc': '\u0303', '\u02d9': '\u0307', '\u00a8': '\u0308', '\u20d7': '\u20d7', '→': '\u20d7', '\u02c7': '\u030c', '\u02d8': '\u0306', '`': '\u0300', '\u02ca': '\u0301', '\u02cb': '\u0300', '\u00b4': '\u0301', '\u02da': '\u030a', '\u20db': '\u20db', '...': '\u20db' };
 const BAR = new Set(['ˉ', '¯', '‾', '―', '_', '\u2015', '\u0332', '\u0305']);
@@ -98,7 +99,7 @@ function conv(e: Element | undefined): string {
       const tight = parseFloat(e.getAttribute('columnspacing') ?? '1') < 0.5;
       const cols = Array.from({ length: n }, (_, i) => `<m:mc><m:mcPr><m:count m:val="1"/><m:mcJc m:val="${al[i] || al.at(-1) || 'center'}"/></m:mcPr></m:mc>`).join('');
       return E('m', `<m:mPr><m:plcHide m:val="1"/>${tight ? '<m:cGpRule m:val="3"/><m:cGp m:val="0"/>' : ''}<m:mcs>${cols}</m:mcs>${CTRL}</m:mPr>`
-        + rows.map((r) => E('mr', Array.from({ length: n }, (_, i) => E('e', r[i] ? seq(kids(r[i])) : '')).join(''))).join(''));
+        + rows.map((r) => E('mr', Array.from({ length: n }, (_, i) => E('e', r[i] ? cell(r[i]) : '')).join(''))).join(''));
     }
     case 'mphantom': return '';
     case 'menclose': if (/strike/.test(e.getAttribute('notation') ?? '')) { const nt = e.getAttribute('notation')!; return E('borderBox', `<m:borderBoxPr>${['Top', 'Bot', 'Left', 'Right'].map((x) => `<m:hide${x} m:val="1"/>`).join('')}${/updiagonal/.test(nt) ? '<m:strikeBLTR m:val="1"/>' : ''}${/downdiagonal/.test(nt) ? '<m:strikeTLBR m:val="1"/>' : ''}${CTRL}</m:borderBoxPr>` + E('e', seq(k))); }
@@ -106,6 +107,9 @@ function conv(e: Element | undefined): string {
     default: return fenced(k) ?? seq(k);
   }
 }
+
+/** A cell that starts with a relation gets an empty left side, or Word sets no space before it. */
+function cell(e: Element): string { let l = core(e.children[0]), all = l && ['mrow', 'mstyle'].includes(l.localName) ? kids(l) : [...e.children]; all = all.filter((x) => x.localName !== 'mrow' || kids(x).length); l = core(all[0]); return (!text(e) || l?.localName === 'mo' && STOP.test(text(l)) ? run('\u200b', { sty: 'p' }) : '') + seq(kids(e)); }
 
 /** LaTeX → native Word equation. Throws when the LaTeX itself is invalid. */
 export function latexToOmml(latex: string, display: boolean, macros: Record<string, string> = {}): string {

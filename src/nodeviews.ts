@@ -32,11 +32,12 @@ export function nodeViews(assets: Assets, onEditMath: (pos: number) => void, onE
       if (!imgs.length) { const m = el('div', 'missing'); m.textContent = 'No picture yet. Use Figure → Add picture.'; this.pics.append(m); }
     }
     resize(e: PointerEvent, i: number, box: HTMLElement, h: HTMLElement) {
-      e.preventDefault(); e.stopPropagation(); h.setPointerCapture(e.pointerId); const full = this.pics.getBoundingClientRect().width, w0 = box.getBoundingClientRect().width, x0 = e.clientX; let w = w0 / full;
-      const move = (ev: PointerEvent) => { w = Math.min(1, Math.max(0.1, (w0 + (ev.clientX - x0) * 2) / full)); w = Math.round(w * 100) / 100; box.style.width = `${w * 100}%`; };
+      e.preventDefault(); e.stopPropagation(); h.setPointerCapture(e.pointerId); const full = this.pics.getBoundingClientRect().width, w0 = box.getBoundingClientRect().width, x0 = e.clientX; let w = w0 / full, wide = this.node.attrs.wide as boolean; const wide0 = wide, ratio = 516 / 252;
+      // Dragged past the column, a figure takes both columns; made small again, it goes back into one.
+      const move = (ev: PointerEvent) => { const raw = (w0 + (ev.clientX - x0) * 2) / full; wide = this.node.attrs.images.length > 1 ? wide0 : wide0 ? raw > 0.42 : raw > 1.12; w = Math.max(0.1, Math.min(1, wide === wide0 ? raw : wide ? raw / ratio : raw * ratio)); w = Math.round(w * 100) / 100; box.style.width = wide && !wide0 ? '100%' : `${w * 100}%`; this.dom.classList.toggle('flip', wide !== wide0); this.dom.dataset.flip = wide ? 'Release to span both columns' : 'Release to fit one column'; };
       const up = () => {
         h.removeEventListener('pointermove', move); const p = this.getPos(); if (p === undefined) return;
-        const images = (this.node.attrs.images as FigImage[]).map((im, k) => (k === i ? { ...im, width: w } : im)); this.view.dispatch(this.view.state.tr.setNodeAttribute(p, 'images', images));
+        const images = (this.node.attrs.images as FigImage[]).map((im, k) => (k === i ? { ...im, width: w } : im)); this.dom.classList.remove('flip'); let tr = this.view.state.tr.setNodeAttribute(p, 'images', images); if (wide !== wide0) tr = tr.setNodeAttribute(p, 'wide', wide); this.view.dispatch(tr);
       };
       h.addEventListener('pointermove', move); h.addEventListener('pointerup', up, { once: true });
     }

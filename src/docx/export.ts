@@ -8,6 +8,7 @@ import { katexMacros } from '../latex/parse';
 import { latexToOmml } from './omml';
 import { STYLES, NUMBERING, SETTINGS, NS } from './styles';
 import type { Asset } from '../assets';
+import type { RawPicture } from '../rawpics';
 import type { Change, FigImage } from '../schema';
 
 const X = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
@@ -21,7 +22,7 @@ const FLOAT = '<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="0
 
 export interface DocxResult { blob: Uint8Array; warnings: string[] }
 
-export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undefined): Promise<DocxResult> {
+export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undefined, raws: Map<PMNode, RawPicture> = new Map()): Promise<DocxResult> {
   const num = computeNumbering(doc); const { targets } = num; const macros = katexMacros(doc.attrs.preamble); const warnings: string[] = [];
   const setup = layoutOf(doc); const sheet = PAPER[setup.paper]; let tcId = 5000;
   /** Turns finished WordprocessingML into a tracked insertion or deletion. */
@@ -111,6 +112,12 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   }
   const inlineImage = (name: string, w: number) => { const i = image(name, w); return i ? `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${i.xml.replace('|', '')}</wp:inline></w:drawing></w:r>` : run(`[missing figure ${name}]`, '<w:highlight w:val="yellow"/>'); };
 
+  let raw = 0;
+  /** A typeset LaTeX block as a picture; its source is kept as the description. */
+  function rawPicture(n: PMNode, r: RawPicture): string {
+    const name = `latex-block-${++raw}.png`; const a = { name, mime: 'image/png', w: r.w, h: r.h, data: r.png } as Asset; const got = asset; asset = (x) => (x === name ? a : got(x));
+    const W = r.wide ? FULL : COL, xml = PARA('Figure', inlineImage(name, Math.min(W, r.w * 20)).replace(`descr="${name}"`, () => `descr="${X(n.attrs.latex.slice(0, 2000)).replace(/\n/g, '&#10;')}"`)).replace('<w:keepNext/>', ''); return r.wide ? floating(xml) : xml;
+  }
   // Alternate page top and bottom, so neighbouring wide floats never compete for one spot.
   let floats = 0;
   const floating = (body: string) => `<w:tbl><w:tblPr>${floats++ % 2 ? FLOAT.replace('"top"', '"bottom"').replace('w:topFromText="0" w:bottomFromText="200"', 'w:topFromText="200" w:bottomFromText="0"') : FLOAT}<w:tblW w:w="${FULL}" w:type="dxa"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid><w:gridCol w:w="${FULL}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${FULL}" w:type="dxa"/></w:tcPr>${body}</w:tc></w:tr></w:tbl>`;
@@ -212,7 +219,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         const flush = isContinuation(prev, n) || cap || f.align === 'center' || f.align === 'right'; const ind = f.indent != null ? tw(f.indent) : flush ? 0 : null;
         const fmt = (hasFormat(n) && spacing ? `<w:spacing ${spacing}/>` : '') + (ind != null ? `<w:ind w:firstLine="${ind}"/>` : '') + (f.align ? `<w:jc w:val="${f.align === 'justify' ? 'both' : f.align}"/>` : '');
         if (cap) {
-          const mk = n.firstChild!.marks.find((m) => m.type.name === 'ins'); const let1 = run(cap.letter, '<w:position w:val="-3"/><w:sz w:val="56"/>'); const word = run(cap.upper ? cap.rest.toUpperCase() : cap.rest); const t = (x: string) => (mk ? track(x, { kind: 'ins', author: mk.attrs.author, date: mk.attrs.date }) : x);
+          const mk = n.firstChild!.marks.find((m) => m.type.name === 'ins'); const let1 = run(cap.letter, '<w:b/><w:position w:val="-3"/><w:sz w:val="56"/>'); const word = run(cap.upper ? cap.rest.toUpperCase() : cap.rest); const t = (x: string) => (mk ? track(x, { kind: 'ins', author: mk.attrs.author, date: mk.attrs.date }) : x);
           body.push(`<w:p><w:pPr><w:pStyle w:val="Text"/><w:keepNext/><w:framePr w:dropCap="drop" w:lines="2" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/><w:spacing w:line="480" w:lineRule="exact"/><w:ind w:firstLine="0"/></w:pPr>${t(let1)}</w:p>`);
           xml = PARA('Text', t(word) + inline(n.cut(1 + cap.rest.length)), fmt);
         } else xml = PARA('Text', inline(n), fmt);
@@ -222,7 +229,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
       case 'figure': body.push(whole(figure(n), n)); break;
       case 'table_block': body.push(whole(table(n), n)); break;
       case 'bullet_list': case 'ordered_list': body.push(list(n, 0)); break;
-      case 'raw_block': warnings.push(`LaTeX block not converted, left as highlighted text: ${n.attrs.latex.slice(0, 60).replace(/\s+/g, ' ')}…`);
+      case 'raw_block': if (raws.has(n)) { const r = raws.get(n)!; body.push(whole(rawPicture(n, r), n)); break; } warnings.push(`LaTeX block not converted, left as highlighted text: ${n.attrs.latex.slice(0, 60).replace(/\s+/g, ' ')}…`);
         body.push(PARA('Text', n.attrs.latex.split('\n').map((l: string) => run(l, '<w:highlight w:val="yellow"/>')).join('<w:r><w:br/></w:r>'), '<w:ind w:firstLine="0"/><w:jc w:val="left"/>')); break;
       case 'bibliography':
         if (n.childCount) body.push(PARA('ReferenceHead', run('References')));

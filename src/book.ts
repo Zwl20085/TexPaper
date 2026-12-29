@@ -68,10 +68,11 @@ export function blankBook(): PMNode {
 
 /** Every index entry, sorted letter by letter the way Wiley asks, with the numbers of its marks. */
 export interface IndexLine { term: string; marks: number[]; subs: { term: string; marks: number[] }[] }
-export const splitTerm = (s: string): [string, string] => { const [a, ...b] = s.split('!'); return [a.trim(), b.join(' ').trim()]; };
+export const splitTerm = (s: string): [string, string] => { const [a = '', ...b] = s.split('!').map((x) => x.trim()).filter(Boolean); return [a, b.join(' ')]; };
 export function indexLines(doc: PMNode): IndexLine[] {
   const all = new Map<string, IndexLine>(); let k = 0;
-  doc.descendants((n) => { if (n.type.name !== 'index_mark') return !n.isText; k++; const [a, b] = splitTerm(n.attrs.term); if (!a) return false; let l = all.get(a); if (!l) all.set(a, l = { term: a, marks: [], subs: [] }); if (!b) l.marks.push(k); else { let s = l.subs.find((x) => x.term === b); if (!s) l.subs.push(s = { term: b, marks: [] }); s.marks.push(k); } return false; });
+  // Marks in text that is not printed, or printed once per chapter, count but have no page of their own.
+  doc.descendants((n, _p, par) => { if (n.type.name !== 'index_mark') return !n.isText; k++; const [a, b] = splitTerm(n.attrs.term); if (!a || ['abstract', 'keywords', 'bibitem'].includes(par!.type.name)) return false; let l = all.get(a); if (!l) all.set(a, l = { term: a, marks: [], subs: [] }); if (!b) l.marks.push(k); else { let s = l.subs.find((x) => x.term === b); if (!s) l.subs.push(s = { term: b, marks: [] }); s.marks.push(k); } return false; });
   const key = (s: string) => s.toLowerCase().replace(/^(the|an?|of|in|for|and|with|to) /, '').replace(/[^\p{L}\p{N}]/gu, ''), by = (a: { term: string }, b: { term: string }) => key(a.term).localeCompare(key(b.term), 'en') || a.term.localeCompare(b.term, 'en');
   const out = [...all.values()].sort(by); for (const l of out) l.subs.sort(by); return out;
 }

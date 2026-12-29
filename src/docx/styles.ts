@@ -20,7 +20,7 @@ const BOOK_STYLES = (L: number): [string, string][] => { const b = '<w:b/><w:bCs
   ['FigureCaption', style('FigureCaption', 'Figure Caption', sp(0, 240) + jc('center'), sz(18), { next: 'Text' })],
   ['SubCaption', style('SubCaption', 'Sub Caption', '<w:keepNext/>' + sp(0, 40) + jc('center'), sz(18), { next: 'FigureCaption' })],
   ['TableTitle', style('TableTitle', 'Table Title', '<w:keepNext/>' + sp(200, 80) + jc('center'), sz(18), { next: 'Text' })],
-  ['ReferenceHead', style('ReferenceHead', 'Reference Head', '<w:keepNext/>' + sp(280, 120), b + sz(24), { next: 'References' })],
+  ['ReferenceHead', style('ReferenceHead', 'Reference Head', '<w:keepNext/>' + sp(280, 120) + '<w:outlineLvl w:val="1"/>', b + sz(24), { next: 'References' })],
   ['References', style('References', 'References', numPr(0, 2) + sp(0, 20) + jc('both'), sz(18))],
   ['Biography', style('Biography', 'Biography', sp(120, 200, L) + jc('both'), '')],
   ['Header', style('Header', 'header', `<w:tabs><w:tab w:val="right" w:pos="${BOOK_COL}"/></w:tabs>`, sz(18), { q: false })],

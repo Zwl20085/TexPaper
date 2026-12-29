@@ -230,15 +230,20 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   const endSect = (o: { cols?: number; type?: string; plain?: boolean } = {}) => body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${bookSect(o)}</w:pPr></w:p>`);
   const items = new Map<string, PMNode>(); if (book) doc.forEach((n) => { if (n.type.name === 'bibliography') n.forEach((b) => items.set(b.attrs.id, b)); });
   /** What stands at the end of a chapter: its references. */
-  const endChapter = () => { const ids = num.refs![chap]?.ids ?? []; if (!open || !ids.length) return; const id = listId++; listNums.push(`<w:num w:numId="${id}"><w:abstractNumId w:val="2"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`); body.push(PARA('ReferenceHead', run('References'))); for (const r of ids) body.push(PARA('References', bookmark(refMark(r), inline(items.get(r)!)), `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${id}"/></w:numPr>`)); open = false; };
+  const endChapter = () => { const ids = num.refs![chap]?.ids ?? []; if (!open || !ids.length) return; const id = listId++; listNums.push(`<w:num w:numId="${id}"><w:abstractNumId w:val="2"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`); body.push(PARA('ReferenceHead', bookmark(mark(`list@${chap}`), run('References')))); for (const r of ids) body.push(PARA('References', bookmark(refMark(r), inline(items.get(r)!)), `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${id}"/></w:numPr>`)); open = false; };
   /** A field that Word fills in itself; the lines shown until then come from here. */
   const filled = (code: string, lines: string[]) => { const b = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> ${code} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`, e = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'; if (!lines.length) lines = [PARA('Text', '')]; lines[0] = lines[0].replace('</w:pPr>', () => '</w:pPr>' + b); lines.push(PARA('Text', e)); return lines.join(''); };
-  const plainHead = (t: string, toc = true) => PARA('Heading1', run(t), '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' + (toc ? '' : '<w:outlineLvl w:val="9"/>'));
+  const writers = doc.children.filter((x) => x.type.name === 'biography' && (x.textContent.trim() || x.attrs.photo)).length, aboutHead = writers > 1 ? 'About the Authors' : 'About the Author';
+  const plainHead = (t: string, toc = true, id = '') => PARA('Heading1', id ? bookmark(mark(id), run(t)) : run(t), '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>' + (toc ? '' : '<w:outlineLvl w:val="9"/>'));
   const plainInline = (n: PMNode) => { const a: PMNode[] = []; n.forEach((c) => { if (c.type.name !== 'index_mark' && c.type.name !== 'footnote') a.push(c); }); return a; };
   if (book) {
     body.push(PARA('Authors', inline(child(1)) + thanksRef)); endSect({ plain: true });
-    const lines: string[] = []; for (const [pos, label] of num.headings) { const n = doc.nodeAt(pos)!, lv = n.attrs.level as number; if (lv > 3) continue; const name = mark(n.attrs.id || `h${pos}`); lines.push(PARA(`TOC${lv}`, `<w:hyperlink w:anchor="${name}">${run(`${label.trim()}${label.trim() ? ' ' : ''}`)}${inline(n.type.create(n.attrs, plainInline(n)))}<w:r><w:tab/></w:r>${field(`PAGEREF ${name} \\h`, ' ')}</w:hyperlink>`)); }
-    body.push(plainHead('Contents', false)); body.push(filled('TOC \\o "1-3" \\h \\z \\t "Part Title,1,Reference Head,2"', lines));
+    // Everything the contents list has after Word updates it, since its quick update renews only the page numbers.
+    const lines: string[] = [], line = (lv: number, name: string, text: string) => lines.push(PARA(`TOC${lv}`, `<w:hyperlink w:anchor="${name}">${text}<w:r><w:tab/></w:r>${field(`PAGEREF ${name} \\h`, ' ')}</w:hyperlink>`));
+    let r = 0; const refsLine = () => { if (r > 0 && num.refs![r].ids.length) line(2, mark(`list@${r}`), run('References')); };
+    for (const [pos, label] of num.headings) { const n = doc.nodeAt(pos)!, lv = n.attrs.level as number; if (lv === 1) { refsLine(); r = num.refs!.findIndex((x) => x.from === pos); } if (lv <= 3) line(lv, mark(n.attrs.id || `h${pos}`), run(`${label.trim()}${label.trim() ? ' ' : ''}`) + inline(n.type.create(n.attrs, plainInline(n)))); }
+    refsLine(); if (writers) line(1, mark('about@'), run(aboutHead)); if (indexLines(doc).length) line(1, mark('index@'), run('Index'));
+    body.push(plainHead('Contents', false)); body.push(filled('TOC \\o "1-3" \\h \\z \\u', lines));
   }
 
   const capAt = dropCapPos(doc); let inApp = false; const whole = (xml: string, n: PMNode) => (n.attrs.tc ? track(xml.replace(/<w:(ins|del) [^>]*\/>/g, '').replace(/<w:(ins|del) [^>]*>([\s\S]*?)<\/w:\1>/g, '$2'), n.attrs.tc, true) : xml); let prev: PMNode | null = null;
@@ -277,7 +282,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
           if (n.attrs.style === 'part') { byName = false; body.push(markChange(PARA('PartTitle', bookmark(mark(n.attrs.id || `h${pos}`), inline(n))), n.attrs.tc)); break; }
           starred = n.attrs.style === 'star'; if (!starred) for (const k of Object.keys(last)) last[k] = 0;
           // The running head of odd pages is the section, where one starts soon enough to be this chapter's own.
-          byName = false; for (let j = i + 1, text = 0; j < doc.childCount && text < 1800; j++) { const x = doc.child(j); if (x.type.name === 'heading') { byName = x.attrs.level === 2; break; } if (x.type.name === 'bibliography') break; text += x.textContent.length + (x.isTextblock ? 0 : 900); }
+          byName = false; for (let j = i + 1, text = 0; j < doc.childCount && text < 1800; j++) { const x = doc.child(j); if (x.type.name === 'heading') { byName = x.attrs.level === 2; break; } if (x.type.name === 'bibliography') break; text += x.textContent.length + (x.isTextblock ? 0 : x.type.name === 'equation' ? 200 : 500); }
         }
         const inner = bookmark(mark(n.attrs.id || `h${pos}`), inline(n)); const lv = n.attrs.level, st = n.attrs.style; if (st === 'appendix') inApp = true; else if (st === 'num' && lv === 1 && !book) inApp = false;
         const np = (l: number, id: number) => `<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${id}"/></w:numPr>`;
@@ -313,7 +318,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         if (n.childCount) body.push(PARA('ReferenceHead', run('References')));
         n.forEach((b) => { flush(); used += rough(b, 62) * 0.8; body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b)))); }); break;
       case 'biography': {
-        if (book) { if (!n.textContent.trim() && !n.attrs.photo) break; if (prev?.type.name !== 'biography' || !bios) { bios = true; endSect(); byName = false; body.push(plainHead(doc.children.filter((x) => x.type.name === 'biography' && x.textContent.trim()).length > 1 ? 'About the Authors' : 'About the Author')); } }
+        if (book) { if (!n.textContent.trim() && !n.attrs.photo) break; if (prev?.type.name !== 'biography' || !bios) { bios = true; endSect(); byName = false; body.push(plainHead(aboutHead, true, 'about@')); } }
         const ph = n.attrs.photo ? image(n.attrs.photo, 1440, 1800) : null; let pic = '';
         if (ph) { const [ext, rest] = ph.xml.split('|'); pic = `<w:r><w:drawing><wp:anchor distT="0" distB="45720" distL="0" distR="114300" simplePos="0" relativeHeight="${251658240 + pos}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>left</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>${ext}<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/>${rest}</wp:anchor></w:drawing></w:r>`; }
         body.push(PARA('Biography', pic + inline(n.child(0), '<w:b/>') + run(' ') + inline(n.child(1)))); break;
@@ -327,7 +332,7 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   if (book) {
     endChapter(); const ix = indexLines(doc);
     if (ix.length) {
-      endSect(); byName = false; body.push(plainHead('Index')); endSect();
+      endSect(); byName = false; body.push(plainHead('Index', true, 'index@')); endSect();
       const lines: string[] = []; let was = ''; for (const l of ix) { const a = initialOf(l.term); if (was && a !== was) lines.push(PARA('Index1', '')); was = a; lines.push(PARA('Index1', run(l.term))); for (const s of l.subs) lines.push(PARA('Index2', run(s.term))); }
       body.push(filled('INDEX \\e ", " \\z "1033"', lines));
     }

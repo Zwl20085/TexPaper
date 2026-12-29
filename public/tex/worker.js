@@ -49,19 +49,22 @@ async function init(noFormat) {
 function run(fn) { let r; sink = (m) => { r = m; }; fn(); sink = null; return r; }
 function mkdirs(p) { const parts = p.split('/').slice(0, -1); let d = '/work'; for (const x of parts) { d += '/' + x; try { FS.mkdir(d); } catch { /* exists */ } } }
 
-function compile({ tex, files, fresh }) {
+function compile({ tex, files, fresh }, again) {
   const t0 = performance.now();
   const keep = new Set(files.map((f) => f.name));
   for (const n of [...written.keys()]) if (!keep.has(n)) { try { FS.unlink('/work/' + n); } catch { /* gone */ } written.delete(n); }
   for (const f of files) if (f.data && written.get(f.name) !== f.id) { mkdirs(f.name); FS.writeFile('/work/' + f.name, f.data); written.set(f.name, f.id); }
-  if (fresh) for (const e of ['aux', 'out', 'toc']) { try { FS.unlink('/work/main.' + e); } catch { /* none */ } }
+  const clear = () => { for (const e of ['aux', 'out', 'toc', 'lof', 'lot', 'ind', 'loa']) { try { FS.unlink('/work/main.' + e); } catch { /* none */ } } };
+  if (fresh) clear();
   FS.writeFile('/work/main.tex', tex);
   self.mainfile = 'main.tex';
   missing.clear();
   const aux = () => { try { return FS.readFile('/work/main.aux', { encoding: 'utf8' }); } catch { return ''; } };
-  let r, passes = 0, prev = aux();
+  let r, passes = 0, prev = aux(); const old = !!prev;
   // Repeat until cross-references settle, so output depends only on the source.
   do { r = run(compileLaTeXRoutine); passes++; const now = aux(); if (now === prev) break; prev = now; } while (r.pdf && passes < 4);
+  // What the build before left behind can name commands that this source no longer defines: start clean once.
+  if (old && !again && (!r.pdf || /^! /m.test(r.log))) { const x = compile({ tex, files, fresh: true }, true); return { ...x, ms: performance.now() - t0 }; }
   return { pdf: r.pdf, log: r.log, passes, ms: performance.now() - t0, missing: [...missing] };
 }
 self.onmessage = async ({ data }) => {

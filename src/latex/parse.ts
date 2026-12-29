@@ -95,7 +95,7 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
       const [g, e] = arg(s, i); const base = { '\\i': 'i', '\\j': 'j' }[g] ?? plainFromLatex(g); buf += ((base[0] ?? '') + accents[cmd]).normalize('NFC') + base.slice(1); i = e; continue;
     }
     if (cmd === 'textgk') { const [g, e] = arg(s, i); buf += fromGreekKeys(g); i = e; continue; }
-    if (cmd === 'index') { const [g, e] = arg(s, i); push(N.index_mark.create({ term: g.replace(/\|.*$/, '').split('!').map((x) => plainFromLatex(x.replace(/^[^@]*@/, ''))).join('!') })); i = e; continue; }
+    if (cmd === 'index') { const [g, e] = arg(s, i); push(N.index_mark.create({ term: g.replace(/\|.*$/, '').split('!').map((x) => plainFromLatex(x.replace(/"@/g, '\uE002').replace(/^[^@]*@/, '').replaceAll('\uE002', '@'))).join('!') })); i = e; continue; }
     if (cmd === 'typed') { const [, e0] = opt(s, i); const [g, e] = arg(s, e0); buf += g; i = e; continue; }
     if (cmd === 'lostref') { const [g, e] = arg(s, i); push(N.crossref.create({ target: g })); i = e; continue; }
     if (cmd === 'lostcite') { const [g, e] = arg(s, i); push(N.citation.create({ ids: g.split(',') })); i = e; continue; }
@@ -257,8 +257,8 @@ const takeChange = (t: string): [string, Change | null] => { const m = /\\tcpar\
 function caption(body: string, labels: Map<string, string>, prefix: string) {
   const i = body.search(/\\caption\s*[[{]/); let content = Fragment.empty, rest = body;
   if (i >= 0) { const [, e] = opt(body, i + 8); const [g, e2] = arg(body, e); content = inl(g.replace(/\\label\s*\{[^}]*\}/g, '')); rest = body.slice(0, i) + (g.match(/\\label\s*\{[^}]*\}/)?.[0] ?? '') + body.slice(e2); }
-  const id = /\\label\s*\{([^}]*)\}\s*(?![\s\S]*\\label)/.exec(rest)?.[1] ?? newId(prefix);
-  for (const m of body.matchAll(/\\label\s*\{([^}]*)\}/g)) labels.set(m[1], id);
+  const id = /\\label\s*\{([^}]*)\}\s*(?![\s\S]*\\label)/.exec(rest.replace(/\\label\{ix:\d+\}/g, ''))?.[1] ?? newId(prefix);
+  for (const m of body.matchAll(/\\label\s*\{([^}]*)\}/g)) if (!/^ix:\d+$/.test(m[1])) labels.set(m[1], id);
   for (const m of body.matchAll(/(\\index\{(?:[^{}]|\{[^{}]*\})*\})\\label\{ix:\d+\}/g)) content = content.append(Fragment.fromArray(inlineFromLatex(m[1])));
   return { id, content };
 }
@@ -341,7 +341,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
         g = g.replace(/\\label\s*\{([^}]*)\}/g, (_, l) => { lb.push(l); return ''; });
         for (;;) { const l = /^\s*\\label\s*\{([^}]*)\}/.exec(s.slice(e)); if (!l) break; lb.push(l[1]); e += l[0].length; }
         const tp = /^\s*(?=\\tcpar\{)/.exec(s.slice(e)); let tc: Change | null = null; if (tp) { const from = e + tp[0].length; let to = arg(s, from + 6)[1]; to = arg(s, arg(s, to)[1])[1]; tc = takeChange(s.slice(from, to))[1]; e = to; }
-        let marks = ''; if (book) for (;;) { const x = /^\s*(\\index\{(?:[^{}]|\{[^{}]*\})*\})\\label\{ix:\d+\}/.exec(s.slice(e)); if (!x) break; marks += x[1]; e += x[0].length; }
+        let marks = ''; if (book) for (;;) { const x = /^[ \t]*\n?(\\index\{(?:[^{}]|\{[^{}]*\})*\})\\label\{ix:\d+\}/.exec(s.slice(e)); if (!x) break; marks += x[1]; e += x[0].length; }
         const id = lb[0] ?? newId('sec'); for (const l of lb) labels.set(l, id);
         out.push(N.heading.create({ level, id, style: name === 'part' ? 'part' : star || name === 'unnumchapter' ? 'star' : appendix && level === 1 ? 'appendix' : 'num', tc }, inl(g + marks))); i = textStart = e; continue;
       }

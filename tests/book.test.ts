@@ -3,7 +3,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { parseLatex } from '../src/latex/parse';
 import { toLatex } from '../src/latex/export';
 import { computeNumbering, refText, citesAt, citeText } from '../src/numbering';
-import { indexLines, sections, blankBook } from '../src/book';
+import { indexLines, splitTerm, sections, blankBook } from '../src/book';
 
 export const SRC = String.raw`\documentclass{book}
 \begin{document}
@@ -82,6 +82,10 @@ describe('books', () => {
   });
   it('prints the references of a chapter before a part once', () => {
     const t = toLatex(parseLatex(SRC.replace('\\chapter{Control}', '\\part{More}\\label{p2}\n\\chapter{Control}'))).tex; expect(t.match(/begin\{thebibliography\}/g)!.length).toBe(2);
+  });
+  it('index entries: captions, odd signs, text that is not printed', () => {
+    const d = parseLatex(SRC.replace('\\caption{A figure.}', '\\index{z "@w}\\label{ix:7}%\n\\caption{A figure.}').replace('What the book is about.', 'What\\index{hidden}\\label{ix:8} it is.').replace('\\chapter{Control}', '\\chapter{Control\\cite{a}}'));
+    expect(indexLines(d).map((l) => l.term)).toEqual(['converter', 'z @w']); const t = toLatex(d).tex; expect(t).toContain('Control\\cite{ch4@a}'); expect(toLatex(parseLatex(t)).tex).toBe(t); expect(splitTerm('!sub')).toEqual(['sub', '']); expect(computeNumbering(d).targets.has('f1')).toBe(true);
   });
   it('makes a new book', () => { const b = blankBook(); b.check(); parseLatex(toLatex(b).tex).check(); });
 });

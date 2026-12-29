@@ -62,7 +62,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
         if (front) return `\\thanks{${mixed(n.attrs.text)}}`; fn++;
         if (!late) return `\\footnote{${mixed(n.attrs.text)}}`; late.push([fn, mixed(n.attrs.text)]); return `\\protect\\footnotemark[${fn}]`;
       }
-      case 'index_mark': { ixNo++; if (!book) return ''; const s = `\\index{${String(n.attrs.term).split('!').map(esc).join('!')}}\\label{ix:${ixNo}}`; if (!ixLate) return s; ixLate.push(s); return ''; }
+      case 'index_mark': { ixNo++; if (!book) return ''; const s = `\\index{${String(n.attrs.term).split('!').map((x) => esc(x).replaceAll('@', '"@')).join('!')}}\\label{ix:${ixNo}}`; if (!ixLate) return s; ixLate.push(s); return ''; }
       case 'raw_inline': return n.attrs.latex;
     }
     return '';
@@ -206,7 +206,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   let appendix = false, main = false;
   /** In a book the levels move up by one: chapter, section, subsection, subsubsection. */
   function bookHeading(n: PMNode, pos: number): string {
-    const { level, style } = n.attrs, text = inline(n); let pre = ''; if (level === 1) refNo = num.refs!.findIndex((r) => r.from === pos);
+    const { level, style } = n.attrs; let pre = ''; if (level === 1) refNo = num.refs!.findIndex((r) => r.from === pos); const text = inline(n);
     if (level === 1 && !main && !opts.only && style !== 'star') { main = true; pre = '\\mainmatter\n'; }
     if (style === 'appendix' && !appendix) { appendix = true; pre += '\\appendix\n'; }
     if (style === 'part') return `${pre}\\part{${text}}\n${label(n.attrs.id)}`; if (level === 1 && style === 'star') return `${pre}\\unnumchapter{${text}}`;

@@ -44,6 +44,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 - **Automatic numbers.** Sections, figures, tables, equations and citations number themselves the way IEEEtran does. References sort by first citation.
 - **Equations.** Type visually or in LaTeX. `Alt+=` starts one in a sentence, `Ctrl+Shift+E` one on its own line. Typing `$x^2$` works too.
 - **Journals.** File > New for a journal starts a paper for TPEL, TIE, TII, TIA, TTE, TMECH or TEC with its page size, look and running header. Layout > Check compares the paper with the published rules we could find for that journal.
+- **Books.** File > New book starts a single-column manuscript for Wiley-IEEE Press: parts, chapters, preface and appendices, numbers by chapter, a reference list in every chapter, contents and index. One chapter is on screen at a time, so a book of several hundred pages types like a short paper. Book > Build all pages makes the whole PDF. The look follows the publisher's written instructions; the publisher's own template is not included.
 - **Figures.** Drop in or paste PNG, JPG, SVG, PDF and EMF, including shapes copied from PowerPoint and Visio. Vector drawings stay vector. Drag a figure wider than its column and it spans both. Subfigures are supported.
 - **Tables.** Paste from Excel or Word, pick a design, and let Auto align set text left and numbers on their decimal points. A table can span both columns.
 - **Layout.** Double-click a header or footer to edit it. Font size, line spacing and space before and after a paragraph work as in Word.

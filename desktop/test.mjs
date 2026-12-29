@@ -73,5 +73,9 @@ await step('the pages go to a window on another screen, follow the text, and com
   await p.close(); await w.waitForSelector('.pdfpane canvas'); await shut(app, w);
 });
 await step('closing the paper closes its preview', async () => { ({ app, w } = await start()); await w.waitForFunction(() => window.__app.build?.pdf?.length > 1000, null, { timeout: 60000 }); const next = app.waitForEvent('window'); await w.click('.ph button:has-text("Second screen")'); await next; await w.waitForTimeout(800); const gone = app.waitForEvent('close'); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('index.html')).close()); await gone; });
+await step('an update with the preview open closes both, and the paper comes back', async () => {
+  ({ app, w } = await start()); await w.waitForFunction(() => window.__app.build?.pdf?.length > 1000, null, { timeout: 60000 }); await type(w, 'Omega '); const next = app.waitForEvent('window'); await w.click('.ph button:has-text("Second screen")'); await next; await w.waitForTimeout(800);
+  await app.evaluate(({ app: a }) => globalThis.updateForTest(() => a.quit())); const gone = app.waitForEvent('close'); await w.getByRole('button', { name: /Version 9\.9\.9/ }).click(); await gone; ({ app, w } = await start()); assert.match(await text(w), /^Omega/); await set(app, { reply: 1 }); const end = app.waitForEvent('close'); await app.evaluate(({ app: a }) => a.quit()); await end;
+});
 await step('a damaged file gives a message, and the last paper is still there', async () => { writeFileSync(P('bad.texpaper'), 'not a zip'); ({ app, w } = await start(P('bad.texpaper'))); await w.waitForFunction(() => /Could not open/.test(document.querySelector('.toast')?.textContent ?? '')); assert((await text(w)).length > 50); await shut(app, w); });
 console.log('all desktop tests passed'); process.exit(0);

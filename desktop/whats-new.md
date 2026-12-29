@@ -1,1 +1,1 @@
-Book, Wiley-IEEE Press is in the journal list now, under Layout and under File > New for a journal or book. It turns the open paper into a book, and choosing a journal turns it back. The paper keeps its volume line, header and two-column figures on the way.
+Second screen, above the LaTeX page or in the View tab, puts the finished pages in a window of their own. On two screens it opens on the other one. In Word files of a book, the contents list no longer lists itself.

@@ -1,1 +1,1 @@
-The first installable TexPaper, for Windows 10 and 11 (64-bit). Papers are files that open with a double-click, updates install themselves, and your name is on tracked changes without a question.
+Book, Wiley-IEEE Press is in the journal list now, under Layout and under File > New for a journal or book. It turns the open paper into a book, and choosing a journal turns it back.

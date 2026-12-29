@@ -1,8 +1,9 @@
 import { Fragment, type Node as PMNode } from 'prosemirror-model';
-import { EditorState, Plugin, PluginKey, TextSelection, type Command } from 'prosemirror-state';
+import { EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Command } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { addColumn, addRow, CellSelection, deleteColumn, deleteRow, isInTable, selectedRect, TableMap } from 'prosemirror-tables';
-import { ArrowDown, ArrowRight, Plus } from 'lucide';
+import { ArrowDown, ArrowRight, Move, Plus } from 'lucide';
+import { dragNode } from './drag';
 import { schema } from './schema';
 import { h, icon } from './ui/dom';
 
@@ -108,8 +109,14 @@ export function tableEdges(v: EditorView, canvas: HTMLElement) {
     sign.className = `tplus ${n.kind}`; sign.replaceChildren(glyph[n.kind]); const across = n.kind === 'row' || n.kind === 'addRow'; sign.style.left = `${across ? n.x - 17 : n.x - 8}px`; sign.style.top = `${across ? n.y - 8 : n.y - 17}px`;
     if (!line.hidden) { const el = v.nodeDOM(n.start - 1), b = (el instanceof HTMLElement ? el : canvas).getBoundingClientRect(); Object.assign(line.style, across ? { left: `${n.x}px`, top: `${n.y - 1}px`, width: `${b.width}px`, height: '2px' } : { left: `${n.x - 1}px`, top: `${n.y}px`, width: '2px', height: `${b.height}px` }); }
   };
-  let busy = 0, last: MouseEvent; canvas.addEventListener('mousemove', (e) => { last = e; if (e.buttons) { if (now) show(null); return; } if (!busy) busy = requestAnimationFrame(() => { busy = 0; show(document.querySelector('.popup, dialog[open]') ? null : hit(v, canvas, last.clientX, last.clientY)); }); });
-  canvas.addEventListener('mouseleave', () => show(null)); canvas.addEventListener('scroll', () => now && show(null), { passive: true });
+  // Word's handle at the corner: drag it to move the table, click it to select the table.
+  const grab = h('div', { class: 'tmove', draggable: 'true', hidden: true, title: 'Drag to move the table. Click to select it.' }, icon(Move, 12)); document.body.append(grab); let tb: HTMLElement | null = null;
+  const corner = (x: number, y: number) => { tb = null; const view = canvas.getBoundingClientRect(); for (const t of v.dom.querySelectorAll<HTMLElement>('.tb')) { const el = t.querySelector('table'); if (!el) continue; const r = el.getBoundingClientRect(), b = t.getBoundingClientRect(); if (x < r.left - 26 || x > r.right + 14 || y < Math.min(b.top, r.top - 24) || y > r.bottom + 4) continue; if (r.top - 20 > view.top) { tb = t; grab.style.left = `${r.left - 20}px`; grab.style.top = `${r.top - 20}px`; } break; } grab.hidden = !tb; };
+  const block = () => { const p = tb ? v.posAtDOM(tb, 0) - 1 : -1; return p >= 0 && v.state.doc.nodeAt(p)?.type === N.table_block ? p : -1; };
+  grab.addEventListener('dragstart', (e) => { const p = block(); if (p < 0 || !tb) return e.preventDefault(); dragNode(v, e, p, tb); requestAnimationFrame(() => { grab.hidden = true; }); }); grab.addEventListener('dragend', () => { (v as unknown as { dragging: unknown }).dragging = null; });
+  grab.addEventListener('click', () => { const p = block(); if (p >= 0) { v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, p))); v.focus(); } });
+  let busy = 0, last: MouseEvent; canvas.addEventListener('mousemove', (e) => { last = e; if (e.buttons) { if (now) show(null); return; } if (!busy) busy = requestAnimationFrame(() => { busy = 0; corner(last.clientX, last.clientY); show(document.querySelector('.popup, dialog[open]') ? null : hit(v, canvas, last.clientX, last.clientY)); }); });
+  canvas.addEventListener('mouseleave', (e) => { show(null); if (!grab.contains(e.relatedTarget as Node | null)) grab.hidden = true; }); canvas.addEventListener('scroll', () => { grab.hidden = true; if (now) show(null); }, { passive: true });
   canvas.addEventListener('mousedown', (e) => {
     if (e.button || e.shiftKey || (e.target as Element).closest?.('td, th')) return; const n = hit(v, canvas, e.clientX, e.clientY); if (!n) return; e.preventDefault(); e.stopPropagation(); show(null); const s = v.state;
     if (n.kind === 'end') return toRowEnd(v, n.start, n.i); const t = spotAt(s.doc, n.start), { width, height, map } = t.map;

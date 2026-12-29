@@ -31,6 +31,8 @@ const nextField: Command = (state, dispatch) => {
 /** Enter in the reference list starts a new reference with its own key. */
 const splitBib: Command = (state, dispatch) => {
   const { $from, $to } = state.selection; if ($from.parent.type !== N.bibitem || !$from.sameParent($to)) return false;
+  // At the start, the new line goes above and the reference keeps its key.
+  if (!$to.parentOffset && $from.parent.content.size) { dispatch?.(state.tr.insert($from.before(), N.bibitem.create({ id: newId('ref') })).scrollIntoView()); return true; }
   dispatch?.(state.tr.deleteSelection().split($from.pos, 1, [{ type: N.bibitem, attrs: { id: newId('ref') } }]).scrollIntoView()); return true;
 };
 
@@ -92,6 +94,8 @@ export function setStyle(s: StyleName): Command {
   return (state, dispatch) => {
     if (!inBody(state)) return false; if (s === 'body') return setBlockType(N.paragraph)(state, dispatch);
     const old = state.selection.$from.parent; const id = old.type === N.heading ? old.attrs.id : newId('sec');
+    // The style it has already is no change, and no step for Undo.
+    if (state.selection.$from.sameParent(state.selection.$to) && currentStyle(state) === s) return true;
     return setBlockType(N.heading, { level: /^h\d$/.test(s) ? Number(s[1]) : 1, id, style: s === 'star' || s === 'appendix' || s === 'part' ? s : 'num' })(state, dispatch);
   };
 }

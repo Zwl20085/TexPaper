@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import type { Node as PMNode, Mark } from 'prosemirror-model';
+import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
 import { indexLines, initialOf, splitTerm } from '../book';
 import { citesAt, computeNumbering, dropCapOf, dropCapPos, isContinuation, isSpare, refText } from '../numbering';
 import { hasFormat, isBook, layoutOf, pageText, PAPER } from '../layout';
@@ -23,7 +23,7 @@ const PARA = (style: string, inner: string, ppr = '') => `<w:p><w:pPr><w:pStyle 
 const NOBORDER = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => `<w:${b} w:val="nil"/>`).join('') + '</w:tblBorders>';
 const ZEROMAR = '<w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>';
 /** Word joins tables that touch; a hairline paragraph keeps them apart. */
-const GAP = (pt: number) => `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${pt * 20}" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>`;
+const GAP = (pt: number, keep = false) => `<w:p><w:pPr>${keep ? '<w:keepNext/>' : ''}<w:spacing w:before="0" w:after="0" w:line="${pt * 20}" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>`;
 const FLOAT = '<w:tblpPr w:leftFromText="0" w:rightFromText="0" w:topFromText="0" w:bottomFromText="200" w:vertAnchor="margin" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpYSpec="top"/><w:tblOverlap w:val="never"/>';
 
 export interface DocxResult { blob: Uint8Array; warnings: string[] }
@@ -164,12 +164,14 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
         const sum = r.reduce((a, x) => a + x.width, 0); const ws = r.map((x) => Math.floor((x.width / Math.max(sum, 0.001)) * W));
         return `<w:tbl><w:tblPr><w:tblW w:w="${ws.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid>${ws.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>`
           + r.map((im, i) => `<w:tc><w:tcPr><w:tcW w:w="${ws[i]}" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>${PARA('Figure', inlineImage(im.asset, Math.min(ws[i], W * im.width) - 60))}${PARA('SubCaption', run(`(${String.fromCharCode(97 + k++)}) ${im.sub}`.trim()))}</w:tc>`).join('') + '</w:tr></w:tbl>';
-      }).join(GAP(2)) + GAP(2);
+      }).join(GAP(2, true)) + GAP(2, true);
     } else body = PARA('Figure', run('[figure]', '<w:highlight w:val="yellow"/>'));
     body += PARA('FigureCaption', seqLabel(n.attrs.id, book ? 'Figure ' : 'Fig. ', 'SEQ Figure \\* ARABIC', t?.num ?? '?', book ? '<w:b/>' : '') + run(book ? '\u2003' : '.  ') + inline(n.firstChild!));
     return wide && !flat ? floating(body) : body;
   }
   function table(n: PMNode): string {
+    // Rows that were added and then went with the whole table are in neither version. Word would keep them as empty rows.
+    if (n.attrs.tc?.kind === 'del') { const keep: PMNode[] = []; let plain = true; n.child(1).forEach((r) => { if (r.attrs.tc?.kind !== 'ins') keep.push(r); r.forEach((c) => { if (c.attrs.rowspan > 1) plain = false; }); }); if (plain && keep.length && keep.length < n.child(1).childCount) n = n.copy(Fragment.fromArray([n.child(0), n.child(1).copy(Fragment.fromArray(keep))])); }
     const wide = n.attrs.wide as boolean, W = wide ? FULL : COL; const t = targets.get(n.attrs.id); const look = n.attrs.look as string, size = n.attrs.size as number; const g = layoutTable(n.child(1), W / 20, size, n.attrs.fit);
     let widths = (g.widths ?? g.natural).map((w, c) => Math.round((w * (g.cells.some((x) => x.cs === 1 && x.col === c && hasMath(x.node)) ? 1.3 : 1) + 2 * g.sep) * 20)); // Word's equation font is wider than LaTeX's
     const total = widths.reduce((a, b) => a + b, 0);
@@ -228,7 +230,8 @@ export async function toDocx(doc: PMNode, asset: (name: string) => Asset | undef
   // The first page keeps its own header because the title section, and only that one, has a title page.
   const sect = (cols: number, type = '') => `<w:sectPr>${cols > 1 ? refs.replace(/<w:\w+Reference w:type="first"[^>]*>/g, '') : refs}${type}<w:pgSz w:w="${tw(sheet.w)}" w:h="${tw(sheet.h)}"/><w:pgMar w:top="${tw(vert)}" w:right="${side}" w:bottom="${tw(vert)}" w:left="${side}" w:header="432" w:footer="432" w:gutter="0"/><w:cols ${cols > 1 ? `w:num="${cols}" ` : ''}w:space="288"/>${cols > 1 ? '' : '<w:titlePg/>'}</w:sectPr>`;
   if (!book) body.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/>${sect(1)}</w:pPr></w:p>`);
-  let thanks = ''; child(2).forEach((p) => { if (p.content.size) thanks += PARA('FootnoteText', inline(p)); });
+  let thanks = ''; { const ps = child(2).children.filter((p) => p.content.size); // Short ones stay together at the foot of one column.
+    ps.forEach((p, i) => { thanks += PARA('FootnoteText', inline(p), `${ps.length < 5 && i < ps.length - 1 ? '<w:keepNext/>' : ''}<w:keepLines/>`); }); }
   const thanksRef = thanks ? note(thanks, true) : '';
   const lead = (word: string, n: PMNode, style: string, before = '') => PARA(style, before + run(word, style === 'Abstract' ? '<w:i/>' : '<w:i/>') + run('—') + inline(n));
   if (!book && child(3).content.size) body.push(lead('Abstract', child(3), 'Abstract', thanksRef));

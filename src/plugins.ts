@@ -4,7 +4,7 @@ import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Fragment } from 'prosemirror-model';
 import { citesAt, citeText, computeNumbering, dropCapOf, dropCapPos, isContinuation, refText, type Numbering } from './numbering';
-import { schema, newId } from './schema';
+import { COPY, schema, newId } from './schema';
 import { chapterLists } from './bookview';
 import { decimalPads, layoutTable } from './latex/tableLayout';
 
@@ -60,9 +60,9 @@ export const numbering = new Plugin<NumState>({
   appendTransaction(trs, old, state) {
     if (!trs.some((t) => t.docChanged)) return null;
     const a = numberingKey.getState(old)!.num, b = numberingKey.getState(state)!.num;
-    if (a.sig === b.sig) return null;
+    const empty = leftover(trs, old, state); if (a.sig === b.sig && empty < 0) return null;
     const at = new Map<string, number>(); for (const [id, t] of a.targets) at.set(id, trs.reduce((p, t2) => t2.mapping.map(p), t.pos));
-    return tidy(state, leftover(trs, old, state), at, a.order.join() !== b.order.join() || bibKeys(old.doc) !== bibKeys(state.doc));
+    return tidy(state, empty, at, a.order.join() !== b.order.join() || bibKeys(old.doc) !== bibKeys(state.doc));
   },
 });
 const bibOf = (doc: PMNode) => { let r = { node: null as unknown as PMNode, pos: 0 }; doc.forEach((n, pos) => { if (n.type.name === 'bibliography') r = { node: n, pos }; }); return r; };
@@ -81,14 +81,17 @@ function tidy(state: EditorState, empty: number, at: Map<string, number>, reorde
     if (n.isText) return false; const p = pre[n.type.name]; if (!p) return true;
     // The one that was there before keeps its id, wherever the copy lands.
     const id0 = n.attrs.id as string; const copy = count.get(id0)! > 1 && at.has(id0) && at.get(id0) !== pos && state.doc.nodeAt(at.get(id0)!)?.attrs.id === id0;
-    if (!id0 || seen.has(id0) || copy) { const id = newId(p); tr.setNodeAttribute(pos, 'id', id); seen.add(id); } else seen.add(n.attrs.id);
+    if (!id0 || seen.has(id0) || copy) { const id = id0 && p !== 'ref' ? `${id0.replace(COPY, '')}-mv${newId('').slice(1)}` : newId(p); tr.setNodeAttribute(pos, 'id', id); seen.add(id); } else seen.add(n.attrs.id);
+    // The first one is gone, so the copy is the thing itself: its references go on working.
+    if (COPY.test(id0) && !copy) { const base = id0.replace(COPY, ''); if (!count.has(base) && !seen.has(base)) { tr.setNodeAttribute(pos, 'id', base); seen.add(base); } }
     return true;
   });
   if (empty >= 0) tr.setNodeMarkup(empty, schema.nodes.paragraph);
   if (reorder) {
     const { node, pos } = bibOf(tr.doc); const items: PMNode[] = []; node.forEach((b) => items.push(b));
     const rank = new Map(computeNumbering(tr.doc).order.map((id, i) => [id, i]));
-    const sorted = items.map((b, i) => ({ b, k: rank.get(b.attrs.id) ?? 1e6 + i })).sort((x, y) => x.k - y.k).map((x) => x.b);
+    let last = -1; const typing = state.selection.empty && state.selection.$from.parent.type.name === 'bibitem' ? state.selection.$from.parent.attrs.id : ''; // An empty line, and the one with the cursor, stay where they were made. Backspace then joins what Enter took apart.
+    const sorted = items.map((b, i) => ({ b, k: (last = rank.get(b.attrs.id) ?? (b.content.size && b.attrs.id !== typing ? 1e6 + i : last + 1e-3)) })).sort((x, y) => x.k - y.k).map((x) => x.b);
     if (sorted.some((b, i) => b !== items[i])) {
       const inside = state.selection.$from.pos > pos && state.selection.$from.pos < pos + node.nodeSize ? state.selection.$from : null;
       const item = inside && inside.depth >= 2 ? inside.node(2) : null, off = inside?.parentOffset ?? 0;
@@ -115,15 +118,19 @@ export const placeholders = new Plugin({
   },
 });
 
-interface FindState { query: string; matchCase: boolean; hits: { from: number; to: number }[]; index: number; deco: DecorationSet }
+/** `at` is where the words are inside the text of a footnote. */
+export interface Hit { from: number; to: number; at?: number }
+interface FindState { query: string; matchCase: boolean; hits: Hit[]; index: number; deco: DecorationSet }
 export const findKey = new PluginKey<FindState>('find');
 function search(doc: PMNode, q: string, cs: boolean) {
-  const hits: { from: number; to: number }[] = []; if (!q) return hits; const needle = cs ? q : q.toLowerCase();
+  const hits: Hit[] = []; if (!q) return hits; const low = (t: string) => cs ? t : [...t].map((c) => { const l = c.toLowerCase(); return l.length === c.length ? l : c; }).join(''), needle = low(q);
+  const each = (s: string, f: (i: number) => void) => { for (let i = s.indexOf(needle); i >= 0; i = s.indexOf(needle, i + needle.length)) f(i); };
   doc.descendants((n, pos) => {
     if (!n.isTextblock) return true;
-    let s = n.textBetween(0, n.content.size, undefined, '\ufffc'); if (!cs) s = s.toLowerCase();
-    for (let i = s.indexOf(needle); i >= 0; i = s.indexOf(needle, i + needle.length)) hits.push({ from: pos + 1 + i, to: pos + 1 + i + needle.length });
-    return false;
+    // Text that is only there as a tracked deletion is passed over.
+    let s = ''; const notes: [number, string][] = []; n.forEach((c, o) => { const gone = c.marks.some((m) => m.type.name === 'del'); if (c.type.name === 'footnote' && !gone) notes.push([o, c.attrs.text]); s += c.isText && !gone ? low(c.text!) : (gone ? '\0' : '\ufffc').repeat(c.nodeSize); });
+    const mine: Hit[] = []; each(s, (i) => mine.push({ from: pos + 1 + i, to: pos + 1 + i + needle.length })); for (const [o, t] of notes) each(low(t), (at) => mine.push({ from: pos + 1 + o, to: pos + 2 + o, at }));
+    hits.push(...mine.sort((a, b) => a.from - b.from || (a.at ?? 0) - (b.at ?? 0))); return false;
   });
   return hits;
 }

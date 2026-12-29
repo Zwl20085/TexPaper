@@ -7,7 +7,7 @@ import { prelude, documentClass } from './prelude';
 import { BOOK, isBook, layoutOf } from '../layout';
 import { printIndex } from './book';
 import { isGroup, symbolLen } from '../nomen';
-import type { Change, FigImage } from '../schema';
+import { COPY, type Change, type FigImage } from '../schema';
 
 /** Outermost first. Marks that must break across lines come last. */
 const ORDER = ['strong', 'em', 'sup', 'sub', 'code', 'sans', 'smallcaps', 'color', 'revised', 'size', 'ins', 'del', 'underline', 'strike', 'allcaps'];
@@ -26,7 +26,9 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   /** In a book each chapter lists its own references, so a key says which list it means. */
   const key = (id: string) => (book ? `ch${refNo}@${citeKey(id)}` : citeKey(id));
   const esc = (s: string) => escapeText(s, bad);
-  const label = (id: string) => (id ? `\\label{${id}}` : '');
+  // With all changes taken over, a figure that was moved is the only one left, and it answers to its old name.
+  const gone = new Set<string>(); if (opts.final) doc.descendants((n) => { if (n.attrs.tc?.kind === 'del' && n.attrs.id) gone.add(n.attrs.id); return !n.isTextblock; });
+  const label = (id: string) => { const was = id && COPY.test(id) ? id.replace(COPY, '') : ''; return id ? `\\label{${id}}${gone.delete(was) ? `\\label{${was}}` : ''}` : ''; };
   const who = (c: { author: string; date: string }) => `{${esc(c.author)}}{${c.date.replace(/[^\w:.+-]/g, '')}}`;
   /** Footnotes inside floats and headings are typeset after them, where LaTeX can place them. */
   let fn = 0, late: [number, string][] | null = null, front = false;
@@ -273,8 +275,10 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   const push = (s: string, pos = -1) => { if (pos >= 0) { map.push([line, pos]); parts.push([pos, s.trimEnd()]); } out.push(s); line += s.split('\n').length; };
   const pos: number[] = []; doc.forEach((_n, o) => pos.push(o));
   if (book) return bookOut();
+  /** One \\thanks for each paragraph. TeX runs out of room with too many of them, so the last one takes the rest. */
+  function thanked(n: PMNode) { const o: string[] = []; n.forEach((p) => { const s = inline(p); if (!s) return; if (o.length < 12) o.push(s); else o[11] += `\\endgraf\n${s}`; }); return o.map((s) => `\\thanks{${s}}`); }
   const [title, authors, thanks, abstract, keywords] = [0, 1, 2, 3, 4].map((i) => doc.child(i));
-  front = true; const thanksOut: string[] = []; thanks.forEach((p) => { const s = inline(p); if (s) thanksOut.push(`\\thanks{${s}}`); });
+  front = true; const thanksOut = thanked(thanks);
   const titleTex = inline(title), authorTex = inline(authors, true); front = false; const sans = setup.look === 'ieee' ? '' : '\\papertitle ';
   push(`\\title{${sans}${titleTex || '~'}}\n`, pos[0]);
   push(`\\author{${sans && '\\paperauthor '}${[authorTex, ...thanksOut].join('%\n')}}\n`, pos[1]);
@@ -312,7 +316,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   function bookOut(): LatexResult {
     const part = opts.only, has = (p: number) => !part || p >= part.from && p < part.to; const f = (i: number) => doc.child(i);
     if (has(0)) {
-      front = true; const notes: string[] = []; f(2).forEach((p) => { const s = inline(p); if (s) notes.push(`\\thanks{${s}}`); });
+      front = true; const notes = thanked(f(2));
       push(`\\frontmatter\n\\title{${inline(f(0)) || '~'}}\n`, pos[0]); push(`\\author{${[inline(f(1), true), ...notes].join('%\n')}}\n\\date{}\n\\maketitle\n`, pos[1]); front = false;
       if (f(3).content.size) push(`\\begin{abstract}\n${inline(f(3))}\n\\end{abstract}\n`, pos[3]); if (f(4).content.size) push(`\\begin{IEEEkeywords}\n${inline(f(4))}\n\\end{IEEEkeywords}\n`, pos[4]);
       if (!part) push('\\tableofcontents\n');

@@ -9,6 +9,8 @@ let counter = 0;
 export const newId = (prefix: string) =>
   `${prefix}:${(Date.now() % 1e8).toString(36)}${(counter++ % 1296).toString(36)}`;
 
+/** The mark in the id of a copy, also of a figure that was moved with Track Changes on. */
+export const COPY = /-mv\w+$/;
 /** Who made a tracked change, and when. `kind` is used on whole blocks and paragraph ends. */
 export interface Change { kind: 'ins' | 'del'; author: string; date: string; /** The insertion that somebody else then deleted. */ was?: Change }
 /** A steady colour for each reviewer, as Word does. */
@@ -120,7 +122,7 @@ const nodes: Record<string, NodeSpec> = {
     parseDOM: [{ tag: 'figcaption' }], toDOM: () => ['figcaption', { 'data-placeholder': 'Caption' }, 0],
   },
   raw_block: {
-    group: 'block', atom: true, attrs: { latex: { default: '' }, tc: { default: null } },
+    group: 'block', atom: true, draggable: true, attrs: { latex: { default: '' }, tc: { default: null } },
     parseDOM: [{ tag: 'pre[data-raw]', getAttrs: (d) => ({ latex: (d as HTMLElement).textContent ?? '' }) }],
     toDOM: (n) => ['pre', { 'data-raw': '1', class: 'raw' }, n.attrs.latex],
   },

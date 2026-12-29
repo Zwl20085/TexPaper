@@ -31,7 +31,7 @@
 {"id": "a30", "what": "an absolute value is kept", "by": "attack", "test": "tests/regress-write.mjs"},
 {"id": "a31", "what": "\\frac typed, then OK, is not dropped", "by": "attack", "test": "tests/regress-write.mjs"},
 {"id": "a32", "what": "an operator ends the index", "by": "attack", "test": "tests/regress-write.mjs"},
-{"id": "a33", "what": "a deleted section leaves no empty numbered heading", "by": "attack", "test": "tests/regress-write.mjs", "open": true},
+{"id": "a33", "what": "a deleted section leaves no empty numbered heading", "by": "attack", "test": "tests/regress-write.mjs"},
 {"id": "a34", "what": "numbered references copied from a PDF stay whole", "by": "attack", "test": "tests/regress-write.mjs"},
 {"id": "a35", "what": "RIS records are read", "by": "attack", "test": "tests/regress-write.mjs"},
 {"id": "a36", "what": "a screenshot with an alpha channel is stored without it", "by": "attack", "test": "tests/regress-files.mjs"},

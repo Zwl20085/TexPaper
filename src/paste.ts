@@ -38,6 +38,8 @@ export function readHtml(html: string, inTable = false): Pasted {
   wordLists(d);
   for (const e of d.querySelectorAll('h1,h2,h3,h4,h5')) { const w = d.createTreeWalker(e, NodeFilter.SHOW_TEXT); const t = w.nextNode(); if (t && !(e as HTMLElement).dataset.id) t.textContent = (t.textContent ?? '').replace(/\s*\n\s*/g, ' ').replace(NUMBER, ''); }
   for (const c of d.querySelectorAll('td,th')) { const p = c.querySelector('p,div'); const a = (c.getAttribute('align') || (c as HTMLElement).style.textAlign || p?.getAttribute('align') || (p as HTMLElement | null)?.style.textAlign || (/(^|;)\s*text-align:\s*(\w+)/.exec(c.getAttribute('style') ?? '')?.[2] ?? '')).toLowerCase(); if (['left', 'right', 'center'].includes(a)) c.setAttribute('data-align', a); else if (/^[\s\d.,+−–-]*$/.test(c.textContent ?? '') === false && c.closest('table')?.querySelector('[class^="xl"]')) c.setAttribute('data-align', 'left'); }
+  // Cells that claim to span more than the table has.
+  for (const t of d.querySelectorAll('table')) { const n = t.rows.length, w = Math.max(1, ...[...t.rows].map((r) => [...r.cells].reduce((k, c) => k + (c.colSpan > 60 ? 1 : c.colSpan), 0))); [...t.rows].forEach((r, k) => { for (const c of r.cells) { if (c.colSpan > w) c.colSpan = w; if (c.rowSpan > n - k || !c.rowSpan) c.rowSpan = n - k; } }); }
   // Formatting that belongs to the source document, not to an IEEE paper, stays behind.
   for (const p of d.querySelectorAll('p')) p.removeAttribute('data-fmt');
   if (!inTable) for (const t of d.querySelectorAll('table')) {

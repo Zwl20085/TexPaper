@@ -18,7 +18,7 @@ const BASE = R`\usepackage[T1]{fontenc}
 \usepackage{textcomp}
 \usepackage{url}
 `;
-const UL = /\\(ul|strike)x?\{|\\tc(ins|del|par|block|row|item)/;
+const UL = /\\(ul|strike)x?\{|\\tc(ins|del|par|br|block|row|item)/;
 /** Added only when the paper uses them, so plain papers stay plain. Order is fixed. */
 const FEATURES: [RegExp, string][] = [
   [/\\rowcolor/, R`\usepackage{colortbl}`],
@@ -65,7 +65,7 @@ const FEATURES: [RegExp, string][] = [
 \providecommand{\nomgroup}[1]{\par\addvspace{3pt plus 1pt}\item[]\hskip-\leftmargin\parbox[t]{\dimexpr\linewidth+\leftmargin\relax}{\raggedright\textit{#1}\strut}\par\nobreak\@nobreaktrue}
 \makeatother`],
   [/\\tablecont/, R`\providecommand{\tablecont}{\addtocounter{table}{-1}}`],
-  [/\\tc(ins|del|par|block|row|item)/, R`% Tracked changes: {author}{date}{text}.
+  [/\\tc(ins|del|par|br|block|row|item)/, R`% Tracked changes: {author}{date}{text}.
 \DeclareRobustCommand{\tcins}[3]{{\color{blue}\uline{#3}}}
 \DeclareRobustCommand{\tcinsx}[3]{{\color{blue}#3}}
 \makeatletter\DeclareRobustCommand{\tcinsc}[3]{{\color{blue}\let\cite@adjust\@empty\uline{\mbox{#3}}}}\makeatother

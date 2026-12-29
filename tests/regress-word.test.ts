@@ -10,7 +10,7 @@ const N = schema.nodes, picture = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAA
 const xml = async (doc) => { const a = new Assets(); a.put({ name: 'q.png', mime: 'image/png', data: picture, width: 1, height: 1 }); return (await JSZip.loadAsync((await toDocx(doc, (n) => a.get(n))).blob)).file('word/document.xml').async('string'); };
 const paper = (body) => parseLatex(`\\documentclass[journal]{IEEEtran}\n\\usepackage{nomencl}\\makenomenclature\n\\begin{document}\n\\title{T}\n\\author{A}\n\\maketitle\n\\section{One}\n${body}\n\\end{document}`);
 
-it.fails('[AA1] rows of pictures stay together with each other and the caption', async () => {
+it('[AA1] rows of pictures stay together with each other and the caption', async () => {
   const d = paper('Words.'), k = [...d.children]; k.push(N.figure.create({ id: 'f', images: ['a', 'b'].map((sub) => ({ asset: 'q.png', width: 0.9, sub })) }, N.caption.create(null, schema.text('Several')))); const x = await xml(N.doc.create(null, k)), from = x.indexOf('(a) a'), to = x.indexOf('Several');
   expect(from).toBeGreaterThan(0); expect(to).toBeGreaterThan(from); const between = x.slice(x.indexOf('</w:tbl>', from), to).match(/<w:p>(?:(?!<\/w:p>).)*w:line="\d+" w:lineRule="exact"(?:(?!<\/w:p>).)*<\/w:p>/gs) ?? []; for (const p of between) expect(p).toContain('<w:keepNext/>');
 });

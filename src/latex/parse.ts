@@ -327,7 +327,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const cmd = (name: string): string | null => { const m = new RegExp(`\\\\${name}\\s*(?:\\[[^\\]]*\\])?\\s*\\{`).exec(full); return m ? group(full, m.index + m[0].length - 1)[0] : null; };
 
   let title = cmd('title') ?? ''; let author = (cmd('author') ?? '').replace(/^\s*\\paperauthor\s*/, ''); const thanks: string[] = [];
-  for (const re = /\\thanks\s*\{/; ;) { const m = re.exec(author); if (!m) break; const [g, e] = group(author, m.index + m[0].length - 1); thanks.push(g); author = author.slice(0, m.index) + author.slice(e); }
+  for (const re = /\\thanks\s*\{/; ;) { const m = re.exec(author); if (!m) break; const [g, e] = group(author, m.index + m[0].length - 1); thanks.push(...g.split(/\\endgraf\n?/)); author = author.slice(0, m.index) + author.slice(e); }
   author = author.replace(/\\IEEEauthorblockN\s*\{/g, '{').replace(/\\IEEEauthorblockA\s*\{/g, '{');
   const mb = book ? null : /\\markboth\s*\{/.exec(full); let journal = '', issue = '', running = '';
   if (mb) { const [a, e] = group(full, mb.index + mb[0].length - 1); ({ journal, issue } = splitJournal(plainFromLatex(a))); running = plainFromLatex(arg(full, e)[0]); if (running === plainFromLatex(a)) running = ''; }

@@ -8,7 +8,7 @@ interface Desk {
   adopt(id: string, path: string, sum: string): Promise<void>; current(id: string): Promise<FileInfo | null>; /** Asks when the file does not have the newest words. False: the person stays with this paper. */ leave(): Promise<boolean>; /** The name of the file of any paper, when it is still there. */ filed(id: string): Promise<{ name: string; sum: string } | null>;
   save(id: string, data: Uint8Array, sum: string, name: string, as: boolean): Promise<FileInfo | null>;
   /** The file was written by another program. */ onChanged(f: () => void): void; reread(id: string): Promise<Given | null>; agent(): Promise<Agent>;
-  onAsk(f: (what: string) => unknown): void; /** Asks where to put it, and says how it went; nothing when the person cancels. */ export(data: Uint8Array, name: string): Promise<string>; update(): Promise<Update>; onUpdate(f: (u: Update) => void): void; restart(): Promise<void>; /** Brings this window in front of the others. */ front(): Promise<void>;
+  onAsk(f: (what: string) => unknown): void; /** Asks where to put it, and says how it went; nothing when the person cancels. */ export(data: Uint8Array, name: string): Promise<string>; update(): Promise<Update>; onUpdate(f: (u: Update) => void): void; restart(): Promise<void>; /** Brings this window in front of the others. */ front(): Promise<void>; /** A notification of the system, when the person is in another program. */ tell(kind: 'came' | 'clash' | 'exportFailed', name: string): Promise<void>;
 }
 export interface Agent { command: string; args: string[]; env: Record<string, string>; /** The command for a terminal, in the installed app. */ terminal: string }
 interface Update { ready: boolean; /** Being downloaded. */ coming: boolean; version: string }
@@ -56,10 +56,10 @@ export function startDesk(p: Page) {
   let run: Promise<unknown> = Promise.resolve(), waiting = false; const once = async (force: boolean, quiet: boolean): Promise<boolean | 'in'> => {
     await page.settle(); const id = page.id(), f = await desk!.current(id), g = f && await desk!.reread(id); if (!f || !g || (g.own && !force) || page.id() !== id) return true; const data = new Blob([g.data as BlobPart]), mine = await sumOf(await page.zip()), theirs = await sumOf(data);
     if (mine === theirs) { agreed(id, data); await desk!.adopt(id, g.path, mine); return true; }
-    const ask = () => { if (!quiet) page.ask(`${g.name} was changed by another program, and you have changes here at the same place that are not in the file. Save asks before it replaces the other version.`, ['Show the file’s version', () => void reload(true)]); return true; };
+    const ask = () => { if (!quiet) void desk!.tell('clash', g.name); if (!quiet) page.ask(`${g.name} was changed by another program, and you have changes here at the same place that are not in the file. Save asks before it replaces the other version.`, ['Show the file’s version', () => void reload(true)]); return true; };
     const old = !force && base?.id === id ? new File([base.data], g.name) : undefined; if (!old && !force && mine !== f.sum) return ask();
     let r = await page.swap(new File([data], g.name), () => page.id() === id, old); if (r === 'both') { if (mine !== f.sum) return ask(); r = await page.swap(new File([data], g.name), () => page.id() === id); }
-    if (r === 'busy') return page.id() !== id; if (r === 'bad') return true; agreed(id, data); await desk!.adopt(id, g.path, r === 'kept' ? theirs : await sumOf(await page.zip())); return 'in';
+    if (r === 'busy') return page.id() !== id; if (r === 'bad') return true; agreed(id, data); await desk!.adopt(id, g.path, r === 'kept' ? theirs : await sumOf(await page.zip())); if (!quiet && !force) void desk!.tell('came', g.name); return 'in';
   };
   // One after the other. While the author is typing, it tries again.
   const queue = (force: boolean, quiet: boolean, tries: number): Promise<boolean> => { const p = run.then(async () => { waiting = false; for (let i = 0; i < tries; i++) { const r = await once(force, quiet); if (r) return r === 'in'; await new Promise((ok) => setTimeout(ok, quiet ? 100 : 500)); } return false; }); run = p.catch(() => {}); return p; };

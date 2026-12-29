@@ -10,7 +10,6 @@ import { schema, newId } from './schema';
 import { nextText } from './track';
 import { GREEK_NAMES, mathChars } from './latex/chars';
 import { layoutTable } from './latex/tableLayout';
-import { TYPOS } from './data/words';
 import type { ParaFormat } from './layout';
 
 const N = schema.nodes, M = schema.marks;
@@ -167,11 +166,6 @@ const numbered = (level: number, only?: (s: EditorState, m: RegExpMatchArray) =>
 const after = (s: EditorState) => { const { $from } = s.selection, b = s.doc.resolve($from.before()).nodeBefore; return b?.type === N.heading ? b.attrs.level as number : 0; };
 export const rules = inputRules({ rules: [
   new InputRule(/[.?!:]\s$/, (s, m) => { const no = sentence(s); return no ? backToText(s, no).insertText(m[0].slice(-1)) : null; }),
-  new InputRule(/(?:^|[^\p{L}\p{N}\\’'-])(\p{L}{3,})([\s.,;:)])$/u, (s, m, _a, b) => {
-    if (!auto.on()) return null; const w = m[1], low = w.toLowerCase(); let to = Object.hasOwn(TYPOS, low) && !/[A-Z].*[A-Z]/.test(w) ? TYPOS[low] : ''; if (to && /^[A-Z]/.test(w)) to = to[0].toUpperCase() + to.slice(1);
-    if (!to && /^(THis|THe|THat|THese|THen|WHen|WHere|WIth|FOr|ANd|FRom|WE)$/.test(w)) to = w[0] + w.slice(1).toLowerCase(); if (!to || s.selection.$from.parent.type === N.bibitem || M.code.isInSet(s.selection.$from.marks())) return null;
-    const from = b - w.length; if (s.doc.textBetween(from, b) !== w) return null; const marks = s.doc.resolve(from + 1).marks(); return s.tr.replaceWith(from, b, s.schema.text(to, marks)).insertText(m[2]);
-  }),
   // A caption numbers itself, so a number typed out of habit goes.
   new InputRule(/^(?:Fig(?:ure|\.)?|Table)\s*(?:\d+|[IVX]+)\s*[.:]\s$/i, (s, _m, a, b) => (s.selection.$from.parent.type === N.caption ? s.tr.delete(a, b) : null)),
   new InputRule(/^(?:I|II|III|IV|V|VI|VII|VIII|IX|X)\. $/, numbered(1)), new InputRule(/^[A-H]\. $/, numbered(2, (s, m) => { let any = false; s.doc.forEach((n) => { any ||= n.type === N.heading; }); return any && m[0][0] === nextLetter(s); })), new InputRule(/^\d\) $/, numbered(3, (s) => after(s) === 2)), new InputRule(/^[a-h]\) $/, numbered(4, (s) => after(s) === 3)),

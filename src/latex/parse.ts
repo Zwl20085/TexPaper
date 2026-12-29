@@ -51,11 +51,13 @@ const mathSrc = (s: string) => unalign(s.trim().replace(/\\mbox\{\\typed\{([^{}]
 const LAYOUT = /^\s*(?:\\(?:(?:clearpage|cleardoublepage|newpage|vfill|smallskip|medskip|bigskip|balance)(?![a-zA-Z])|(?:pagebreak|nopagebreak)(?:\[\d\])?(?![a-zA-Z])|(?:vspace|enlargethispage)\*?\s*\{[^{}]*\})\s*)+$/;
 /** Invisible digits and signs around a number in a decimal column; the editor adds them again. */
 const PAD = String.raw`(?:\\phantom\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})+`, LEADPAD = new RegExp(`^(\\\\textbf\\{)?${PAD}`), TAILPAD = new RegExp(`${PAD}(\\}?)$`);
+/** A book's keys start with the chapter whose list they are in. */
+const bookKey = (k: string) => safeKey(k.trim().replace(/^ch\d+@/, ''));
 export const safeKey = (k: string) => k.trim().replace(/[\\{}%#~^$&,\s]+/g, '-').replace(/^-+|-+$/g, '') || 'ref';
 const SWITCH: Record<string, () => Mark> = { bf: STYLE.textbf, bfseries: STYLE.textbf, it: STYLE.textit, itshape: STYLE.textit, em: STYLE.textit, tt: STYLE.texttt, ttfamily: STYLE.texttt };
 const TRANSPARENT = new Set(['mbox', 'hbox', 'textrm', 'textnormal', 'text', 'protect', 'centerline']);
 const IGNORED = new Set(['centering', 'noindent', 'indent', 'small', 'footnotesize', 'scriptsize', 'normalsize', 'large', 'Large', 'tiny', 'maketitle', 'newpage', 'clearpage', 'IEEEpeerreviewmaketitle',
-  'hfill', 'hfil', 'vfill', 'smallskip', 'medskip', 'bigskip', 'balance', 'relax', 'leavevmode', 'par', 'rm', 'normalfont', 'upshape', 'mdseries', 'raggedright', 'raggedleft', 'arraybackslash', 'allowbreak', 'unskip', 'ignorespaces', 'selectfont', 'sloppy', 'IEEEQED', 'suppressfloats', 'break', 'nobreak', '/']);
+  'hfill', 'hfil', 'vfill', 'smallskip', 'medskip', 'bigskip', 'balance', 'relax', 'leavevmode', 'par', 'rm', 'normalfont', 'upshape', 'mdseries', 'raggedright', 'raggedleft', 'arraybackslash', 'allowbreak', 'unskip', 'ignorespaces', 'selectfont', 'sloppy', 'IEEEQED', 'suppressfloats', 'frontmatter', 'mainmatter', 'backmatter', 'tableofcontents', 'listoffigures', 'listoftables', 'aboutauthors', 'printindex', 'makeindex', 'break', 'nobreak', '/']);
 const IGNORED_ARG = new Set(['vspace', 'hspace', 'vskip', 'pagestyle', 'thispagestyle', 'bibliographystyle', 'label', 'pagenumbering', 'IEEEoverridecommandlockouts', 'enlargethispage', 'hyphenation']);
 
 export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNode[] {
@@ -92,6 +94,7 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
       const [g, e] = arg(s, i); const base = { '\\i': 'i', '\\j': 'j' }[g] ?? plainFromLatex(g); buf += ((base[0] ?? '') + accents[cmd]).normalize('NFC') + base.slice(1); i = e; continue;
     }
     if (cmd === 'textgk') { const [g, e] = arg(s, i); buf += fromGreekKeys(g); i = e; continue; }
+    if (cmd === 'index') { const [g, e] = arg(s, i); push(N.index_mark.create({ term: g.replace(/\|.*$/, '').split('!').map((x) => plainFromLatex(x.replace(/^[^@]*@/, ''))).join('!') })); i = e; continue; }
     if (cmd === 'typed') { const [, e0] = opt(s, i); const [g, e] = arg(s, e0); buf += g; i = e; continue; }
     if (cmd === 'lostref') { const [g, e] = arg(s, i); push(N.crossref.create({ target: g })); i = e; continue; }
     if (cmd === 'lostcite') { const [g, e] = arg(s, i); push(N.citation.create({ ids: g.split(',') })); i = e; continue; }
@@ -112,12 +115,12 @@ export function inlineFromLatex(src: string, marks: readonly Mark[] = []): PMNod
     }
     // A bare math command in text: an error in LaTeX, but its meaning is plain.
     if (word && cmd in mathChars) { buf += mathChars[cmd]; if (s.startsWith('{}', i)) i += 2; else if (spaced && /[A-Za-z0-9]/.test(s[i] ?? '')) buf += ' '; continue; }
-    if (/^cite[a-z]*$/.test(cmd)) { let e = i; for (;;) { const [o, x] = opt(s, e); if (o === null) break; e = x; } const [g, x] = arg(s, e); push(N.citation.create({ ids: g.split(',').filter((k) => k.trim()).map(safeKey) })); i = x; continue; }
+    if (/^cite[a-z]*$/.test(cmd)) { let e = i; for (;;) { const [o, x] = opt(s, e); if (o === null) break; e = x; } const [g, x] = arg(s, e); push(N.citation.create({ ids: g.split(',').filter((k) => k.trim()).map(bookKey) })); i = x; continue; }
     if (cmd === 'ref' || cmd === 'eqref' || cmd === 'autoref' || cmd === 'cref' || cmd === 'Cref') {
       const [g, e0] = arg(s, i); let bare = false, e = e0; const sf = cmd === 'ref' ? /^\(([a-z])\)/.exec(s.slice(e0, e0 + 3)) : null;
       if (cmd === 'ref') {
         // "Fig.~\ref{x}" becomes one cross-reference; a lone \ref keeps just the number.
-        const pre = /(?:(?:Fig\.|Figure|Table|TABLE|Section|Sec\.|Appendix|Algorithm)[ \u00a0]|\()$/.exec(buf);
+        const pre = /(?:(?:Fig\.|Figure|Table|TABLE|Section|Sec\.|Appendix|Algorithm|Chapter|Part)[ \u00a0]|\()$/.exec(buf);
         if (pre && (pre[0] !== '(' || s[e] === ')')) { buf = buf.slice(0, -pre[0].length); if (pre[0] === '(') { push(N.crossref.create({ target: g, bare: false })); i = e + 1; continue; } } else bare = true; if (sf) e += 3;
       }
       push(N.crossref.create({ target: g, bare, sub: sf?.[1] ?? '' })); i = e; continue;
@@ -254,6 +257,7 @@ function caption(body: string, labels: Map<string, string>, prefix: string) {
   if (i >= 0) { const [, e] = opt(body, i + 8); const [g, e2] = arg(body, e); content = inl(g.replace(/\\label\s*\{[^}]*\}/g, '')); rest = body.slice(0, i) + (g.match(/\\label\s*\{[^}]*\}/)?.[0] ?? '') + body.slice(e2); }
   const id = /\\label\s*\{([^}]*)\}\s*(?![\s\S]*\\label)/.exec(rest)?.[1] ?? newId(prefix);
   for (const m of body.matchAll(/\\label\s*\{([^}]*)\}/g)) labels.set(m[1], id);
+  for (const m of body.matchAll(/(\\index\{(?:[^{}]|\{[^{}]*\})*\})\\label\{ix:\d+\}/g)) content = content.append(Fragment.fromArray(inlineFromLatex(m[1])));
   return { id, content };
 }
 const subText = (t: string) => inlineFromLatex(t.replace(/\\label\s*\{[^}]*\}/g, '')).map((n) => (n.isText ? n.text : n.type.name === 'inline_math' ? `$${n.attrs.latex}$` : '')).join('').replaceAll(SPACE, ' ').trim();
@@ -281,7 +285,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const labels = new Map<string, string>(); const begin = src.indexOf('\\begin{document}');
   const pre = begin < 0 ? '' : src.slice(0, begin);
   const endDoc = src.lastIndexOf('\\end{document}');
-  const setup = readSetup(pre);
+  const setup = readSetup(pre), book = setup.look === 'book';
   let body = stripComments(src.slice(begin < 0 ? 0 : begin + 16, endDoc < 0 ? undefined : endDoc)).replace(/^\s*\\(IEEEoverridecommandlockouts)\b/gm, '');
   // Footnotes our export typeset after a float go back to their marks.
   const notes = new Map<string, string>();
@@ -297,12 +301,12 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   let title = cmd('title') ?? ''; let author = (cmd('author') ?? '').replace(/^\s*\\paperauthor\s*/, ''); const thanks: string[] = [];
   for (const re = /\\thanks\s*\{/; ;) { const m = re.exec(author); if (!m) break; const [g, e] = group(author, m.index + m[0].length - 1); thanks.push(g); author = author.slice(0, m.index) + author.slice(e); }
   author = author.replace(/\\IEEEauthorblockN\s*\{/g, '{').replace(/\\IEEEauthorblockA\s*\{/g, '{');
-  const mb = /\\markboth\s*\{/.exec(full); let journal = '', issue = '', running = '';
+  const mb = book ? null : /\\markboth\s*\{/.exec(full); let journal = '', issue = '', running = '';
   if (mb) { const [a, e] = group(full, mb.index + mb[0].length - 1); ({ journal, issue } = splitJournal(plainFromLatex(a))); running = plainFromLatex(arg(full, e)[0]); if (running === plainFromLatex(a)) running = ''; }
   const envOf = (name: string) => new RegExp(`\\\\begin\\{${name}\\}([\\s\\S]*?)\\\\end\\{${name}\\}`).exec(body);
   const abs = envOf('abstract'), kw = envOf('IEEEkeywords') ?? envOf('keywords');
   for (const m of [abs, kw]) if (m) body = body.replace(m[0], '\n\n');
-  for (const c of ['title', 'author', 'markboth', 'IEEEtitleabstractindextext']) {
+  for (const c of ['title', 'author', 'date', 'markboth', 'IEEEtitleabstractindextext']) {
     const m = new RegExp(`\\\\${c}\\s*(?:\\[[^\\]]*\\])?\\s*\\{`).exec(body); if (!m) continue;
     let [, e] = group(body, m.index + m[0].length - 1); if (c === 'markboth') e = arg(body, e)[1]; body = body.slice(0, m.index) + body.slice(e);
   }
@@ -328,14 +332,15 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
       settle(); const m = /^\\([a-zA-Z]+)(\*?)/.exec(s.slice(i, i + 40)); if (!m) { i += 2; continue; }
       const [all, name, star] = m;
       if (name === 'tcblock') { flush(i); const [k, e1] = arg(s, i + all.length); const [au, e2] = arg(s, e1); const [date, e] = arg(s, e2); pending = { tc: changeOf(k, au, date), at: out.length }; i = textStart = e; continue; }
-      const level = ['section', 'subsection', 'subsubsection', 'paragraph'].indexOf(name) + 1;
+      const level = book ? { part: 1, chapter: 1, unnumchapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 4 }[name] ?? 0 : ['section', 'subsection', 'subsubsection', 'paragraph'].indexOf(name) + 1;
       if (level && !inList) {
         flush(i); const [, e0] = opt(s, i + all.length); let [g, e] = arg(s, e0); const lb: string[] = [];
         g = g.replace(/\\label\s*\{([^}]*)\}/g, (_, l) => { lb.push(l); return ''; });
         for (;;) { const l = /^\s*\\label\s*\{([^}]*)\}/.exec(s.slice(e)); if (!l) break; lb.push(l[1]); e += l[0].length; }
         const tp = /^\s*(?=\\tcpar\{)/.exec(s.slice(e)); let tc: Change | null = null; if (tp) { const from = e + tp[0].length; let to = arg(s, from + 6)[1]; to = arg(s, arg(s, to)[1])[1]; tc = takeChange(s.slice(from, to))[1]; e = to; }
+        let marks = ''; if (book) for (;;) { const x = /^\s*(\\index\{(?:[^{}]|\{[^{}]*\})*\})\\label\{ix:\d+\}/.exec(s.slice(e)); if (!x) break; marks += x[1]; e += x[0].length; }
         const id = lb[0] ?? newId('sec'); for (const l of lb) labels.set(l, id);
-        out.push(N.heading.create({ level, id, style: star ? 'star' : appendix && level === 1 ? 'appendix' : 'num', tc }, inl(g))); i = textStart = e; continue;
+        out.push(N.heading.create({ level, id, style: name === 'part' ? 'part' : star || name === 'unnumchapter' ? 'star' : appendix && level === 1 ? 'appendix' : 'num', tc }, inl(g + marks))); i = textStart = e; continue;
       }
       if (name === 'appendices' || name === 'appendix' || name === 'appendixes') { flush(i); appendix = true; i = textStart = i + all.length; continue; }
       if (name === 'bibliography') { flush(i); wantBib = true; i = textStart = arg(s, i + all.length)[1]; continue; }
@@ -363,9 +368,10 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
           if (kids[0]?.type.name !== 'paragraph') kids = [N.paragraph.create(), ...kids]; return N.list_item.create(null, kids);
         });
         node = items.length ? N[/itemize/.test(base) ? 'bullet_list' : 'ordered_list'].create(null, items) : [];
-      } else if (base === 'thebibliography') {
-        const b = inner.slice(arg(inner, 0)[1]); node = [];
-        for (const part of b.split(/\\bibitem\b/).slice(1)) { const [, e0] = opt(part, 0); const [key, e] = arg(part, e0); bibitems.push(N.bibitem.create({ id: safeKey(key) }, inl(part.slice(e).replace(/\\(BIBentry\w+|newblock|hskip[^\\]*|providecommand[^\n]*)/g, '')))); }
+      } else if (base === 'theindex') node = [];
+      else if (base === 'thebibliography' || base === 'sparerefs') {
+        const b = base === 'sparerefs' ? inner : inner.slice(arg(inner, 0)[1]); node = [];
+        for (const part of b.split(/\\bibitem\b/).slice(1)) { const [, e0] = opt(part, 0); const [key, e] = arg(part, e0); const id = bookKey(key); if (!book || !bibitems.some((x) => x.attrs.id === id)) bibitems.push(N.bibitem.create({ id }, inl(part.slice(e).replace(/\\(BIBentry\w+|newblock|hskip[^\\]*|providecommand[^\n]*)/g, '')))); }
       } else if (base === 'IEEEbiography' || base === 'IEEEbiographynophoto') {
         const [o, e0] = opt(inner, 0); const [nm, e] = arg(inner, e0); const ph = /\\includegraphics\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/.exec(o ?? '')?.[1];
         bios.push(N.biography.create({ photo: ph ? asset(ph) : '' }, [N.bio_name.create(null, inl(nm)), N.bio_text.create(null, inl(inner.slice(e)))])); node = [];
@@ -389,7 +395,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   };
   const head = front.map(remap), main = content.map(remap);
   if (wantBib && !bibitems.length && opts.bib) bibitems.push(...opts.bib([...new Set(cited)]));
-  const l = slim(setup); const attrs = { ...(Object.keys(l).length ? { layout: l } : {}), ...(journal || mb ? { journal } : {}), ...(mb ? { issue } : {}), running, preamble };
+  const l = slim(setup); const attrs = { ...(Object.keys(l).length ? { layout: l } : {}), ...(journal || mb || book ? { journal } : {}), ...(mb || book ? { issue } : {}), running, preamble };
   return N.doc.create(attrs, [...head, ...main, N.bibliography.create(null, bibitems), ...bios.map(remap)]);
 }
 function matchEnd(s: string, i: number, env: string): number {
@@ -406,7 +412,7 @@ function splitItems(s: string): string[] {
 /** Page setup from our own comment, or guessed from the class of someone else's paper. */
 function readSetup(pre: string): Partial<Layout> {
   const own = /^% paper-editor: (\{.*\})$/m.exec(pre)?.[1]; const cls = /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/.exec(stripComments(pre)); const out: Partial<Layout> = {};
-  if (/a4paper/.test(cls?.[1] ?? '')) out.paper = 'a4'; if (/TIE$/.test(cls?.[2] ?? '')) { out.look = 'tie'; out.pageNum = 'none'; out.journal = 'tie'; } else if (cls?.[2] === 'ieeecolor') { out.look = 'tii'; out.journal = 'tii'; }
+  if (/a4paper/.test(cls?.[1] ?? '')) out.paper = 'a4'; if (/TIE$/.test(cls?.[2] ?? '')) { out.look = 'tie'; out.pageNum = 'none'; out.journal = 'tie'; } else if (cls?.[2] === 'ieeecolor') { out.look = 'tii'; out.journal = 'tii'; } else if (/^(book|report|memoir|scrbook|scrreprt)$/.test(cls?.[2] ?? '')) out.look = 'book';
   if (own) try { const j = JSON.parse(own) as Record<string, unknown>; for (const [k, v] of Object.entries(DEFAULT_LAYOUT)) if (typeof j[k] === typeof v) (out as Record<string, unknown>)[k] = j[k]; } catch { /* a damaged line only loses page setup */ }
   return out;
 }

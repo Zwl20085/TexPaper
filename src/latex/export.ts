@@ -4,10 +4,10 @@ import { escapeText, mathToTex } from './chars';
 import { cleanMath, wrapAlign } from './mathsrc';
 import { layoutTable, type Grid } from './tableLayout';
 import { prelude, documentClass } from './prelude';
-import { layoutOf } from '../layout';
+import { BOOK, isBook, layoutOf } from '../layout';
+import { printIndex } from './book';
 import type { Change, FigImage } from '../schema';
 
-const COLUMN = 252, PAGE = 516;
 /** Outermost first. Marks that must break across lines come last. */
 const ORDER = ['strong', 'em', 'sup', 'sub', 'code', 'sans', 'smallcaps', 'color', 'revised', 'size', 'ins', 'del', 'underline', 'strike', 'allcaps'];
 const LEAF = new Set(['ins', 'del', 'underline', 'strike', 'allcaps']);
@@ -16,10 +16,14 @@ const LEAF = new Set(['ins', 'del', 'underline', 'strike', 'allcaps']);
 const citeKey = (k: string) => k.replace(/[\\{}%#~^$&,\s]+/g, '-');
 
 export interface LatexResult { tex: string; unsupported: string[]; /** Top-level node positions by output line. */ lines: [number, number][] }
-export interface LatexOptions { numbering?: Numbering; /** Blocks replaced by a marked box, because LaTeX rejected them. */ skip?: Set<number>; /** Show the paper with all tracked changes accepted. */ final?: boolean }
+export interface LatexOptions { numbering?: Numbering; /** Blocks replaced by a marked box, because LaTeX rejected them. */ skip?: Set<number>; /** Show the paper with all tracked changes accepted. */ final?: boolean; /** Only this part of a book, from one position to another, on these pages. */ only?: { from: number; to: number; page: number }; /** Report the page of every chapter in the log. */ trace?: boolean }
 
 export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
-  const bad = new Set<string>(); const { targets } = opts.numbering ?? computeNumbering(doc); const setup = layoutOf(doc);
+  const bad = new Set<string>(); const num = opts.numbering ?? computeNumbering(doc), { targets } = num; const setup = layoutOf(doc);
+  const book = isBook(doc), COLUMN = book ? BOOK.w : 252, PAGE = book ? BOOK.w : 516; let refNo = 0, ixNo = 0, ixLate: string[] | null = null; const outside = new Set<string>();
+  const inside = (id: string) => { const t = targets.get(id); if (t && opts.only && (t.pos < opts.only.from || t.pos >= opts.only.to)) outside.add(id); return id; };
+  /** In a book each chapter lists its own references, so a key says which list it means. */
+  const key = (id: string) => (book ? `ch${refNo}@${citeKey(id)}` : citeKey(id));
   const esc = (s: string) => escapeText(s, bad);
   const label = (id: string) => (id ? `\\label{${id}}` : '');
   const who = (c: { author: string; date: string }) => `{${esc(c.author)}}{${c.date.replace(/[^\w:.+-]/g, '')}}`;
@@ -47,17 +51,18 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       case 'text': return esc(n.text!);
       case 'hard_break': return `${first ? '\\leavevmode' : ''}${late ? '\\protect' : ''}\\\\{}`;
       case 'inline_math': { const l = math(n.attrs.latex); return l ? `$${wrapAlign(l)}$` : ''; }
-      case 'citation': { const ids = n.attrs.ids.filter((i: string) => targets.has(i)); return ids.length ? `\\cite{${ids.map(citeKey).join(',')}}` : `\\lostcite{${n.attrs.ids.map(citeKey).join(',')}}`; }
+      case 'citation': { const ids = n.attrs.ids.filter((i: string) => targets.has(i)); return ids.length ? `\\cite{${ids.map(key).join(',')}}` : `\\lostcite{${n.attrs.ids.map(citeKey).join(',')}}`; }
       case 'crossref': {
-        const t = targets.get(n.attrs.target); if (!t) return `\\lostref{${n.attrs.target}}`;
+        const t = targets.get(inside(n.attrs.target)); if (!t) return `\\lostref{${n.attrs.target}}`;
         if (t.kind === 'eq') return n.attrs.bare ? `\\ref{${n.attrs.target}}` : `\\eqref{${n.attrs.target}}`;
-        const pre = n.attrs.bare ? '' : { fig: 'Fig.~', tab: 'Table~', sec: t.app ? 'Appendix~' : 'Section~', cite: '', alg: 'Algorithm~' }[t.kind];
+        const pre = n.attrs.bare ? '' : t.word ? `${t.word}~` : { fig: 'Fig.~', tab: 'Table~', sec: t.app ? 'Appendix~' : 'Section~', cite: '', alg: 'Algorithm~' }[t.kind];
         return `${pre}\\ref{${n.attrs.target}}${n.attrs.sub ? `(${n.attrs.sub})` : ''}`;
       }
       case 'footnote': {
         if (front) return `\\thanks{${mixed(n.attrs.text)}}`; fn++;
         if (!late) return `\\footnote{${mixed(n.attrs.text)}}`; late.push([fn, mixed(n.attrs.text)]); return `\\protect\\footnotemark[${fn}]`;
       }
+      case 'index_mark': { ixNo++; if (!book) return ''; const s = `\\index{${String(n.attrs.term).split('!').map(esc).join('!')}}\\label{ix:${ixNo}}`; if (!ixLate) return s; ixLate.push(s); return ''; }
       case 'raw_inline': return n.attrs.latex;
     }
     return '';
@@ -100,7 +105,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     return n.attrs.numbered ? `\\begin{equation}\n${wrapAlign(body)}\n${label(n.attrs.id)}\n\\end{equation}` : `\\begin{equation*}\n${wrapAlign(body)}\n\\end{equation*}`;
   }
   function figure(n: PMNode): string {
-    const env = n.attrs.wide ? 'figure*' : 'figure'; const imgs = n.attrs.images as FigImage[];
+    const env = n.attrs.wide && !book ? 'figure*' : 'figure'; const imgs = n.attrs.images as FigImage[];
     const many = imgs.length > 1; let used = 0;
     const body = imgs.map((im, i) => {
       const g = `\\includegraphics[width=${im.width.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}\\linewidth]{figures/${im.asset}}`;
@@ -123,7 +128,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   }
   const guard = (s: string) => (/^[[*]/.test(s) ? `{}${s}` : s);
   function table(n: PMNode): string {
-    const env = n.attrs.wide ? 'table*' : 'table', look = n.attrs.look as string, grid = look === 'grid', size = n.attrs.size as number;
+    const env = n.attrs.wide && !book ? 'table*' : 'table', look = n.attrs.look as string, grid = look === 'grid', size = n.attrs.size as number;
     let body = n.child(1); if (opts.final) { const keep: PMNode[] = []; body.forEach((r) => { if (r.attrs.tc?.kind !== 'del') keep.push(r); }); if (keep.length && keep.length < body.childCount) body = body.copy(Fragment.from(keep)); }
     const g = layoutTable(body, n.attrs.wide ? PAGE : COLUMN, size, n.attrs.fit); const bar = grid ? '|' : '';
     const ragged: Record<string, string> = { left: '\\raggedright', right: '\\raggedleft' };
@@ -196,8 +201,17 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     const items = (l: PMNode): string[] => { const out: string[] = []; l.forEach((li) => { const parts: string[] = [], more: string[] = []; li.forEach((c) => { if (/_list$/.test(c.type.name)) { if (depth >= 4) more.push(...items(c)); else parts.push(list(c, depth + 1)); } else if (parts.length || c.type.name !== 'paragraph' || c.content.size) parts.push(block(c)); else parts.push(''); }); const s = parts.join('\n\n'); out.push('\\item ' + (s.startsWith('[') ? '{}' : '') + s, ...more); }); return out; };
     return `\\begin{${env}}\n${items(n).join('\n')}\n\\end{${env}}`;
   }
-  let appendix = false;
-  function heading(n: PMNode): string {
+  let appendix = false, main = false;
+  /** In a book the levels move up by one: chapter, section, subsection, subsubsection. */
+  function bookHeading(n: PMNode, pos: number): string {
+    const { level, style } = n.attrs, text = inline(n); let pre = ''; if (level === 1 && style !== 'part') refNo = num.refs!.findIndex((r) => r.from === pos);
+    if (level === 1 && !main && !opts.only && style !== 'star') { main = true; pre = '\\mainmatter\n'; }
+    if (style === 'appendix' && !appendix) { appendix = true; pre += '\\appendix\n'; }
+    if (style === 'part') return `${pre}\\part{${text}}\n${label(n.attrs.id)}`; if (level === 1 && style === 'star') return `${pre}\\unnumchapter{${text}}`;
+    const star = style === 'star'; return `${pre}\\${['chapter', 'section', 'subsection', 'subsubsection'][level - 1]}${star ? '*' : ''}{${text}}${star ? '' : '\n' + label(n.attrs.id)}`;
+  }
+  function heading(n: PMNode, pos: number): string {
+    if (book) return bookHeading(n, pos);
     const cmd = ['section', 'subsection', 'subsubsection', 'paragraph'][n.attrs.level - 1]; let pre = '';
     if (n.attrs.style === 'appendix' && !appendix) { appendix = true; pre = '\\appendices\n'; }
     const star = n.attrs.style === 'star'; return `${pre}\\${cmd}${star ? '*' : ''}{${inline(n)}}${star ? '' : '\n' + label(n.attrs.id)}`;
@@ -219,9 +233,10 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   function block(n: PMNode, pos = -1): string {
     if (pos >= 0 && opts.skip?.has(pos)) return `\\begin{center}\\fbox{\\footnotesize LaTeX could not set this ${({ equation: 'equation', figure: 'figure', table_block: 'table' } as Record<string, string>)[n.type.name] ?? 'paragraph'}.}\\end{center}`;
     const c = n.attrs.tc as Change | null, whole = !!c && !['paragraph', 'heading'].includes(n.type.name); if (whole && opts.final && c.kind === 'del') return '';
-    late = ['heading', 'figure', 'table_block'].includes(n.type.name) ? [] : null; let s = '';
+    late = ['heading', 'figure', 'table_block'].includes(n.type.name) ? [] : null; ixLate = late ? [] : null; let s = '';
+    if (book && n.type.name === 'heading' && n.attrs.level === 1 && n.attrs.style !== 'part') fn = 0;
     switch (n.type.name) {
-      case 'heading': s = heading(n); if (c) s += `\n\\tcpar${change(n)}`; break;
+      case 'heading': s = heading(n, pos); if (c) s += `\n\\tcpar${change(n)}`; break;
       case 'paragraph': s = paragraph(n, pos); break;
       case 'equation': s = equation(n); break;
       case 'figure': s = figure(n); break;
@@ -230,12 +245,16 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       case 'raw_block': s = n.attrs.latex; break;
     }
     if (late?.length) s += late.map(([k, t]) => `\n\\setcounter{footnote}{${k}}\\footnotetext[${k}]{${t}}`).join('');
-    late = null; return whole && s ? `\\tcblock${change(n)}\n${s}` : s;
+    if (ixLate?.length) s = n.type.name === 'heading' ? `${s}\n${ixLate.join('')}` : s.replace('\\centering', () => `\\centering\n${ixLate!.join('')}%`);
+    late = null; ixLate = null; return whole && s ? `\\tcblock${change(n)}\n${s}` : s;
   }
 
+  // Positions of everything before a chapter that is typeset alone.
+  if (opts.only) doc.nodesBetween(0, opts.only.from, (n) => { if (n.type.name === 'index_mark') ixNo++; return !n.isText; });
   const out: string[] = []; const map: [number, number][] = []; let line = 1;
   const push = (s: string, pos = -1) => { if (pos >= 0) map.push([line, pos]); out.push(s); line += s.split('\n').length; };
   const pos: number[] = []; doc.forEach((_n, o) => pos.push(o));
+  if (book) return bookOut();
   const [title, authors, thanks, abstract, keywords] = [0, 1, 2, 3, 4].map((i) => doc.child(i));
   front = true; const thanksOut: string[] = []; thanks.forEach((p) => { const s = inline(p); if (s) thanksOut.push(`\\thanks{${s}}`); });
   const titleTex = inline(title), authorTex = inline(authors, true); front = false; const sans = setup.look === 'ieee' ? '' : '\\papertitle ';
@@ -263,6 +282,45 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     }
   });
   push('\\end{document}\n');
-  const body = out.join('\n'); const head = `${documentClass(setup, doc.attrs.running)}${prelude(doc, setup, body, esc)}\n\\begin{document}\n\n`; const shift = head.split('\n').length - 1;
-  return { tex: head + body, unsupported: [...bad], lines: map.map(([l, p]) => [l + shift, p]) };
+  return finish();
+  function finish(): LatexResult { const body = out.join('\n'); const head = `${documentClass(setup, doc.attrs.running)}${prelude(doc, setup, body, esc)}\n\\begin{document}\n\n`; const shift = head.split('\n').length - 1;
+  return { tex: head + body, unsupported: [...bad], lines: map.map(([l, p]) => [l + shift, p]) }; }
+
+  function refList(i: number, final = false): string {
+    const byId = new Map<string, PMNode>(); doc.forEach((n) => { if (n.type.name === 'bibliography') n.forEach((b) => byId.set(b.attrs.id, b)); }); const was = refNo; refNo = i;
+    const cited = new Set(num.refs!.flatMap((r) => r.ids)), ids = final ? [...byId.keys()].filter((k) => !cited.has(k)) : num.refs![i]?.ids ?? []; const items = ids.map((id) => `\\bibitem{${final ? citeKey(id) : key(id)}}\n${inline(byId.get(id)!)}`); refNo = was;
+    return !items.length ? '' : final ? `\\begin{sparerefs}\n${items.join('\n\n')}\n\\end{sparerefs}\n` : `\\begin{thebibliography}{${'9'.repeat(String(ids.length).length)}}\n${items.join('\n\n')}\n\\end{thebibliography}\n`;
+  }
+  function bookOut(): LatexResult {
+    const part = opts.only, has = (p: number) => !part || p >= part.from && p < part.to; const f = (i: number) => doc.child(i);
+    if (has(0)) {
+      front = true; const notes: string[] = []; f(2).forEach((p) => { const s = inline(p); if (s) notes.push(`\\thanks{${s}}`); });
+      push(`\\frontmatter\n\\title{${inline(f(0)) || '~'}}\n`, pos[0]); push(`\\author{${[inline(f(1), true), ...notes].join('%\n')}}\n\\date{}\n\\maketitle\n`, pos[1]); front = false;
+      if (f(3).content.size) push(`\\begin{abstract}\n${inline(f(3))}\n\\end{abstract}\n`, pos[3]); if (f(4).content.size) push(`\\begin{IEEEkeywords}\n${inline(f(4))}\n\\end{IEEEkeywords}\n`, pos[4]);
+      if (!part) push('\\tableofcontents\n');
+    } else {
+      // What the chapters before this one leave behind.
+      const h = [0, 0]; doc.forEach((n, p) => { if (p >= part!.from || n.type.name !== 'heading' || n.attrs.level !== 1) return; if (n.attrs.style === 'part') h[1]++; else if (n.attrs.style !== 'star') { if (n.attrs.style === 'appendix' && !appendix) { appendix = true; h[0] = 0; } h[0]++; } });
+      const first = doc.nodeAt(part!.from)!; main = h[0] + h[1] > 0 || first.type.name === 'heading' && first.attrs.style !== 'star'; const lead = { fig: 0, tab: 0, eq: 0 };
+      // An unnumbered chapter goes on with the figure numbers of the chapter before it.
+      if (first.type.name === 'heading' && ['star', 'part'].includes(first.attrs.style)) doc.forEach((n, p) => { if (p >= part!.from) return; if (n.type.name === 'heading' && n.attrs.level === 1 && !['star', 'part'].includes(n.attrs.style)) { lead.fig = lead.tab = lead.eq = 0; } else if (n.type.name === 'figure') lead.fig++; else if (n.type.name === 'table_block') lead.tab++; else if (n.type.name === 'equation' && n.attrs.numbered) lead.eq++; });
+      push(`${main ? '\\mainmatter' : '\\frontmatter'}\n${appendix ? '\\appendix\n' : ''}\\setcounter{part}{${h[1]}}\\setcounter{chapter}{${h[0]}}\\setcounter{page}{${part!.page}}${lead.fig ? `\\setcounter{figure}{${lead.fig}}` : ''}${lead.tab ? `\\setcounter{table}{${lead.tab}}` : ''}${lead.eq ? `\\setcounter{equation}{${lead.eq}}` : ''}`);
+    }
+    let bios = false; const close = () => { const s = refList(refNo); if (s) push(s); };
+    doc.forEach((n, o, i) => {
+      if (i < 5 || !has(o)) return; const k = n.type.name;
+      if (k === 'heading' && n.attrs.level === 1 && !(part && o === part.from)) close();
+      if (k === 'bibliography') { if (!part) { close(); const s = refList(0, true); if (s) push(s, o); } }
+      else if (k === 'biography') {
+        if (!n.textContent.trim() && !n.attrs.photo) return; const env = n.attrs.photo ? 'IEEEbiography' : 'IEEEbiographynophoto', opt = n.attrs.photo ? `[{\\includegraphics[width=1in,height=1.25in,clip,keepaspectratio]{figures/${n.attrs.photo}}}]` : '';
+        push(`${bios ? '' : '\\aboutauthors\n'}\\begin{${env}}${opt}{${inline(n.child(0))}}\n${inline(n.child(1))}\n\\end{${env}}\n`, o); bios = true;
+      } else {
+        const s = block(n, o); if (!s) return; const next = i + 1 < doc.childCount ? doc.child(i + 1) : null, plain = !s.startsWith('\\begin{parfmt}');
+        push(s + (opts.trace && k === 'heading' && n.attrs.level === 1 ? `\n\\typeout{TEXPAPER ${o} \\arabic{page}}` : '') + (next && plain && (next.type.name === 'equation' && !next.attrs.tc && k === 'paragraph' || isContinuation(n, next)) ? '' : '\n'), o);
+      }
+    });
+    if (part) { if (part.from > 0 && doc.nodeAt(part.from)?.type.name === 'heading') close(); } else push(printIndex(doc, esc));
+    if (outside.size) { out[0] = `\\makeatletter${[...outside].map((id) => `\\global\\@namedef{r@${id}}{{${targets.get(id)!.num}}{1}}`).join('')}\\makeatother ` + out[0]; }
+    push('\\end{document}\n'); return finish();
+  }
 }

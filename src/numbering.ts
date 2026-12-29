@@ -1,12 +1,16 @@
 import type { Node as PMNode } from 'prosemirror-model';
+import { isBook } from './layout';
+import { bookNumbering } from './book';
 
 export type RefKind = 'fig' | 'tab' | 'eq' | 'sec' | 'cite' | 'alg';
-export interface Target { kind: RefKind; num: string; pos: number; text: string; app?: boolean; /** Heading ids from the section down, for composite numbers in Word. */ path?: string[]; /** Inside a block of LaTeX code. */ raw?: boolean }
+export interface Target { kind: RefKind; num: string; pos: number; text: string; app?: boolean; /** Heading ids from the section down, for composite numbers in Word. */ path?: string[]; /** Inside a block of LaTeX code. */ raw?: boolean; /** The word before the number, where it differs from a paper's. */ word?: string }
 export interface Numbering {
   targets: Map<string, Target>;
   /** What each heading shows before its text. */
   headings: Map<number, string>;
   order: string[];
+  /** In a book, each chapter has its own list: where it starts, the works it cites in order, and their numbers there. */
+  refs?: { from: number; ids: string[]; targets: Map<string, Target> }[];
   sig: string;
 }
 
@@ -17,7 +21,7 @@ export function roman(x: number): string {
   return s;
 }
 /** A … Z, AA, BB, …, the way Word counts. */
-const alpha = (x: number) => String.fromCharCode(65 + ((x - 1) % 26)).repeat(Math.ceil(x / 26));
+export const alpha = (x: number) => String.fromCharCode(65 + ((x - 1) % 26)).repeat(Math.ceil(x / 26));
 
 /** Numbered floats in a block of LaTeX code, in order. */
 export function rawFloats(src: string): { kind: 'fig' | 'tab' | 'alg'; labels: string[]; text: string }[] {
@@ -31,6 +35,7 @@ export function rawFloats(src: string): { kind: 'fig' | 'tab' | 'alg'; labels: s
 
 /** Numbers everything the way IEEEtran does. Shared by the editor and the Word export. */
 export function computeNumbering(doc: PMNode): Numbering {
+  if (isBook(doc)) return bookNumbering(doc);
   const targets = new Map<string, Target>();
   const headings = new Map<number, string>();
   const order: string[] = []; const seen = new Set<string>();
@@ -75,6 +80,9 @@ export function computeNumbering(doc: PMNode): Numbering {
   return { targets, headings, order, sig: sig.join('|') };
 }
 
+/** The numbers that citations show at a place. In a paper they are the same everywhere. */
+export function citesAt(num: Numbering, pos: number): Map<string, Target> { if (!num.refs) return num.targets; let i = num.refs.length - 1; while (i > 0 && num.refs[i].from > pos) i--; return num.refs[i].targets; }
+
 /** "[1], [3]–[5]", matching the cite package with IEEEtran. */
 export function citeText(ids: string[], targets: Map<string, Target>): string {
   const nums = [...new Set(ids.map((i) => Number(targets.get(i)?.num ?? 0)))].sort((a, b) => a - b);
@@ -92,6 +100,7 @@ export function refText(target: Target | undefined, bare: boolean): string {
   if (!target) return '??';
   if (target.kind === 'eq') return bare ? target.num : `(${target.num})`;
   if (bare) return target.num;
+  if (target.word) return `${target.word} ${target.num}`;
   return { fig: 'Fig. ', tab: 'Table ', sec: target.app ? 'Appendix ' : 'Section ', cite: '', alg: 'Algorithm ' }[target.kind] + target.num;
 }
 
@@ -112,7 +121,7 @@ export function dropCapOf(p: PMNode): { letter: string; rest: string; upper: boo
 }
 /** Position of the paragraph that opens the paper, or -1. */
 export function dropCapPos(doc: PMNode): number {
-  if (doc.attrs.layout?.dropCap === false) return -1; let seen = false, at = -1, done = false, num = false; doc.forEach((n) => { if (n.type.name === 'heading' && n.attrs.style === 'num') num = true; });
+  if (doc.attrs.layout?.dropCap === false || isBook(doc)) return -1; let seen = false, at = -1, done = false, num = false; doc.forEach((n) => { if (n.type.name === 'heading' && n.attrs.style === 'num') num = true; });
   doc.forEach((n, pos, i) => { if (i < 5 || done) return; if (n.type.name === 'heading') { if (!num || n.attrs.style === 'num') seen = true; } else if (seen && n.type.name === 'paragraph' && n.content.size) { done = true; if (dropCapOf(n)) at = pos; } else if (seen && n.type.name !== 'paragraph') done = true; });
   return at;
 }

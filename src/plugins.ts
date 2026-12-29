@@ -3,8 +3,9 @@ import { Plugin, PluginKey, type EditorState, type Transaction, TextSelection, N
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Fragment } from 'prosemirror-model';
-import { citeText, computeNumbering, dropCapOf, dropCapPos, isContinuation, refText, type Numbering } from './numbering';
+import { citesAt, citeText, computeNumbering, dropCapOf, dropCapPos, isContinuation, refText, type Numbering } from './numbering';
 import { schema, newId } from './schema';
+import { chapterLists } from './bookview';
 import { decimalPads, layoutTable } from './latex/tableLayout';
 
 interface NumState { num: Numbering; deco: DecorationSet; struct: string }
@@ -22,16 +23,16 @@ function structure(doc: PMNode): { sig: string; drop: number; cont: number[] } {
 }
 function build(doc: PMNode, num: Numbering, st: ReturnType<typeof structure>): DecorationSet {
   const d: Decoration[] = []; const node = (pos: number, n: PMNode, attrs: Record<string, string>) => d.push(Decoration.node(pos, pos + n.nodeSize, attrs));
-  let fig = 0, fn = 0;
+  let fig = 0, fn = 0; const book = !!num.refs;
   doc.descendants((n, pos) => {
     switch (n.type.name) {
       case 'text': return false;
-      case 'heading': node(pos, n, { 'data-num': num.headings.get(pos) ?? '' }); return true;
-      case 'figure': node(pos, n, { style: `--n:"${++fig}"` }); return true;
+      case 'heading': if (book && n.attrs.level === 1 && n.attrs.style !== 'part') fn = 0; node(pos, n, { 'data-num': num.headings.get(pos) ?? '' }); return true;
+      case 'figure': node(pos, n, { style: `--n:"${book ? num.targets.get(n.attrs.id)?.num ?? '' : ++fig}"` }); return true;
       case 'table_block': node(pos, n, { 'data-num': num.targets.get(n.attrs.id)?.num ?? '' }); return true;
       case 'equation': node(pos, n, { 'data-num': n.attrs.numbered ? `(${num.targets.get(n.attrs.id)?.num ?? '?'})` : '' }); return false;
       case 'bibitem': node(pos, n, { 'data-num': `[${num.targets.get(n.attrs.id)?.num ?? '?'}]` }); return true;
-      case 'citation': node(pos, n, { 'data-num': citeText(n.attrs.ids, num.targets) }); return false;
+      case 'citation': node(pos, n, { 'data-num': citeText(n.attrs.ids, citesAt(num, pos)) }); return false;
       case 'crossref': node(pos, n, { 'data-num': refText(num.targets.get(n.attrs.target), n.attrs.bare) + (n.attrs.sub ? `(${n.attrs.sub})` : ''), ...(num.targets.has(n.attrs.target) ? {} : { class: 'lost' }) }); return false;
       case 'footnote': node(pos, n, { 'data-num': String(++fn) }); return false;
     }
@@ -39,6 +40,7 @@ function build(doc: PMNode, num: Numbering, st: ReturnType<typeof structure>): D
   });
   if (st.drop >= 0) { const p = doc.nodeAt(st.drop)!, c = dropCapOf(p)!; node(st.drop, p, { class: 'dropcap' }); if (c.upper && c.rest) d.push(Decoration.inline(st.drop + 2, st.drop + 2 + c.rest.length, { class: 'dcw' })); }
   for (const p of st.cont) node(p, doc.nodeAt(p)!, { class: 'cont' });
+  if (book) d.push(...chapterLists(doc, num));
   return DecorationSet.create(doc, d);
 }
 

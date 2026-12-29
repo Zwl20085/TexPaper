@@ -1,10 +1,11 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { GLYPHS } from './chars';
 import { pageText, slim, type Layout } from '../layout';
+import { bookClass, BOOK_PRELUDE } from './book';
 
 const R = String.raw;
 /** With an author line, odd and even pages differ; IEEEtran prints it only in two-sided papers. */
-export const documentClass = (l: Layout, running = '') => `\\documentclass[journal${running ? ',twoside' : ''}${l.paper === 'a4' ? ',a4paper' : ''}]{IEEEtran}\n`;
+export const documentClass = (l: Layout, running = '') => l.look === 'book' ? bookClass(l) : `\\documentclass[journal${running ? ',twoside' : ''}${l.paper === 'a4' ? ',a4paper' : ''}]{IEEEtran}\n`;
 
 const BASE = R`\usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -123,14 +124,14 @@ ${keep}`;
 }
 
 export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) => string): string {
-  const extra = slim(l), pre = (doc.attrs.preamble as string).trim(); const all = body + pre + headers(doc, l, esc);
+  const extra = slim(l), pre = (doc.attrs.preamble as string).trim(), book = l.look === 'book', heads = book ? '' : headers(doc, l, esc); const all = body + pre + heads;
   const alg = [/\\begin\{algorithm\*?\}/.test(body) && !/\{[^}]*\balgorithm(2e)?\b[^}]*\}/.test(pre) && 'algorithm', /\\begin\{algorithmic\}/.test(body) && !/algorithmic|algpseudocode|algcompatible|algorithm2e/.test(pre) && (/\\(State|If|For|While|Function|Procedure|Require|Ensure)\b/.test(body) ? 'algpseudocode' : 'algorithmic')].filter(Boolean).map((p) => `\\usepackage{${p}}\n`).join('');
   const compat = Object.entries(COMPAT).filter(([k, v]) => v && new RegExp(`\\\\${k}(?![a-zA-Z])`).test(body)).map(([k, v]) => `\\providecommand{\\${k}}{${v}}\n`).join('');
   return BASE + FEATURES.filter(([re]) => re.test(all)).map(([, t]) => t + '\n').join('') + symbols(all)
     + alg + (/\\label\{/.test(body) && many(doc) ? R`% Lettered headings past Z: AA, BB, ...
 \makeatletter\let\p@Alph\@Alph\def\@Alph#1{\ifnum#1>26 \p@Alph{\numexpr#1-26\relax}\p@Alph{\numexpr#1-26\relax}\else\p@Alph{#1}\fi}\makeatother
-` : '') + (l.look === 'ieee' ? '' : `% ${l.look === 'tie' ? 'The look of IEEE Transactions on Industrial Electronics (IEEEtranTIE).' : 'The look of IEEE Transactions on Industrial Informatics.'}\n${SANS(l.look === 'tii')}\n`)
-    + headers(doc, l, esc) + (l.line !== 1 ? `\\renewcommand{\\baselinestretch}{${l.line}}\n` : '') + compat
+` : '') + (book ? BOOK_PRELUDE + (alg.includes('{algorithm}') ? '\\numberwithin{algorithm}{chapter}\n' : '') : l.look === 'ieee' ? '' : `% ${l.look === 'tie' ? 'The look of IEEE Transactions on Industrial Electronics (IEEEtranTIE).' : 'The look of IEEE Transactions on Industrial Informatics.'}\n${SANS(l.look === 'tii')}\n`)
+    + heads + (l.line !== 1 ? `\\renewcommand{\\baselinestretch}{${l.line}}\n` : '') + compat
     + (Object.keys(extra).length ? `% paper-editor: ${JSON.stringify(extra).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n` : '')
     + (pre ? `% --- custom preamble ---\n${pre}\n% --- end custom preamble ---\n` : '')
     + '% Fixed metadata, so equal sources give byte-identical PDFs.\n\\pdfinfoomitdate=1\n\\pdfsuppressptexinfo=-1\n\\pdftrailerid{}\n\\setcounter{topnumber}{4}\n\\setcounter{totalnumber}{6}\n\\setcounter{dbltopnumber}{3}\n';

@@ -2,7 +2,7 @@ import { Schema, type NodeSpec, type MarkSpec, type Node as PMNode } from 'prose
 import { tableNodes } from 'prosemirror-tables';
 
 export interface FigImage { asset: string; width: number; sub: string }
-export type HeadingStyle = 'num' | 'star' | 'appendix';
+export type HeadingStyle = 'num' | 'star' | 'appendix' | 'part';
 
 let counter = 0;
 /** Short id, also used as the LaTeX label or citation key. */
@@ -158,6 +158,12 @@ const nodes: Record<string, NodeSpec> = {
     group: 'inline', inline: true, atom: true, attrs: { text: { default: '' } },
     parseDOM: [{ tag: 'span[data-footnote]', getAttrs: (d) => ({ text: (d as HTMLElement).dataset.footnote }) }],
     toDOM: (n) => ['span', { class: 'fn', 'data-footnote': n.attrs.text, title: n.attrs.text }],
+  },
+  /** An entry for the index of a book. "main!sub" makes a subentry. */
+  index_mark: {
+    group: 'inline', inline: true, atom: true, attrs: { term: { default: '' } },
+    parseDOM: [{ tag: 'span[data-index]', getAttrs: (d) => ({ term: (d as HTMLElement).dataset.index }) }],
+    toDOM: (n) => ['span', { class: 'ixm', 'data-index': n.attrs.term, title: `Index: ${n.attrs.term.replace('!', ', ')}` }],
   },
   raw_inline: {
     group: 'inline', inline: true, atom: true, attrs: { latex: { default: '' } },

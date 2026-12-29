@@ -85,12 +85,12 @@ export const insertInline = (node: PMNode): Command => (state, dispatch) => {
   dispatch?.(state.tr.replaceSelectionWith(node.mark(state.storedMarks ?? $from.marks())).scrollIntoView()); return true;
 };
 
-export type StyleName = 'body' | 'h1' | 'h2' | 'h3' | 'h4' | 'star' | 'appendix';
+export type StyleName = 'body' | 'h1' | 'h2' | 'h3' | 'h4' | 'star' | 'appendix' | 'part';
 export function setStyle(s: StyleName): Command {
   return (state, dispatch) => {
     if (!inBody(state)) return false; if (s === 'body') return setBlockType(N.paragraph)(state, dispatch);
     const old = state.selection.$from.parent; const id = old.type === N.heading ? old.attrs.id : newId('sec');
-    return setBlockType(N.heading, { level: /^h\d$/.test(s) ? Number(s[1]) : 1, id, style: s === 'star' || s === 'appendix' ? s : 'num' })(state, dispatch);
+    return setBlockType(N.heading, { level: /^h\d$/.test(s) ? Number(s[1]) : 1, id, style: s === 'star' || s === 'appendix' || s === 'part' ? s : 'num' })(state, dispatch);
   };
 }
 export function currentStyle(state: EditorState): string {

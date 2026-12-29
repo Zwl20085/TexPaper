@@ -194,5 +194,6 @@
 {"id": "AC2", "what": "AutoCorrect makes “I” of the symbol i at the start of a sentence", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC2]", "open": true},
 {"id": "AC3", "what": "AutoCorrect writes “5 in. Long”", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC3]", "open": true},
 {"id": "AC4", "what": "AutoCorrect writes “f(.) And” and “A) charge”", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC4]", "open": true},
-{"id": "AC5", "what": "AutoCorrect leaves correct sentences of papers alone", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC5]"}
+{"id": "AC5", "what": "AutoCorrect leaves correct sentences of papers alone", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC5]"},
+{"id": "VV4", "what": "Copied into a Chinese Word, captions of figures and tables stand in the Chinese font", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV4]", "open": true}
 ]

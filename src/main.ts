@@ -162,7 +162,7 @@ function editHere() { const s = view.state.selection, n = s instanceof NodeSelec
 function clickOnPage(pos: number, node: boolean) { const b = boxAt(view.state, pos, node); if (b && !inText(view.state, b) && !voice.listening) void openBox(b); }
 const goAuthors = () => void openBox({ kind: 'authors', pos: view.state.doc.child(0).nodeSize, node: view.state.doc.child(1) });
 const pick = (accept: string, multiple = false) => new Promise<File[]>((ok) => { const i = h('input', { type: 'file', accept, multiple }); i.onchange = () => ok([...(i.files ?? [])]); i.oncancel = () => ok([]); i.click(); });
-const PICS = '.png,.jpg,.jpeg,.svg,.svgz,.pdf,.emf,.wmf,.emz,.wmz,.tif,.tiff,.gif,.webp,.bmp';
+const PICS = '.png,.jpg,.jpeg,.svg,.svgz,.pdf,.emf,.wmf,.emz,.wmz,.tif,.tiff,.gif,.webp,.bmp,.vsdx,.vsd';
 /** Places in the paper that something is on its way to. They move along while the author goes on working, and end when another paper is opened. */
 interface Place { from: number; to: number; alive: boolean }
 const places = new Set<Place>();

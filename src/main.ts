@@ -41,7 +41,9 @@ import { escapeText } from './latex/chars';
 import { rawLog, rawPictures } from './rawpics';
 import { parseLatex } from './latex/parse';
 import { sampleDoc } from './sample';
+import { desk, isPaperFile, PAPER, startDesk, sumOf, take } from './desktop';
 
+const SAVED = desk ? 'Saved on this computer' : 'Saved in this browser';
 const N = schema.nodes, M = schema.marks;
 const assets = new Assets(); let paperId = ''; let paperName = 'Untitled paper'; let view: EditorView; let handle: FileSystemFileHandle | null = null;
 let build: BuildResult | null = null; let lines: [number, number][] = [];
@@ -52,7 +54,7 @@ const run = (c: Command) => { c(view.state, view.dispatch, view); view.focus(); 
 
 // ---------- layout ----------
 const nameBox = h('input', { class: 'name', 'aria-label': 'Paper name', spellcheck: false, onchange: () => { paperName = nameBox.value.trim() || 'Untitled paper'; nameBox.value = paperName; recorder.rename(paperName); dirty(); } });
-const saved = h('span', { class: 'saved', role: 'status' }); const words = h('span'); const buildInfo = h('button', { class: 'build', type: 'button', onclick: () => showProblem() }); const trackInfo = h('button', { class: 'build', type: 'button', title: 'Turn Track Changes on or off', onclick: () => toggleTracking() }); const backInfo = h('button', { class: 'build', type: 'button', onclick: () => void backupClick() }); const checkBtn = h('button', { class: 'build', type: 'button', hidden: true, title: 'Compare this paper with the rules of the journal', onclick: () => void checkList() }); const zoomLab = h('span', { class: 'zl' });
+const saved = h('span', { class: 'saved', role: 'status' }); const words = h('span'); const buildInfo = h('button', { class: 'build', type: 'button', onclick: () => showProblem() }); const trackInfo = h('button', { class: 'build', type: 'button', title: 'Turn Track Changes on or off', onclick: () => toggleTracking() }); const backInfo = h('button', { class: 'build', type: 'button', onclick: () => void backupClick() }); const checkBtn = h('button', { class: 'build', type: 'button', hidden: true, title: 'Compare this paper with the rules of the journal', onclick: () => void checkList() }); const updInfo = h('button', { class: 'build', type: 'button', hidden: true }); const zoomLab = h('span', { class: 'zl' });
 const page = h('div', { class: 'page' }); const canvas = h('main', { class: 'canvas' }, page); const outline = h('nav', { class: 'outline', 'aria-label': 'Navigation' }); const pdfHost = h('div', { class: 'pdfhost' }); const splitter = h('div', { class: 'splitter', role: 'separator', 'aria-orientation': 'vertical' });
 const pdfPane = h('aside', { class: 'pdfpane' }, h('div', { class: 'ph' }, h('b', {}, 'LaTeX page'), h('span', { class: 'hint' }, 'Double-click text to find it in the editor')), pdfHost); const findBar = h('div', { class: 'findbar', hidden: true });
 const qa = (ic: I.IconNode, t: string, f: () => void) => h('button', { type: 'button', title: t, 'aria-label': t, onclick: f, onmousedown: (e: Event) => e.preventDefault() }, icon(ic, 16));
@@ -144,17 +146,23 @@ async function info() { const a = view.state.doc.attrs; const r = await infoDial
 
 function download(b: Blob, name: string) { const a = h('a', { href: URL.createObjectURL(b), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
 const fileName = (ext: string) => `${paperName.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'paper'}.${ext}`;
+/** In the installed app: straight back into the file the paper came from. */
+async function saveDesk(as: boolean): Promise<boolean> {
+  const id = paperId, blob = await toZip(view.state.doc, assets);
+  try { const f = await desk!.save(id, new Uint8Array(await blob.arrayBuffer()), await sumOf(blob), fileName(PAPER), as); if (!f) return false; const n = f.name.replace(/\.\w+$/, ''); if (id === paperId && n !== paperName) { paperName = n; nameBox.value = n; recorder.rename(n); dirty(); } toast(`Saved to ${f.name}`); return true; } catch (e) { toast(`Not saved: ${(e as Error).message}`, 9000); return false; }
+}
 async function save(as = false) {
-  const blob = await toZip(view.state.doc, assets); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
+  if (desk) return void await saveDesk(as); const blob = await toZip(view.state.doc, assets); type SFP = (o: object) => Promise<FileSystemFileHandle>; const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
   if (picker) try {
-    if (!handle || as) handle = await picker({ suggestedName: fileName('zip'), types: [{ description: 'LaTeX project', accept: { 'application/zip': ['.zip'] } }] });
+    if (!handle || as) handle = await picker({ suggestedName: fileName(PAPER), types: [{ description: 'Paper', accept: { 'application/zip': [`.${PAPER}`] } }] });
     const w = await handle.createWritable(); await w.write(blob); await w.close(); toast(`Saved to ${handle.name}`); return;
   } catch (e) { if ((e as Error).name === 'AbortError') return; handle = null; }
-  download(blob, fileName('zip'));
+  download(blob, fileName(PAPER));
 }
 type Saver = (o: object) => Promise<FileSystemFileHandle>;
 /** Says where a file went, and offers another place for it. */
 function handed(b: Blob, name: string, what: string, note = '') {
+  if (desk) return; // It asks where to save, and reports by itself.
   const pickFile = (window as unknown as { showSaveFilePicker?: Saver }).showSaveFilePicker, ext = name.slice(name.lastIndexOf('.'));
   const as = async () => { try { const f = await pickFile!({ suggestedName: name, types: [{ description: what, accept: { [b.type]: [ext] } }] }); const w = await f.createWritable(); await w.write(b); await w.close(); toast(`Saved to ${f.name}`); } catch (e) { const n = (e as Error).name; if (n !== 'AbortError') toast(n === 'NoModificationAllowedError' || n === 'InvalidStateError' ? 'That file is open in another program. Close it there, or choose another name.' : `Could not write the file: ${(e as Error).message}`, 9000, ['Save as…', () => void as()]); } };
   toast(`${what} saved: “${name}” is in your downloads folder. If one was there already, the new one has a number after its name.${note}`, 12000, ['Save again', () => download(b, name)], ...(pickFile ? [['Save as…', () => void as()] as [string, () => void]] : []));
@@ -177,21 +185,22 @@ async function exportWord() {
 async function exportPdf() { toast('Making the PDF…', 120000); clearTimeout(buildT); await compile(); if (build?.pdf && !texError(build.log)) { const boxes = [...skipped].map(([n, m]) => `${n.textContent.slice(0, 70) || n.type.name.replace('_', ' ')}: ${m}`); const b = new Blob([build.pdf as BlobPart], { type: 'application/pdf' }), name = fileName('pdf'); download(b, name); handed(b, name, 'PDF'); if (boxes.length) await listDialog('PDF saved, with parts left out', 'LaTeX could not set these parts. The PDF shows a box in their place:', boxes); } else { toast('The PDF could not be built. See the LaTeX problem at the bottom.', 9000); } }
 
 async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
-  if (paperId && paperId !== id) await recorder.settle(); paperId = id; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = 'Saved in this browser'; }
+  if (paperId && paperId !== id) await recorder.settle(); paperId = id; rev = stored; skipped.clear(); paperName = name; nameBox.value = name; handle = null; setMacros(katexMacros(doc.attrs.preamble)); view.updateState(newState(doc)); recorder.open(id, name, view.state.doc); canvas.scrollTop = 0; afterDoc(); localStorage.setItem('paper', id); void desk?.current(id); dirty(); if (stored) { savedAt = edits; clearTimeout(saveT); saved.textContent = SAVED; }
 }
 /** Another paper comes in: a build that is still running belongs to the old one, whose pictures are gone. */
 let paperNo = 0; function wipe() { assets.clear(); paperNo++; clearTimeout(buildT); }
-async function openPaper(file?: File) {
-  const f = file ?? (await pick('.zip,.tex,.paperbackup'))[0]; if (!f) return; await flush(); if (/\.paperbackup$/i.test(f.name)) return versions(f);
-  const tmp = new Assets(); try { const r = await openFile(f, tmp); wipe(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(zip|tex)$/i, '')); if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
+async function openPaper(file?: File): Promise<void> {
+  if (desk && !file) { const g = await desk.open(); await flush(); await take(g); return; }
+  const f = file ?? (await pick(`.${PAPER},.zip,.tex,.paperbackup`))[0]; if (!f) return; await flush(); if (/\.paperbackup$/i.test(f.name)) return versions(f);
+  const tmp = new Assets(); try { const r = await openFile(f, tmp); wipe(); for (const a of tmp.map.values()) assets.put(a); await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(texpaper|zip|tex)$/i, '')); if (r.missing.length) await listDialog('Opened, with missing pictures', 'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:', r.missing); } catch (e) { toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000); }
 }
 async function newPaper(j?: Journal) { await flush(); wipe(); await setPaper(j ? journalPaper(j) : blankDoc(), crypto.randomUUID(), j ? `${j.short} paper` : 'Untitled paper'); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1))); view.focus(); }
 async function fileMenu(a: HTMLElement) {
   const m = h('div', { class: 'menu' }); const it = (ic: I.IconNode, t: string, f: () => void, sub = '') => m.append(h('button', { type: 'button', onclick: () => { done(); f(); } }, icon(ic, 18), h('span', {}, t), sub && h('small', {}, sub)));
-  it(I.FilePlus, 'New', () => void newPaper()); it(I.LayoutTemplate, 'New for a journal…', () => void pickJournal()); it(I.FolderOpen, 'Open…', () => void openPaper(), '.zip, .tex or backup'); it(I.Save, 'Save', () => void save(), 'Ctrl+S'); it(I.SaveAll, 'Save as…', () => void save(true)); m.append(h('hr'));
-  it(I.FileText, 'Export to Word', () => void exportWord(), '.docx'); it(I.FileDown, 'Export to PDF', () => void exportPdf(), '.pdf'); it(I.FileCode, 'Export LaTeX project', () => void toZip(view.state.doc, assets).then((b) => download(b, fileName('zip'))), '.zip'); m.append(h('hr')); it(I.History, 'Version history…', () => void versions()); it(I.HardDriveDownload, 'Backup file…', () => void backupDialog()); m.append(h('hr')); it(I.Settings2, 'Paper details…', () => void info()); it(I.Info, 'About TexPaper', () => void aboutDialog(__BUILD__, !desktop)); it(I.BookOpen, 'Open the sample paper', () => void (async () => { await flush(); wipe(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })());
-  const done = popup(a, m); const old = (await listPapers().catch(() => [])).filter((p) => p.id !== paperId).slice(0, 8); if (!old.length) return; m.append(h('hr'), h('div', { class: 'hint' }, 'Recent papers in this browser'));
-  for (const p of old) m.append(h('div', { class: 'recent' }, h('button', { type: 'button', onclick: () => { done(); void flush().then(() => restore(p.id)); } }, h('span', {}, p.name), h('small', {}, new Date(p.time).toLocaleDateString())), h('button', { type: 'button', class: 'del', 'aria-label': `Delete ${p.name}`, onclick: () => { done(); void confirmDialog('Delete paper', `Delete “${p.name}” from this browser? Files you saved elsewhere stay.`, 'Delete').then((y) => { if (y) void deletePaper(p.id); }); } }, icon(I.Trash2, 15))));
+  it(I.FilePlus, 'New', () => void newPaper()); it(I.LayoutTemplate, 'New for a journal…', () => void pickJournal()); it(I.FolderOpen, 'Open…', () => void openPaper(), `.${PAPER}, .zip or .tex`); it(I.Save, 'Save', () => void save(), 'Ctrl+S'); it(I.SaveAll, 'Save as…', () => void save(true)); m.append(h('hr'));
+  it(I.FileText, 'Export to Word', () => void exportWord(), '.docx'); it(I.FileDown, 'Export to PDF', () => void exportPdf(), '.pdf'); it(I.FileCode, 'Export LaTeX project', () => void toZip(view.state.doc, assets).then((b) => download(b, fileName('zip'))), '.zip'); m.append(h('hr')); it(I.History, 'Version history…', () => void versions()); it(I.HardDriveDownload, 'Backup file…', () => void backupDialog()); m.append(h('hr')); it(I.Settings2, 'Paper details…', () => void info()); it(I.Info, 'About TexPaper', () => void aboutDialog(__BUILD__, !desktop, desk?.version)); it(I.BookOpen, 'Open the sample paper', () => void (async () => { await flush(); wipe(); await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); })());
+  const done = popup(a, m); const old = (await listPapers().catch(() => [])).filter((p) => p.id !== paperId).slice(0, 8); if (!old.length) return; m.append(h('hr'), h('div', { class: 'hint' }, desk ? 'Recent papers' : 'Recent papers in this browser'));
+  for (const p of old) m.append(h('div', { class: 'recent' }, h('button', { type: 'button', onclick: () => { done(); void flush().then(() => restore(p.id)); } }, h('span', {}, p.name), h('small', {}, new Date(p.time).toLocaleDateString())), h('button', { type: 'button', class: 'del', 'aria-label': `Delete ${p.name}`, onclick: () => { done(); void confirmDialog('Delete paper', `Delete “${p.name}” from this ${desk ? 'app' : 'browser'}? Files you saved elsewhere stay.`, 'Delete').then((y) => { if (y) void deletePaper(p.id); }); } }, icon(I.Trash2, 15))));
 }
 async function restore(id: string): Promise<boolean> { const p = await loadPaper(id); if (!p) return false; const last = takeRescue(id), newer = last && last.rev === (p.rev ?? ''); const doc = docFromJSON(newer ? last.doc : p.doc); const top = id === paperId ? canvas.scrollTop : 0; wipe(); for (const a of p.assets) assets.put(a); await setPaper(doc, id, p.name, p.rev ?? '-'); canvas.scrollTop = top; if (newer) dirty(); return true; }
 
@@ -363,7 +372,7 @@ function closeFind() { findBar.hidden = true; setFind({ query: '' }, false); vie
 fq.addEventListener('input', () => setFind({ query: fq.value, index: 0 })); fcase.addEventListener('change', () => setFind({ matchCase: fcase.checked })); fq.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }); findBar.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeFind(); });
 const fb = (t: string, f: () => void) => h('button', { type: 'button', class: 'plain', onclick: f }, t); findBar.append(fq, fb('Previous', () => step(-1)), fb('Next', () => step(1)), fc, h('label', {}, fcase, ' Match case'), fr, fb('Replace', () => replace(false)), fb('Replace all', () => replace(true)), h('span', { class: 'grow' }), h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: closeFind }, '×'));
 
-document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { class: 'work' }, outline, canvas, helper, splitter, pdfPane), h('footer', { class: 'status' }, words, buildInfo, checkBtn, trackInfo, h('span', { class: 'grow' }), backInfo, h('button', { type: 'button', 'aria-label': 'Zoom out', onclick: () => zoom(-0.1) }, '−'), zoomLab, h('button', { type: 'button', 'aria-label': 'Zoom in', onclick: () => zoom(0.1) }, '+')));
+document.getElementById('app')!.append(top, ribbon.dom, findBar, h('div', { class: 'work' }, outline, canvas, helper, splitter, pdfPane), h('footer', { class: 'status' }, words, buildInfo, checkBtn, trackInfo, h('span', { class: 'grow' }), updInfo, backInfo, h('button', { type: 'button', 'aria-label': 'Zoom out', onclick: () => zoom(-0.1) }, '−'), zoomLab, h('button', { type: 'button', 'aria-label': 'Zoom in', onclick: () => zoom(0.1) }, '+')));
 
 // ---------- editor ----------
 function newState(doc: PMNode) {
@@ -428,7 +437,7 @@ function mount() {
       const auto = !!tr0.getMeta(C.rules), tr = T.tracked(tr0, view.state); if (auto || autoWas && tr.docChanged) closeHistory(tr); if (tr.docChanged) autoWas = auto; const r = view.state.applyTransaction(tr); view.updateState(r.state); if (tr.getMeta('unrecorded') && Date.now() - toldAt > 6e5) { toldAt = Date.now(); toast('This change is applied, but Track Changes does not record formatting. Your co-authors will not see it marked.', 7000); } if (tr.docChanged) { recorder.record(r.transactions, r.state.doc); if (view.state.doc.attrs.preamble !== tr.before.attrs.preamble && setMacros(katexMacros(view.state.doc.attrs.preamble))) view.setProps({ nodeViews: nodeViews(assets, (p) => void editMath(p), (p) => void editRaw(p)) }); dirty(); } lazyUi(); },
     handlePaste(_v, e) { return paste(e); },
     handleClickOn(v, _p, n, pos, e) { if (n.type !== N.figure || !(e.target as HTMLElement).closest('.pics')) return false; v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos))); return true; },
-    handleDrop(v, e) { const all = [...(e.dataTransfer?.files ?? [])]; if (!all.length) return false; const p = all.find((x) => /\.(zip|tex|paperbackup)$/i.test(x.name)); if (p) { void openPaper(p); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
+    handleDrop(v, e) { const all = [...(e.dataTransfer?.files ?? [])]; if (!all.length) return false; const p = all.find((x) => isPaperFile(x.name) || /\.paperbackup$/i.test(x.name)); if (p) { void (async () => { const g = desk && await desk.dropped(p); if (g) { await flush(); await take(g); } else await openPaper(p); })(); return true; } const f = imageFiles(e.dataTransfer?.files); if (!f.length) return false; const at = v.posAtCoords({ left: e.clientX, top: e.clientY }); if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos)))); void figure(f); return true; },
   });
   sheets.mount(view.dom); canvas.addEventListener('scroll', () => closeMenu(), { passive: true }); view.dom.addEventListener('contextmenu', rightClick);
   // Clicking the empty part of the paper puts the cursor at the nearest text.
@@ -450,7 +459,7 @@ async function store() {
   try {
     // Another window saved this paper meanwhile: keep both versions instead of overwriting one.
     const there = await paperRev(paperId); if (there && rev && there !== rev) { paperId = crypto.randomUUID(); rev = ''; paperName += ' (this window)'; nameBox.value = paperName; localStorage.setItem('paper', paperId); toast('This paper was also changed in another window. Your version here is now saved as a separate paper; both are in the File menu.', 12000); }
-    const next = crypto.randomUUID(); await savePaper({ id: paperId, name: paperName, time: Date.now(), rev: next, doc: doc.toJSON() }, [...assets.map.values()].filter((a) => used.has(a.name))); rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(); if (edits === mine) saved.textContent = 'Saved in this browser';
+    const next = crypto.randomUUID(); await savePaper({ id: paperId, name: paperName, time: Date.now(), rev: next, doc: doc.toJSON() }, [...assets.map.values()].filter((a) => used.has(a.name))); rev = next; savedAt = mine; peers?.postMessage({ id: paperId, rev }); clearRescue(); if (edits === mine) saved.textContent = SAVED;
   } catch { saved.textContent = 'Not saved in the browser. Use Save.'; }
 }
 peers?.addEventListener('message', (e) => { if (e.data.id === paperId && e.data.rev !== rev && edits === savedAt) void restore(paperId); });
@@ -512,7 +521,8 @@ addEventListener('visibilitychange', () => { if (document.hidden) { rescue(); vo
 mount(); applyView(); backupUi(); void recorder.restoreFolder();
 // The browser needs a click before it lets the page write to the folder again.
 addEventListener('click', () => { if (recorder.disk === 'ask') void recorder.resume(); }, { once: true, capture: true });
-const start = async () => { const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return; await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
+startDesk({ id: () => paperId, zip: () => toZip(view.state.doc, assets), settle: async () => { await flush(); await recorder.settle(); }, restore, open: openPaper, save: () => saveDesk(false), tell: (t) => (t ? toast(t, 9000) : document.querySelector('.toast')?.remove()), badge: updInfo });
+const start = async () => { if (desk && await take(await desk.first())) return; const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return; await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
 void start().then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; setTimeout(() => void warm(), 1500); });
 // ---------- the program itself ----------
 /** Loads the parts that are needed later while nobody waits, so that they work without a connection and after an update. */

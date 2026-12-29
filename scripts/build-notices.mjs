@@ -3,7 +3,8 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-const root = path.resolve(import.meta.dirname, '..');
+// The second file holds what the installed app adds: node scripts/build-notices.mjs desktop
+const app = process.argv[2] === 'desktop', root = path.resolve(import.meta.dirname, '..', app ? 'desktop' : '');
 const lock = JSON.parse(readFileSync(path.join(root, 'package-lock.json'), 'utf8')).packages;
 const parts = [], missing = [];
 for (const [dir, p] of Object.entries(lock)) {
@@ -25,5 +26,5 @@ const head = `Third-party notices
 This app contains the software below. Each part keeps its own licence. THIRD_PARTY.md
 in the source repository lists the LaTeX engine, the TeX files and the fonts:
 https://github.com/Zwl20085/ieee-paper-editor/blob/main/THIRD_PARTY.md`;
-writeFileSync(path.join(root, 'public/THIRD_PARTY_NOTICES.txt'), [head, ...parts.map(([n, t]) => `${line}\n${n}\n${line}\n\n${t}`)].join('\n\n') + '\n');
+writeFileSync(path.join(root, app ? 'licences/npm-packages.txt' : 'public/THIRD_PARTY_NOTICES.txt'), [head, ...parts.map(([n, t]) => `${line}\n${n}\n${line}\n\n${t}`)].join('\n\n') + '\n');
 console.log(`${parts.length} packages`, missing.length ? `without a licence file: ${missing.join(', ')}` : '');

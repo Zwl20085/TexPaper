@@ -1,0 +1,26 @@
+{
+  "name": "texpaper",
+  "productName": "TexPaper",
+  "version": "0.2.0",
+  "description": "TexPaper, an editor for IEEE Transactions papers",
+  "author": "Zwl20085",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "main": "main.js",
+  "type": "module",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test.mjs",
+    "dist": "sh build-win.sh",
+    "mac": "sh build-mac.sh"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "homepage": "https://github.com/Zwl20085/ieee-paper-editor"
+}

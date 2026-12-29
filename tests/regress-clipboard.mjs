@@ -43,4 +43,8 @@ await run({
     ['[VV2] part of one paragraph copied for Word has no paragraph around it', ['averaged inductor', 'capacitor voltage'], (_t, h) => (/^\s*(?:<html[^>]*>\s*)?(?:<body[^>]*>\s*)?(?:<!--StartFragment-->)?\s*<p\b/.test(h) ? 'a <p> is around it' : '')],
     ['[VV3] the text copied for Word names its font', null, (_t, h) => (/font-family:[^;>]*Times/i.test(h.replace(/<m:oMath[\s\S]*?<\/m:oMath>/g, '')) ? '' : 'no font')],
   ].map(([n, span, wrong]) => [n, async (h) => { if (span) await h.select(...span); else { await h.select('averaged'); await h.key('Control+a'); } await h.copy(); await h.wait(500); const x = await h.page.evaluate(async () => { for (const i of await navigator.clipboard.read()) if (i.types.includes('text/html')) return (await i.getType('text/html')).text(); return ''; }); return !x ? 'nothing copied' : wrong(x.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), x) || true; }])),
+  '[WW1] a word dragged with a quick move of the mouse goes along': async (h) => {
+    const at = (t, k) => h.page.evaluate(([t, k]) => { let r; __app.view.state.doc.descendants((n, o) => { if (!r && n.isText && n.text.includes(t)) r = __app.view.coordsAtPos(o + n.text.indexOf(t) + k); }); return [r.left, (r.top + r.bottom) / 2]; }, [t, k]);
+    const a = await at('averaged', 3), b = await at('starts with', 0); await h.page.mouse.dblclick(...a); await h.wait(700); await h.page.mouse.move(...a); await h.page.mouse.down(); await h.wait(60); await h.page.mouse.move(a[0] + 3, a[1]); await h.page.mouse.move(...b, { steps: 12 }); await h.page.mouse.up(); await h.wait(300); const t = await h.text(); return /paragraph averaged starts with/.test(t) || 'not moved';
+  },
 });

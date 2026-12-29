@@ -163,7 +163,7 @@
 {"id": "NN1", "what": "Below 80 % size, a click on a table caption or a small header cell selects cells", "by": "test", "test": "tests/regress-clicks.mjs"},
 {"id": "OO1", "what": "A heading and its text cut before an equation: the next paste or letter replaces the equation", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "PP1", "what": "In Word, updating the contents of a book turns every reference to a chapter or section into an error", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[PP1]"},
-{"id": "PP2", "what": "Selected text cannot be dragged to another place in the installed app 0.3.3", "by": "windows", "test": "manual", "look": "Installed app on Windows: select a word, drag it with the real mouse into another paragraph", "open": true},
+{"id": "PP2", "what": "Selected text cannot be dragged to another place in the installed app 0.3.3", "by": "windows", "test": "manual", "look": "Installed app on Windows: select a word, drag it with the real mouse into another paragraph"},
 {"id": "QQ1", "what": "In a book, text under a part heading stands beside the page, and a chapter of several pages runs over the gaps between them", "by": "test", "test": "tests/book-switch.mjs"},
 {"id": "RR1", "what": "An SVG of 20 MB made of text labels never shows and takes more than 7 GB", "by": "windows", "test": "manual", "look": "A drawing with 230,000 text elements: it shows within a minute, or the app says at once that it is too large"},
 {"id": "RR2", "what": "A large SVG that becomes a picture is said to use effects, though it only has too many shapes", "by": "windows", "test": "manual", "look": "An SVG of 1 MB with only filled paths: the message gives the true reason", "open": true},
@@ -183,7 +183,11 @@
 {"id": "SS5", "what": "Changes made in the boxes for references and authors, tracked, accepted, rejected and undone", "by": "test", "test": "tests/regress-boxes-track.mjs", "step": "[SS5]"},
 {"id": "UU1", "what": "The number of a figure, table or equation disappears on the page after its block was put in again unchanged in number, as the assistant does", "by": "code", "test": "tests/regress-numbers.test.ts"},
 {"id": "TT1", "what": "After an update of the app, a paper that was saved may count as changed, because the new version writes the same file in other bytes", "by": "desktop", "test": "desktop/test.mjs"},
+{"id": "UU2", "what": "The drawing in a file that was saved by an older version is not found when the file is opened", "by": "code", "test": "tests/regress-pictures.mjs"},
 {"id": "VV1", "what": "Copied into Word, headings have no numbers and the abstract and index terms have lost their first words, while the text says “Section II”", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV1]", "open": true},
 {"id": "VV2", "what": "A few words copied from a paragraph and pasted into a sentence in Word break that sentence in two", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV2]", "open": true},
-{"id": "VV3", "what": "Copied into a Chinese Word, body text stands in SimSun", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV3]", "open": true}
+{"id": "VV3", "what": "Copied into a Chinese Word, body text stands in SimSun", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV3]", "open": true},
+{"id": "PH1", "what": "On a phone the paper was cut off at the right, and the finished pages could not be reached under 1000 px", "by": "user", "test": "tests/phone.mjs"},
+{"id": "PH2", "what": "With the on-screen keyboard up, the cursor stays in sight and the text keeps most of the room", "by": "user", "test": "tests/phone.mjs"},
+{"id": "WW1", "what": "A selected word that is dragged off quickly is not moved, a new selection begins instead", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[WW1]", "open": true}
 ]

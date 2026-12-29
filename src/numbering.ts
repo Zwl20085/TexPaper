@@ -22,7 +22,11 @@ const alpha = (x: number) => String.fromCharCode(65 + ((x - 1) % 26)).repeat(Mat
 /** Numbered floats in a block of LaTeX code, in order. */
 export function rawFloats(src: string): { kind: 'fig' | 'tab' | 'alg'; labels: string[]; text: string }[] {
   if (!src.includes('\\caption')) return []; const t = src.replace(/(^|[^\\])%.*$/gm, '$1');
-  return [...t.matchAll(/\\begin\{(figure|table|algorithm)\*?\}([\s\S]*?)\\end\{\1\*?\}/g)].flatMap((m) => { const n = (m[2].match(/\\caption(?![a-zA-Z*])/g) ?? []).length; if (!n) return []; const one = { kind: ({ figure: 'fig', table: 'tab', algorithm: 'alg' } as const)[m[1] as 'figure'], labels: [] as string[], text: /\\caption\s*(?:\[[^\]]*\])?\{([^{}]*)/.exec(m[2])?.[1] ?? '' }; return [...Array.from({ length: n - 1 }, () => ({ ...one })), { ...one, labels: [...m[2].matchAll(/\\label\s*\{([^}]*)\}/g)].map((l) => l[1]) }]; });
+  return [...t.matchAll(/\\begin\{(figure|table|algorithm)\*?\}([\s\S]*?)\\end\{\1\*?\}/g)].flatMap((m) => {
+    // A label belongs to the caption before it; one that comes too early goes to the first.
+    const [head, ...parts] = m[2].split(/\\caption(?![a-zA-Z*])/), labels = (x: string) => [...x.matchAll(/\\label\s*\{([^}]*)\}/g)].map((l) => l[1]);
+    return parts.map((x, i) => ({ kind: ({ figure: 'fig', table: 'tab', algorithm: 'alg' } as const)[m[1] as 'figure'], labels: [...(i ? [] : labels(head)), ...labels(x)], text: /^\s*(?:\[[^\]]*\])?\s*\{([^{}]*)/.exec(x)?.[1] ?? '' }));
+  });
 }
 
 /** Numbers everything the way IEEEtran does. Shared by the editor and the Word export. */

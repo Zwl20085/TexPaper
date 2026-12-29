@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseLatex, inlineFromLatex } from '../src/latex/parse';
 import { toLatex } from '../src/latex/export';
-import { computeNumbering, citeText, refText } from '../src/numbering';
+import { computeNumbering, citeText, rawFloats, refText } from '../src/numbering';
 import { formatEntry, parseBibtex } from '../src/bibtex';
 import { latexToOmml } from '../src/docx/omml';
 import { toDocx } from '../src/docx/export';
@@ -23,6 +23,9 @@ describe('LaTeX', () => {
     const t = (c: string) => `\\documentclass[journal]{IEEEtran}\n\\begin{document}\n\\title{T}\n\\maketitle\n\\section{A}\n${c}\n\\end{document}`;
     const d = parseLatex(t('\\begin{table}[t]\n\\caption{C}\n\\begin{tabular}{lc}\nx & y \\\\\na & \\phantom{\\ensuremath{-}}2.1 \\\\\nb & $-$0.15 \\\\\nc & \\textbf{\\phantom{\\ensuremath{-}}5\\phantom{.05}} \\\\\n\\end{tabular}\n\\end{table}'));
     const raw: string[] = []; d.descendants((n) => { if (n.type.name === 'raw_inline') raw.push(n.attrs.latex); }); expect(raw).toEqual([]); expect(d.textContent).toContain('2.1'); const x = toLatex(d).tex; expect(toLatex(parseLatex(x)).tex).toBe(x);
+  });
+  it('labels in LaTeX code belong to the caption before them', () => {
+    const f = rawFloats('\\begin{figure}\\begin{minipage}{1in}\\caption{A}\\label{fa}\\end{minipage}\\begin{minipage}{1in}\\caption{B}\\label{fb}\\end{minipage}\\end{figure}'); expect(f.map((x) => [x.text, x.labels.join()])).toEqual([['A', 'fa'], ['B', 'fb']]);
   });
   it('page breaks and space of the author stay', () => {
     const x = '\\documentclass[journal]{IEEEtran}\n\\begin{document}\n\\title{T}\n\\maketitle\n\\section{A}\nOne.\n\n\\clearpage\n\nTwo.\n\n\\vspace{1mm}\n\nThree.\n\\end{document}'; const y = toLatex(parseLatex(x)).tex;

@@ -34,7 +34,8 @@ import { citeDialog, confirmDialog, equationDialog, infoDialog, listDialog, logD
 import { fillCells, fillFromHtml, gridCells, isGrid, readHtml, reflow, rtfPictures, splitRefs, tableFromGrid } from './paste';
 import * as T from './track';
 import { readBackup, Recorder, thin, type Backup, type Point } from './backup';
-import { rawPictures } from './rawpics';
+import { rawLog, rawPictures } from './rawpics';
+import { parseLatex } from './latex/parse';
 import { sampleDoc } from './sample';
 
 const N = schema.nodes, M = schema.marks;
@@ -67,6 +68,11 @@ async function editMath(pos: number) {
   else if (block) tr = tr.replaceWith(pos, pos + n.nodeSize, N.paragraph.create(null, N.inline_math.create({ latex: r.latex })));
   else { view.dispatch(tr.delete(pos, pos + 1).setSelection(TextSelection.create(tr.doc, pos))); return run(C.insertBlock(N.equation.create({ latex: r.latex, numbered: r.numbered, id: newId('eq') }), true)); }
   view.dispatch(tr); view.focus();
+}
+/** Equations typed as code become equations, so that they are numbered with the others. Anything else stays code. */
+function codeNodes(t: string): PMNode[] {
+  if (/^\s*\\begin\{(equation|align|alignat|gather|multline|eqnarray|IEEEeqnarray)\*?\}/.test(t)) try { const d = parseLatex(`\\begin{document}\n\\maketitle\n${t}\n\\end{document}`), out: PMNode[] = []; d.forEach((n, _o, i) => { if (i >= 5 && n.type !== N.bibliography) out.push(n); }); if (out.length && out.every((n) => n.type === N.equation)) return out; } catch { /* stays code */ }
+  return [N.raw_block.create({ latex: t })];
 }
 const codeProblem = (v: string) => { const m = unclosed(v); return m && `${m}. LaTeX could not go on after this block.`; };
 async function editRaw(pos: number) { const n = view.state.doc.nodeAt(pos); if (!n) return; const v = await textDialog('LaTeX code', n.attrs.latex, { code: true, check: codeProblem, hint: 'This code goes into the PDF as is. In Word it becomes a picture of what LaTeX prints.' }); if (v !== null) view.dispatch(v.trim() ? view.state.tr.setNodeAttribute(pos, 'latex', v) : view.state.tr.delete(pos, pos + n.nodeSize)); view.focus(); }
@@ -220,7 +226,7 @@ const tabs: Tab[] = [
     { name: 'Tables', items: [{ label: 'Table', big: true, icon: I.Table, run: tablePicker }] }, { name: 'Figures', items: [{ label: 'Figure', big: true, icon: I.Image, tip: 'PNG, JPG, TIFF, SVG, EMF, WMF or PDF', run: () => void figure() }] },
     { name: 'Math', items: [{ label: 'Equation', big: true, icon: I.Sigma, tip: 'Numbered equation (Ctrl+Shift+E)', run: () => void equation(true) }, { label: 'In-text math', big: true, icon: I.Radical, tip: 'Math in a sentence (Alt+=)', run: () => void equation(false) }, { label: 'Symbol', big: true, icon: I.Omega, run: symbols }] },
     { name: 'Links', items: [{ label: 'Citation', big: true, icon: I.Quote, run: () => void cite() }, { label: 'Cross-reference', big: true, icon: I.Link, tip: 'Cross-reference (Ctrl+Shift+R)', run: () => void xref() }] },
-    { name: 'Other', items: [{ label: 'Footnote', text: 'Footnote', icon: I.Superscript, run: () => void textDialog('Footnote', '').then((t) => { if (t?.trim()) run(C.insertInline(N.footnote.create({ text: t.trim() }))); }) }, { label: 'Author biography', text: 'Author biography', icon: I.CircleUser, run: () => void biography() }, { label: 'LaTeX code', text: 'LaTeX code', icon: I.Code, run: () => void textDialog('LaTeX code', '', { code: true, ok: 'Insert', check: codeProblem, hint: 'This code goes into the PDF as is. In Word it becomes a picture of what LaTeX prints.' }).then((t) => { if (t?.trim()) run(C.insertBlock(N.raw_block.create({ latex: t }))); }) }] }] },
+    { name: 'Other', items: [{ label: 'Footnote', text: 'Footnote', icon: I.Superscript, run: () => void textDialog('Footnote', '').then((t) => { if (t?.trim()) run(C.insertInline(N.footnote.create({ text: t.trim() }))); }) }, { label: 'Author biography', text: 'Author biography', icon: I.CircleUser, run: () => void biography() }, { label: 'LaTeX code', text: 'LaTeX code', icon: I.Code, run: () => void textDialog('LaTeX code', '', { code: true, ok: 'Insert', check: codeProblem, hint: 'This code goes into the PDF as is. In Word it becomes a picture of what LaTeX prints.' }).then((t) => { if (t?.trim()) { for (const x of codeNodes(t)) run(C.insertBlock(x)); } }) }] }] },
   { id: 'layout', name: 'Layout', groups: [
     { name: 'Journal', items: [{ select: [['', 'No journal chosen'], ...JOURNALS.map((j) => [j.id, `${j.short}  ${j.name.replace(/^IEEE(\/ASME)? Transactions on /, '')}`] as [string, string])], label: 'Journal', value: (s: EditorState) => layoutOf(s.doc).journal, run: useJournal }, { label: 'Check', big: true, icon: I.ListChecks, tip: 'Compare this paper with the rules of the journal', run: () => void checkList() }] },
     { name: 'Header and footer', items: [{ label: 'Header', big: true, icon: I.PanelTop, tip: 'Edit the header (or double-click it on the page)', enabled: () => !view$.web, run: () => sheets.start(false, canvas) }, { label: 'Footer', big: true, icon: I.PanelBottom, tip: 'Edit the footer (or double-click it on the page)', enabled: () => !view$.web, run: () => sheets.start(true, canvas) }, { label: 'Different first page', text: 'Different first page', icon: I.FileText, active: firstOwn, run: toggleFirst }, { label: 'Different odd and even pages', text: 'Different odd and even pages', icon: I.BookOpen, active: oddEven, run: toggleOdd }, { select: [['header', 'Page number at the top'], ['footer', 'Page number at the bottom'], ['none', 'No page number']], label: 'Page number', value: (s: EditorState) => layoutOf(s.doc).pageNum, run: (v: string) => setPage({ pageNum: v as Layout['pageNum'] }) }] },
@@ -403,5 +409,5 @@ mount(); applyView(); backupUi(); void recorder.restoreFolder();
 addEventListener('click', () => { if (recorder.disk === 'ask') void recorder.resume(); }, { once: true, capture: true });
 const start = async () => { const id = localStorage.getItem('paper'); if (id && await restore(id).catch(() => false)) return; await setPaper(await sampleDoc(assets), crypto.randomUUID(), 'Sample paper'); };
 void start().then(() => document.fonts.ready).then(() => { document.body.dataset.ready = '1'; });
-Object.assign(window, { __app: { recorder, readBackup, get view() { return view; }, get build() { return build; }, assets, toLatex, toZip: () => toZip(view.state.doc, assets), open: (f: File) => openPaper(f), setDoc: (d: PMNode) => setPaper(d, crypto.randomUUID(), 'Test'), schema, docx: async () => (await import('./docx/export')).toDocx(view.state.doc, (n) => assets.get(n), await rawPictures(view.state.doc, toLatex(view.state.doc).tex, engine ??= new Engine(), assets)) } });
+Object.assign(window, { __app: { recorder, readBackup, get view() { return view; }, get build() { return build; }, assets, toLatex, toZip: () => toZip(view.state.doc, assets), open: (f: File) => openPaper(f), setDoc: (d: PMNode) => setPaper(d, crypto.randomUUID(), 'Test'), schema, rawLog, docx: async () => (await import('./docx/export')).toDocx(view.state.doc, (n) => assets.get(n), await rawPictures(view.state.doc, toLatex(view.state.doc).tex, engine ??= new Engine(), assets)) } });
 void AllSelection; void DOMSerializer; void undoDepth; void redoDepth;

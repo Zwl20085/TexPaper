@@ -1,10 +1,29 @@
-# IEEE Paper Editor
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="TexPaper" width="276">
+  </picture>
+</h1>
 
-Write an IEEE Transactions paper in a window that works like Word. Behind it, the paper is LaTeX: the real IEEEtran class builds the page on the right while you type. When you are done, export a Word file, a PDF, or the LaTeX project.
+An editor for IEEE Transactions papers. Write in a window that feels like a word processor. Behind it the paper is LaTeX: the real IEEEtran class builds the page on the right while you type. When you are done, export a Word file, a PDF, or the LaTeX project.
 
 ![The editor with the sample paper](docs/screenshot.png)
 
-Everything runs inside the browser. Nothing is installed and nothing is uploaded.
+**[Try it in your browser](https://zwl20085.github.io/ieee-paper-editor/).** Everything runs on your own computer. Your paper is not uploaded.
+
+## Why we made it
+
+If you have written a paper in Microsoft Word, you may know this evening. The deadline is close. The paper has forty equations and a dozen figures. You move one figure and the page jumps. The window stops answering, then it closes, and the last hour of work was not saved.
+
+That happened to us too many times. Word is a powerful program that serves an enormous range of documents, and our group and our co-authors still use it every day. But a long two-column paper full of equations and cross-references is a hard case, and we were losing time and patience to it.
+
+LaTeX handles that kind of paper beautifully, and the same source always gives the same pages. Many of us still don't want to write in code. We like seeing the page, clicking on a word and changing it.
+
+So we made the editor we wished for. It looks familiar, it stays quick on a long paper, it keeps a record of your edits, and it still hands your supervisor a Word file at the end. We built it for one job, the IEEE Transactions paper, so that it can do that job well.
+
+Writing up your research should be one of the good parts. We hope this gives you some of that back: a calm evening, a paper that behaves, and time to enjoy life.
+
+It is young software and still has bugs. Turn on the backup file, keep your own copies, and [tell us](https://github.com/Zwl20085/ieee-paper-editor/issues) what goes wrong.
 
 ## Run it
 
@@ -15,11 +34,11 @@ npm run dev
 
 Then open the address it prints. Use a current Chrome or Edge for the two-column page view; browsers without that feature show the text in one column. Tested in Chrome 159 only.
 
-The newest version runs at https://zwl20085.github.io/ieee-paper-editor/, served by GitHub Pages from the `gh-pages` branch. `npm run build && sh scripts/publish.sh` puts a new build on that branch.
+The online version is served by GitHub Pages from the `gh-pages` branch. `npm run build && sh scripts/publish.sh` puts a new build on that branch.
 
 ## What it does
 
-- **Word-style editing.** Ribbon, heading styles, lists, tables with merged cells, find and replace, undo, and the usual shortcuts.
+- **Familiar editing.** Tabs and buttons, heading styles, lists, tables with merged cells, find and replace, undo, and the usual shortcuts.
 - **Automatic numbers.** Sections, figures, tables, equations and citations number themselves the way IEEEtran does. References sort by first citation.
 - **Equations.** Type visually or in LaTeX. `Alt+=` starts one in a sentence, `Ctrl+Shift+E` one on its own line. Typing `$x^2$` works too.
 - **Journals.** File > New for a journal starts a paper for TPEL, TIE, TII, TIA, TTE, TMECH or TEC with its page size, look and running header. Layout > Check compares the paper with the published rules we could find for that journal.
@@ -58,6 +77,16 @@ The app ships one pdfTeX build and one fixed set of TeX files, and dates are lef
 
 `npm test` runs the unit tests, and `npm run build && npm run test:e2e` drives the built app in Chrome. `node scripts/build-tex-bundle.mjs` rebuilds the TeX files and needs a local TeX Live.
 
+## How it was made
+
+This is an independent project, written from scratch on top of the open-source parts listed in [THIRD_PARTY.md](THIRD_PARTY.md). It contains no Microsoft code, icons or artwork, and the button icons are from Lucide. The `.docx` files follow the published Office Open XML standard and are checked by opening them in Word. Most of the code was written with Claude, an AI model, directed and tested by the people behind the project.
+
+The journal layouts are our own settings, based on each journal's published instructions. No IEEE template file or journal logo is included. Always check your paper against the journal's current template before you submit it.
+
 ## Licence
 
-AGPL-3.0-or-later, because the LaTeX engine is. See [THIRD_PARTY.md](THIRD_PARTY.md). This project is not affiliated with IEEE.
+[AGPL-3.0-or-later](LICENSE), because the LaTeX engine inside is AGPL. You may use, change and share the editor. If you share a changed version, or run one for others over a network, you must offer its source under the same licence. The papers you write are yours, and the licence does not touch them.
+
+Licences of the bundled software and fonts are in [THIRD_PARTY.md](THIRD_PARTY.md) and [THIRD_PARTY_NOTICES.txt](public/THIRD_PARTY_NOTICES.txt).
+
+TexPaper is not affiliated with, sponsored by or endorsed by IEEE or Microsoft. IEEE is a trademark of The Institute of Electrical and Electronics Engineers, Incorporated. Microsoft, Word, Excel, PowerPoint and Visio are trademarks of the Microsoft group of companies. The names are used here only to say what the editor works with.

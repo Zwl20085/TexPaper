@@ -1,15 +1,44 @@
 # Third-party software
 
+The built app contains the parts below. Each keeps its own licence. The licence texts of the JavaScript libraries are in [public/THIRD_PARTY_NOTICES.txt](public/THIRD_PARTY_NOTICES.txt), which is built by `node scripts/build-notices.mjs` and ships with the app.
+
+## LaTeX engine, TeX files and fonts
+
 | Part | Source | Licence |
 | --- | --- | --- |
 | `public/tex/swiftlatexpdftex.js`, `.wasm` (unmodified) | [SwiftLaTeX v20022022](https://github.com/SwiftLaTeX/SwiftLaTeX/releases/tag/v20022022) | AGPL-3.0 |
-| `public/tex/texmf.bin`: LaTeX, IEEEtran and packages | TeX Live 2023, as packaged by Ubuntu 24.04 | Mostly LPPL; see each package on CTAN |
-| `public/tex/texmf.bin`: Computer Modern and AMS fonts | AMSFonts | OFL-1.1 |
-| `public/tex/texmf.bin`: Times, Helvetica and Courier clones | URW base fonts | GPL with font exception |
-| `public/tex/texmf.bin`: Tempora (Greek; two letter slots remapped in its metrics) | CTAN | GPL-2.0 |
-| `public/fonts`: fonts used when a drawing with text becomes a PDF, cut down and renamed | Liberation Fonts | OFL-1.1 |
-| ProseMirror, KaTeX, MathLive | npm | MIT |
-| PDF.js | npm | Apache-2.0 |
-| JSZip, svg2pdf.js, jsPDF, UTIF.js | npm | MIT |
-| emf-converter | npm | Apache-2.0 |
-| Lucide icons | npm | ISC |
+| `public/tex/texmf.bin`: LaTeX and IEEEtran | TeX Live 2023, as packaged by Ubuntu 24.04 | LPPL-1.3 or later |
+| `public/tex/texmf.bin`: other LaTeX packages | TeX Live 2023, as packaged by Ubuntu 24.04 | Mostly LPPL. `algorithms` is LGPL-2.0 or later, `enumitem` is MIT, and `cite`, `ulem` and `cancel` have their own free terms. Each file names its licence |
+| `public/tex/texmf.bin`: Computer Modern, AMS and Euler fonts | AMSFonts | OFL-1.1 |
+| `public/tex/texmf.bin`: Times, Helvetica and Courier clones | URW base fonts | GPL, with an exception for documents that embed them |
+| `public/tex/texmf.bin`: Tempora (Greek; two letter slots remapped in its metrics) | [CTAN](https://ctan.org/pkg/tempora) | GPL-2.0 |
+| `public/fonts`: fonts used when a drawing with text becomes a PDF, cut down and renamed PaperSans and PaperSerif | [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts). Digitized data copyright 2010 Google Corporation; copyright 2012 Red Hat, Inc. | OFL-1.1 |
+
+`scripts/build-tex-bundle.mjs` lists the files in `texmf.bin` and builds it.
+
+## JavaScript libraries
+
+| Part | Licence |
+| --- | --- |
+| ProseMirror, KaTeX (with its fonts), MathLive (with its fonts), svg2pdf.js, jsPDF, UTIF.js | MIT |
+| JSZip | MIT, chosen from MIT or GPL-3.0 |
+| DOMPurify | Apache-2.0, chosen from Apache-2.0 or MPL-2.0 |
+| PDF.js, emf-converter | Apache-2.0 |
+| Lucide icons, some from Feather | ISC and MIT |
+
+Smaller libraries that these bring in are listed in the notices file.
+
+## Installable version
+
+| Part | Licence |
+| --- | --- |
+| Electron, electron-updater | MIT |
+| Chromium, inside Electron | BSD-3-Clause and others, listed in `LICENSES.chromium.html` beside the installed app |
+
+## Logo
+
+The mark was drawn for this project. The name is set in [Source Serif 4](https://github.com/adobe-fonts/source-serif) (OFL-1.1) and converted to outlines, so no font file is included.
+
+## Names
+
+IEEE, Microsoft, Word, Excel, PowerPoint and Visio are trademarks of their owners. This project is not affiliated with or endorsed by any of them. It contains no IEEE template file, no journal logo and no Microsoft artwork.

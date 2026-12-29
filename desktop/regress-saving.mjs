@@ -1,11 +1,11 @@
 // Problems found by drafting, in saving with the installed app: xvfb-run -a node regress-saving.mjs. Needs a build in ../dist. ONLY=a113,a114 runs single steps.
-import { fileDo } from '../tests/file-menu.mjs';
+import { fileDo } from '../tests/file-menu.mjs'; import { launch } from './launch.mjs';
 import { _electron } from 'playwright-core'; import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs'; import { createRequire } from 'node:module'; import os from 'node:os'; import path from 'node:path';
 const list = path.join(import.meta.dirname, '..', 'tests', 'regressions-attack.json'); let open = new Set(); try { open = new Set(JSON.parse(readFileSync(list, 'utf8')).filter((x) => x.open).map((x) => x.id)); } catch { /* no list yet */ }
 const electron = process.env.APP || createRequire(import.meta.url)('electron'), only = process.env.ONLY?.split(','), W = (ms) => new Promise((ok) => setTimeout(ok, ms)); let app, w, dir, failed = 0; const P = (n) => path.join(dir, n);
 const ready = (x) => x.waitForFunction(() => document.body.dataset.ready === '1' && window.__app?.view, null, { timeout: 60000 });
 const start = async (...files) => {
-  app = await _electron.launch({ executablePath: electron, args: [...(process.env.APP ? [] : [import.meta.dirname]), '--no-sandbox', ...files], env: { ...process.env, EDITOR_DATA: P('data'), EDITOR_NO_UPDATE: '1' } });
+  app = await launch(_electron, { executablePath: electron, args: [...(process.env.APP ? [] : [import.meta.dirname]), '--no-sandbox', ...files], env: { ...process.env, EDITOR_DATA: P('data'), EDITOR_NO_UPDATE: '1' } });
   await app.evaluate(({ dialog }) => { globalThis.asked = []; globalThis.reply = 0; globalThis.saveTo = ''; dialog.showMessageBox = async (_w, o) => { asked.push(o.message); return { response: reply }; }; dialog.showSaveDialog = async () => ({ canceled: !globalThis.saveTo, filePath: globalThis.saveTo }); dialog.showOpenDialog = async () => ({ canceled: !globalThis.openThis, filePaths: [globalThis.openThis] }); });
   w = await app.firstWindow(); w.setDefaultTimeout(9000); await ready(w); await W(200);
 };

@@ -107,7 +107,7 @@ export class Recorder {
   /** Browsers ask again for a folder after a restart; this needs a click. */
   async resume(): Promise<boolean> { if (!this.dir) return false; const p = await this.dir.requestPermission?.({ mode: 'readwrite' }).catch(() => 'denied') ?? 'granted'; this.disk = p === 'granted' ? 'on' : 'ask'; this.changed(); if (this.disk === 'on') await this.settle(); return this.disk === 'on'; }
   async choose(): Promise<boolean> {
-    this.flush(); try { this.dir = await (window as unknown as { showDirectoryPicker(o: object): Promise<Dir> }).showDirectoryPicker({ id: 'paper-backup', mode: 'readwrite', startIn: 'documents' }); } catch (e) { if ((e as Error).name === 'AbortError') return false; throw e; }
+    this.flush(); try { this.dir = await (window as unknown as { showDirectoryPicker(o: object): Promise<Dir> }).showDirectoryPicker({ id: 'paper-backup', mode: 'readwrite', startIn: 'documents' }); } catch (e) { if ((e as Error).name === 'AbortError') return false; if (/already active/.test((e as Error).message)) throw new Error('Another window for files is still open. Close it, then choose the folder.'); throw e; }
     await setSetting('backup-folder', this.dir).catch(() => {}); this.folder = this.dir.name; this.disk = 'on'; this.at.have = null; this.at.file = ''; await this.settle(); return this.disk as DiskState === 'on';
   }
   stop() { this.dir = null; this.disk = 'none'; this.at.file = ''; this.at.have = null; clearTimeout(this.diskT); this.diskT = undefined; void setSetting('backup-folder', undefined); this.changed(); }

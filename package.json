@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "node tests/e2e.mjs",
-    "regress": "node tests/all.mjs"
+    "regress": "node tests/all.mjs",
+    "format": "prettier --log-level warn --write \"src/**/*.{ts,css}\" \"tests/**/*.{ts,mjs}\" \"desktop/*.{js,cjs,mjs}\" \"scripts/*.{mjs,ts}\" \"*.ts\""
   },
   "license": "AGPL-3.0-or-later",
   "dependencies": {
@@ -43,6 +44,7 @@
     "@types/node": "^26.6.12",
     "jsdom": "^31.3.0",
     "playwright-core": "^1.66.1",
+    "prettier": "3.10.3",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

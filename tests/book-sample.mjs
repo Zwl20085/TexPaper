@@ -1,4 +1,7 @@
-const para = 'The converter keeps the output voltage constant while the load changes, and the controller sets the duty cycle in each switching period. '.repeat(6);
+const para =
+  'The converter keeps the output voltage constant while the load changes, and the controller sets the duty cycle in each switching period. '.repeat(
+    6,
+  );
 /** A small book with one of everything. */
 export const BOOK = String.raw`\documentclass{book}
 \begin{document}

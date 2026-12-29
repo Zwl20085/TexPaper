@@ -70,16 +70,67 @@ Use File, New to start from an empty paper.
 \end{document}`.replace("''How", '``How');
 
 export async function sampleDoc(assets: Assets) {
-  const c = document.createElement('canvas'); c.width = 1400; c.height = 840; const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, 1400, 840);
-  const X = (d: number) => 170 + d * 1160, Y = (a: number) => 690 - a * 100; g.font = '40px Arial, sans-serif'; g.lineWidth = 2; g.textAlign = 'center';
-  for (let i = 0; i <= 5; i++) { g.strokeStyle = '#ddd'; g.beginPath(); g.moveTo(X(i / 5), Y(0)); g.lineTo(X(i / 5), Y(6)); g.stroke(); g.fillStyle = '#222'; g.fillText((i / 5).toFixed(1), X(i / 5), 745); }
-  for (let a = 0; a <= 6; a++) { g.strokeStyle = '#ddd'; g.beginPath(); g.moveTo(X(0), Y(a)); g.lineTo(X(1), Y(a)); g.stroke(); g.fillStyle = '#222'; g.textAlign = 'right'; g.fillText(String(a), 150, Y(a) + 14); g.textAlign = 'center'; }
-  const cols = ['#0b57a4', '#c0392b', '#2e7d32'], dash = [[], [22, 12], [6, 10]];
+  const c = document.createElement('canvas');
+  c.width = 1400;
+  c.height = 840;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 1400, 840);
+  const X = (d: number) => 170 + d * 1160,
+    Y = (a: number) => 690 - a * 100;
+  g.font = '40px Arial, sans-serif';
+  g.lineWidth = 2;
+  g.textAlign = 'center';
+  for (let i = 0; i <= 5; i++) {
+    g.strokeStyle = '#ddd';
+    g.beginPath();
+    g.moveTo(X(i / 5), Y(0));
+    g.lineTo(X(i / 5), Y(6));
+    g.stroke();
+    g.fillStyle = '#222';
+    g.fillText((i / 5).toFixed(1), X(i / 5), 745);
+  }
+  for (let a = 0; a <= 6; a++) {
+    g.strokeStyle = '#ddd';
+    g.beginPath();
+    g.moveTo(X(0), Y(a));
+    g.lineTo(X(1), Y(a));
+    g.stroke();
+    g.fillStyle = '#222';
+    g.textAlign = 'right';
+    g.fillText(String(a), 150, Y(a) + 14);
+    g.textAlign = 'center';
+  }
+  const cols = ['#0b57a4', '#c0392b', '#2e7d32'],
+    dash = [[], [22, 12], [6, 10]];
   [100e3, 200e3, 400e3].forEach((f, k) => {
-    g.strokeStyle = cols[k]; g.lineWidth = 6; g.setLineDash(dash[k]); g.beginPath(); for (let i = 0; i <= 200; i++) { const d = i / 200, a = (48 * d * (1 - d)) / (22e-6 * f); if (i) g.lineTo(X(d), Y(a)); else g.moveTo(X(d), Y(a)); } g.stroke();
-    g.fillStyle = cols[k]; g.textAlign = 'center'; g.fillText(`${f / 1e3} kHz`, X(0.5), Y((48 * 0.25) / (22e-6 * f)) - 18);
+    g.strokeStyle = cols[k];
+    g.lineWidth = 6;
+    g.setLineDash(dash[k]);
+    g.beginPath();
+    for (let i = 0; i <= 200; i++) {
+      const d = i / 200,
+        a = (48 * d * (1 - d)) / (22e-6 * f);
+      if (i) g.lineTo(X(d), Y(a));
+      else g.moveTo(X(d), Y(a));
+    }
+    g.stroke();
+    g.fillStyle = cols[k];
+    g.textAlign = 'center';
+    g.fillText(`${f / 1e3} kHz`, X(0.5), Y((48 * 0.25) / (22e-6 * f)) - 18);
   });
-  g.setLineDash([]); g.strokeStyle = '#222'; g.lineWidth = 3; g.strokeRect(X(0), Y(6), 1160, 600); g.fillStyle = '#222'; g.fillText('Duty ratio d', X(0.5), 810); g.save(); g.translate(60, Y(3)); g.rotate(-Math.PI / 2); g.fillText('Ripple current (A)', 0, 0); g.restore();
-  const b = await new Promise<Blob>((ok) => c.toBlob((x) => ok(x!), 'image/png')); await assets.add(b, 'sample-ripple.png', true);
+  g.setLineDash([]);
+  g.strokeStyle = '#222';
+  g.lineWidth = 3;
+  g.strokeRect(X(0), Y(6), 1160, 600);
+  g.fillStyle = '#222';
+  g.fillText('Duty ratio d', X(0.5), 810);
+  g.save();
+  g.translate(60, Y(3));
+  g.rotate(-Math.PI / 2);
+  g.fillText('Ripple current (A)', 0, 0);
+  g.restore();
+  const b = await new Promise<Blob>((ok) => c.toBlob((x) => ok(x!), 'image/png'));
+  await assets.add(b, 'sample-ripple.png', true);
   return parseLatex(TEX);
 }

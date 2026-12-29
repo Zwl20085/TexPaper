@@ -1,15 +1,55 @@
 // A made-up book on electrical machines, with what an author of one puts in it. machineBook() gives the bytes of a zip.
-import JSZip from 'jszip'; import { deflateSync, crc32 } from 'node:zlib';
+import JSZip from 'jszip';
+import { deflateSync, crc32 } from 'node:zlib';
 /** A plain drawing as a PNG: a few sine waves in a frame. */
 function png(w, h, waves) {
-  const row = w * 3 + 1, d = Buffer.alloc(row * h, 255); for (let y = 0; y < h; y++) d[y * row] = 0; const dot = (x, y, c) => { if (x >= 0 && y >= 0 && x < w && y < h) c.forEach((v, i) => (d[y * row + 1 + x * 3 + i] = v)); };
-  for (let x = 0; x < w; x++) for (const y of [0, 1, h >> 1, h - 2, h - 1]) dot(x, y, [90, 90, 90]); for (let y = 0; y < h; y++) for (const x of [0, 1, w - 2, w - 1]) dot(x, y, [90, 90, 90]);
-  const C = [[31, 95, 168], [200, 60, 40], [40, 140, 70]]; for (let k = 0; k < waves; k++) for (let x = 0; x < w * 4; x++) for (let t = -2; t < 3; t++) dot(x >> 2, Math.round(h / 2 - h * 0.4 * Math.sin((x / w / 4) * 12.566 - k * 2.094)) + t, C[k % 3]);
-  const chunk = (t, b) => { const o = Buffer.alloc(b.length + 12); o.writeUInt32BE(b.length); o.write(t, 4); b.copy(o, 8); o.writeUInt32BE(crc32(o.subarray(4, b.length + 8)) >>> 0, b.length + 8); return o; }; const H = Buffer.alloc(13); H.writeUInt32BE(w); H.writeUInt32BE(h, 4); H[8] = 8; H[9] = 2;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', H), chunk('IDAT', deflateSync(d)), chunk('IEND', Buffer.alloc(0))]);
+  const row = w * 3 + 1,
+    d = Buffer.alloc(row * h, 255);
+  for (let y = 0; y < h; y++) d[y * row] = 0;
+  const dot = (x, y, c) => {
+    if (x >= 0 && y >= 0 && x < w && y < h) c.forEach((v, i) => (d[y * row + 1 + x * 3 + i] = v));
+  };
+  for (let x = 0; x < w; x++) for (const y of [0, 1, h >> 1, h - 2, h - 1]) dot(x, y, [90, 90, 90]);
+  for (let y = 0; y < h; y++) for (const x of [0, 1, w - 2, w - 1]) dot(x, y, [90, 90, 90]);
+  const C = [
+    [31, 95, 168],
+    [200, 60, 40],
+    [40, 140, 70],
+  ];
+  for (let k = 0; k < waves; k++)
+    for (let x = 0; x < w * 4; x++)
+      for (let t = -2; t < 3; t++)
+        dot(x >> 2, Math.round(h / 2 - h * 0.4 * Math.sin((x / w / 4) * 12.566 - k * 2.094)) + t, C[k % 3]);
+  const chunk = (t, b) => {
+    const o = Buffer.alloc(b.length + 12);
+    o.writeUInt32BE(b.length);
+    o.write(t, 4);
+    b.copy(o, 8);
+    o.writeUInt32BE(crc32(o.subarray(4, b.length + 8)) >>> 0, b.length + 8);
+    return o;
+  };
+  const H = Buffer.alloc(13);
+  H.writeUInt32BE(w);
+  H.writeUInt32BE(h, 4);
+  H[8] = 8;
+  H[9] = 2;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', H),
+    chunk('IDAT', deflateSync(d)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
 }
 const R = String.raw;
-const say = ['The air-gap field of the machine is set by the stator currents and by the magnets on the rotor.', 'At light load the iron loss is larger than the copper loss, so the efficiency depends on the flux level.', 'The end windings add leakage inductance and copper loss but no torque.', 'A skew of one slot pitch lowers the cogging torque at the price of a slightly smaller back EMF.', 'The winding temperature limits the continuous torque, while the inverter limits the peak torque.', 'In the $dq$ frame the steady-state currents are constant, which makes the controller simple.', 'Saturation of the teeth lowers $L_q$ first, because the $q$-axis flux crosses the bridges.'];
+const say = [
+  'The air-gap field of the machine is set by the stator currents and by the magnets on the rotor.',
+  'At light load the iron loss is larger than the copper loss, so the efficiency depends on the flux level.',
+  'The end windings add leakage inductance and copper loss but no torque.',
+  'A skew of one slot pitch lowers the cogging torque at the price of a slightly smaller back EMF.',
+  'The winding temperature limits the continuous torque, while the inverter limits the peak torque.',
+  'In the $dq$ frame the steady-state currents are constant, which makes the controller simple.',
+  'Saturation of the teeth lowers $L_q$ first, because the $q$-axis flux crosses the bridges.',
+];
 const text = (n, s = 0) => Array.from({ length: n }, (_, i) => say[(i * 3 + s) % say.length]).join(' ');
 export const TEX = R`\documentclass{book}
 \begin{document}
@@ -180,4 +220,10 @@ works on power electronics.
 \end{document}
 `;
 export const wave = png;
-export async function machineBook() { const z = new JSZip(); z.file('main.tex', TEX); z.file('figures/bemf.png', png(900, 420, 3)); z.file('figures/torque.png', png(900, 420, 1)); return z.generateAsync({ type: 'base64' }); }
+export async function machineBook() {
+  const z = new JSZip();
+  z.file('main.tex', TEX);
+  z.file('figures/bemf.png', png(900, 420, 3));
+  z.file('figures/torque.png', png(900, 420, 1));
+  return z.generateAsync({ type: 'base64' });
+}

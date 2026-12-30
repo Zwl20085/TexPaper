@@ -126,7 +126,7 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
     (inside || $to.parentOffset < $to.parent.content.size)
   ) {
     const e = d.createElement('span');
-    for (const a of first.attributes) if (a.name === 'data-refs') e.setAttribute(a.name, a.value);
+    for (const a of first.attributes) if (/^data-(refs|paper)$/.test(a.name)) e.setAttribute(a.name, a.value);
     e.setAttribute('data-pm-slice', '0 0 []');
     e.append(...first.childNodes);
     first.replaceWith(e);

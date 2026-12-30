@@ -1,6 +1,5 @@
 // Cut, copy and paste of the editor's own content: references travel with their citations, whole entries stay entries,
 // and figures or tables never break the one they are pasted into.
-import { asNew, isTracking } from '../model/track';
 import { closeHistory } from 'prosemirror-history';
 import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
 import {
@@ -19,6 +18,7 @@ import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { blocksOf, putWords, takeWords } from './drag';
 import { figHere, movePic, picsOf, removePic } from '../model/figures';
 import { newId, schema } from '../model/schema';
+import { asNew, isTracking } from '../model/track';
 
 const N = schema.nodes;
 const bibOf = (doc: PMNode) => {
@@ -41,6 +41,8 @@ const citesIn = (f: Fragment | PMNode) => {
 };
 
 // ---------- references that belong to a passage ----------
+/** The open paper. The window says which one it is. */
+export const paper = { id: () => '' };
 /** Adds the cited references to what goes to the clipboard or to another window. Runs after the editor has written it. */
 export function carryRefs(t: DataTransfer | null, doc: PMNode) {
   const html = t?.getData('text/html');
@@ -56,6 +58,7 @@ export function carryRefs(t: DataTransfer | null, doc: PMNode) {
   const el = d.querySelector('[data-pm-slice]');
   if (!out.length || !el) return;
   el.setAttribute('data-refs', JSON.stringify(out));
+  el.setAttribute('data-paper', paper.id());
   t!.setData('text/html', d.body.innerHTML);
 }
 let brought: { as: Map<string, string>; add: PMNode[] } | null = null;
@@ -65,19 +68,20 @@ const same = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''),
       .exec(t)?.[0]
       .replace(/[.)]+$/, '')
       .toLowerCase();
-/** The same reference, perhaps corrected since it was copied. Two papers may well use one key, such as “smith2020”, for different works. */
+/** The same reference, perhaps corrected since it was copied. This holds within one paper only: another one may have the same key for
+ *  “Part II” of the work, and a second entry is better than a wrong citation. */
 const alike = (a: string, b: string) => {
   const words = (t: string) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]+/gu)),
     [x, y] = [words(a), words(b)],
     both = [...x].filter((w) => y.has(w)).length;
-  return same(a) === same(b) || both >= 0.6 * Math.max(x.size, y.size);
+  return both >= 0.6 * Math.max(x.size, y.size);
 };
 /** Reads the references that came along. One that this paper has already, under any key, is not added again. */
 export function bringRefs(html: string, doc: PMNode) {
   brought = null;
-  const raw =
-    /data-refs=/.test(html) &&
-    new DOMParser().parseFromString(html, 'text/html').querySelector('[data-refs]')?.getAttribute('data-refs');
+  const el = /data-refs=/.test(html) && new DOMParser().parseFromString(html, 'text/html').querySelector('[data-refs]'),
+    raw = el && el.getAttribute('data-refs'),
+    here = el && !!paper.id() && el.getAttribute('data-paper') === paper.id();
   if (!raw) return;
   try {
     const have: PMNode[] = [];
@@ -92,7 +96,12 @@ export function bringRefs(html: string, doc: PMNode) {
       if (b.type !== N.bibitem || !b.textContent.trim()) continue;
       const id = b.attrs.id as string,
         own = have.find((x) => x.attrs.id === id);
-      if (own && (/^ref:/.test(id) || alike(own.textContent, b.textContent))) continue;
+      if (
+        own &&
+        (same(own.textContent) === same(b.textContent) ||
+          (here && (/^ref:/.test(id) || alike(own.textContent, b.textContent))))
+      )
+        continue;
       const twin = have.find(
         (x) =>
           same(x.textContent) === same(b.textContent) ||

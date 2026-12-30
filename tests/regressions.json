@@ -203,7 +203,7 @@
 {"id": "NT1", "what": "In a book, the footnote of a section title or caption comes back with the words of another chapter’s footnote after saving and opening", "by": "test", "test": "tests/regress-refs.test.ts"},
 {"id": "RP1", "what": "A sentence copied, its reference corrected, then pasted in the same paper: the reference stands twice in the list", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "RP2", "what": "A sentence with a citation pasted from another paper with Track Changes, then rejected: its reference stays in the list", "by": "test", "test": "tests/regress-clipboard.mjs"},
-{"id": "RP3", "what": "A sentence pasted from another paper that cites part II of an article, under the same key as part I here: its reference is dropped and the citation points to part I", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
+{"id": "RP3", "what": "A sentence pasted from another paper that cites part II of an article, under the same key as part I here: its reference is dropped and the citation points to part I", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "VV6", "what": "A caption pasted into Word has 11 pt, not the size of the page", "by": "windows", "test": "tests/regress-clipboard.mjs", "open": true},
 {"id": "VV7", "what": "One whole paragraph pasted into a sentence of Word breaks that sentence in two and changes its font", "by": "windows", "test": "tests/regress-clipboard.mjs", "open": true}
 ]

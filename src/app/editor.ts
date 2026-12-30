@@ -11,7 +11,7 @@ import { EditorView } from 'prosemirror-view';
 import { autofix, isFix } from '../editor/autofix';
 import { chapterView, isWhole, nowAt } from '../editor/bookview';
 import { boxClicks } from '../editor/boxclick';
-import { bringRefs, clipboards, fitPaste, pasteBack, rekeyed } from '../editor/clip';
+import { bringRefs, clipboards, fitPaste, paper, pasteBack, rekeyed } from '../editor/clip';
 import * as C from '../editor/commands';
 import { ownSpaces, forOthers, plainText } from '../editor/copyout';
 import { dragging } from '../editor/drag';
@@ -252,6 +252,7 @@ export function mount() {
   );
   view.dom.addEventListener('contextmenu', rightClick);
   tableEdges(view, canvas);
+  paper.id = () => app.paperId;
   dragging(view);
   // After the editor's own part, and with the numbers from before a cut.
   for (const t of ['copy', 'cut'])

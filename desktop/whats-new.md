@@ -1,3 +1,4 @@
 - **Books: footnotes keep their own text**. A footnote in a title or a caption could come back with the text of another chapter's footnote after saving and opening.
 - A formula typed between $$ and $$ is no longer lost.
 - Track Changes: an equation or a table on a new line leaves the paragraph before it alone, and a reference that was pasted with its citation goes when that is rejected. A corrected reference is not added a second time.
+- Text copied into Word keeps the size of captions, and a whole paragraph stays a paragraph.

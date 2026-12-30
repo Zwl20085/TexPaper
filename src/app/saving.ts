@@ -13,8 +13,9 @@ import { confirmDialog, listDialog } from '../ui/dialogs';
 import { h, toast } from '../ui/dom';
 import { type Format } from '../ui/filescreen';
 import { nameBox } from './bars';
-import { build, buildT, compile, skipped } from './building';
+import { compileAll, skipped } from './building';
 import { saved } from './frame';
+import { paperNo } from './papers';
 import { app, assets, view } from './state';
 import { dirty, edits, flush, rescue } from './storing';
 import { backupUi, recorder } from './versions';
@@ -261,10 +262,17 @@ export async function exportWord(as?: string) {
   if (exporting) return;
   exporting = true;
   toast('Making the Word file…', 120000);
+  // One state of the paper for all of it, also when the author types on.
+  const doc = view.state.doc,
+    mine = paperNo;
   try {
     const { toDocx } = await import('../docx/export');
-    const raws = await rawPictures(view.state.doc, toLatex(view.state.doc).tex, (app.engine ??= new Engine()), assets);
-    const r = await toDocx(view.state.doc, (n) => assets.get(n), raws);
+    const raws = await rawPictures(doc, toLatex(doc).tex, (app.engine ??= new Engine()), assets);
+    const r = await toDocx(doc, (n) => assets.get(n), raws);
+    if (mine !== paperNo) {
+      toast('No Word file was saved, because another paper was opened meanwhile.', 9000);
+      return;
+    }
     const b = new Blob([r.blob as BlobPart], {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       }),
@@ -274,7 +282,7 @@ export async function exportWord(as?: string) {
       b,
       name,
       'Word file',
-      isBook(view.state.doc)
+      isBook(doc)
         ? ' In Word, press Ctrl+A and then F9 once to fill in the page numbers of the contents and the index.'
         : '',
     );
@@ -295,11 +303,15 @@ export async function exportWord(as?: string) {
 
 export async function exportPdf(as?: string) {
   toast('Making the PDF…', 120000);
-  clearTimeout(buildT);
-  await compile(true);
-  if (build?.pdf && !texError(build.log)) {
+  const mine = paperNo,
+    made = await compileAll();
+  if (mine !== paperNo) {
+    toast('No PDF was saved, because another paper was opened meanwhile.', 9000);
+    return;
+  }
+  if (made?.pdf && !texError(made.log)) {
     const boxes = [...skipped].map(([n, m]) => `${n.textContent.slice(0, 70) || n.type.name.replace('_', ' ')}: ${m}`);
-    const b = new Blob([build.pdf as BlobPart], { type: 'application/pdf' }),
+    const b = new Blob([made.pdf as BlobPart], { type: 'application/pdf' }),
       name = fileName('pdf', as);
     download(b, name);
     handed(b, name, 'PDF');

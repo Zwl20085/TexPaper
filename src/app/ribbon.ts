@@ -3,7 +3,7 @@ import { bookTab } from '../ui/booktab';
 import { h } from '../ui/dom';
 import { Ribbon, type Tab } from '../ui/ribbon';
 import { assistTab } from './assist';
-import { compile } from './building';
+import { compileAll } from './building';
 import { sheets } from './pagesetup';
 import { fileMenu } from './papers';
 import { indexEntry } from './references';
@@ -29,7 +29,7 @@ export function makeRibbon() {
     layoutTab(),
     referencesTab(),
     reviewTab(),
-    bookTab({ run, view: () => view, num, wholeBook: () => void compile(true), index: () => void indexEntry() }),
+    bookTab({ run, view: () => view, num, wholeBook: () => void compileAll(), index: () => void indexEntry() }),
     viewTab(),
     assistTab(),
     nomenclatureTab(),

@@ -126,7 +126,11 @@ const partsOf = (doc: PMNode, log: string): Made['parts'] => {
 async function countPages() {
   const doc = view.state.doc,
     mine = paperNo;
-  if (!app.engine || !isBook(doc) || app.bookPages.length) return;
+  if (!app.engine || !isBook(doc) || app.bookPages.length || asking) return;
+  if (!app.engine.idle) {
+    countT = setTimeout(() => void countPages(), 2500); // it must not push out a build with new text
+    return;
+  }
   const r = await app.engine
     .compile(
       toLatex(doc, { trace: true, numbering: computeNumbering(doc), final: layoutOf(doc).markup === 'final' }).tex,
@@ -136,11 +140,29 @@ async function countPages() {
     .catch(() => null);
   if (!r || mine !== paperNo || app.bookPages.length) return;
   readPages(doc, r.log);
-  if (app.bookPages.length) schedule(100);
+  if (app.bookPages.length && !asking) schedule(100); // a chapter would take the place of the whole book
 }
 
-export async function compile(all = false, calm = true) {
-  if (all) clearTimeout(buildT); // a chapter build that still waits would take the place of the whole book
+/** Builds that the author asked for and that are not ready yet. */
+let asking = 0;
+let started = 0;
+let shown = 0;
+
+/** Everything, as the author asked for it. Gives the result of this very build, null when there is none. */
+export async function compileAll(): Promise<BuildResult | null> {
+  // A chapter build that still waits would take the place of the whole book.
+  clearTimeout(buildT);
+  clearTimeout(countT);
+  asking++;
+  try {
+    return await compile(true);
+  } finally {
+    asking--;
+  }
+}
+
+async function compile(all = false, calm = true): Promise<BuildResult | null> {
+  const turn = ++started;
   app.engine ??= new Engine();
   const quick = live() && !all && !calm;
   const doc = view.state.doc;
@@ -171,7 +193,10 @@ export async function compile(all = false, calm = true) {
   });
   const mine = paperNo;
   let t = toLatex(doc, opts());
-  if (build?.pdf && build.tex === t.tex && !needFig() && (quick || !build.quick)) return;
+  if (build?.pdf && build.tex === t.tex && !needFig() && (quick || !build.quick)) {
+    shown = turn;
+    return build;
+  }
   const own = wholeBook() && !all,
     eng = own ? (bulk ??= new Engine()) : app.engine;
   /* a book takes seconds, and typing must not wait for it */ buildInfo.textContent = own
@@ -179,8 +204,8 @@ export async function compile(all = false, calm = true) {
     : 'Building…';
   const figs = figKey();
   try {
-    let r = await eng.compile(t.tex, assets, usedAssets(doc), quick);
-    if (!r || mine !== paperNo) return;
+    let r = await eng.compile(t.tex, assets, usedAssets(doc), quick, all);
+    if (!r || mine !== paperNo) return null;
     let err = texError(r.log);
     const first = r;
     for (let k = 0; err && k < 8 && !stopSkips; k++) {
@@ -190,8 +215,8 @@ export async function compile(all = false, calm = true) {
       if (!n || n.type.name === 'bibliography' || skipped.has(n) || doc.resolve(pos).index(0) < 5) break;
       skipped.set(n, err.message);
       t = toLatex(doc, opts());
-      const again = await eng.compile(t.tex, assets, usedAssets(doc), quick);
-      if (!again || mine !== paperNo) return;
+      const again = await eng.compile(t.tex, assets, usedAssets(doc), quick, all);
+      if (!again || mine !== paperNo) return null;
       r = again;
       err = texError(r.log);
     }
@@ -202,7 +227,9 @@ export async function compile(all = false, calm = true) {
       err = texError(r.log);
     }
     if (isBook(doc) && !only) readPages(doc, r.log);
-    if (own && live() && view.state.doc !== doc) return; // typed on meanwhile: the next rest builds it again
+    if (own && live() && view.state.doc !== doc) return null; // typed on meanwhile: the next rest builds it again
+    if (turn < shown) return r; // a newer one is on the screen already
+    shown = turn;
     lastOnly = !!only;
     if (only && !app.bookPages.length) {
       clearTimeout(countT);
@@ -255,9 +282,11 @@ export async function compile(all = false, calm = true) {
                     : `${pages}${only ? ' in this chapter' : ''} · built in ${(r.ms / 1000).toFixed(1)} s`;
     buildInfo.title = buildInfo.classList.contains('bad') ? 'Click to go to the problem' : 'Click for the LaTeX log';
     onBuilt();
+    return r;
   } catch (e) {
     buildInfo.textContent = `LaTeX engine: ${(e as Error).message}`;
     buildInfo.classList.add('bad');
+    return null;
   }
 }
 

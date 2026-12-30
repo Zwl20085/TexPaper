@@ -10,12 +10,14 @@ export interface BuildResult {
   /** Made with a remembered preamble, for the preview while somebody types. */ quick: boolean;
 }
 
-/** Talks to the TeX worker. Only the newest request is kept while one is running. */
+/** Talks to the TeX worker, one build at a time. Of the builds that follow the typing only the newest waits. One that the author
+ *  asked for (`keep`) always runs, and before those. */
 export class Engine {
   private w: Worker;
   private ready: Promise<void>;
   private busy = false;
-  private queued: (() => void) | null = null;
+  private asked: ((go: boolean) => void)[] = [];
+  private newest: ((go: boolean) => void) | null = null;
   private ids = new WeakMap<Uint8Array, number>();
   private n = 1;
   private sent = new Map<string, number>();
@@ -32,12 +34,18 @@ export class Engine {
       this.w.postMessage(m);
     });
   }
-  async compile(tex: string, assets: Assets, used: Set<string>, quick = false): Promise<BuildResult | null> {
+  async compile(
+    tex: string,
+    assets: Assets,
+    used: Set<string>,
+    quick = false,
+    keep = false,
+  ): Promise<BuildResult | null> {
     if (this.busy) {
-      this.queued?.();
       const go = await new Promise<boolean>((ok) => {
-        this.queued = () => ok(false);
-        this.release = () => ok(true);
+        if (keep) return void this.asked.push(ok);
+        this.newest?.(false);
+        this.newest = ok;
       });
       if (!go) return null;
     }
@@ -66,14 +74,19 @@ export class Engine {
         quick: !!r.quick,
       };
     } finally {
-      this.busy = false;
-      const go = this.release;
-      this.queued = null;
-      this.release = null;
-      go?.();
+      // It stays busy for the next one, so that nobody gets in between.
+      let next = this.asked.shift();
+      if (!next && this.newest) {
+        next = this.newest;
+        this.newest = null;
+      }
+      if (next) next(true);
+      else this.busy = false;
     }
   }
-  private release: (() => void) | null = null;
+  get idle() {
+    return !this.busy;
+  }
 }
 
 /** Content that sticks out of its column by more than a hair. */

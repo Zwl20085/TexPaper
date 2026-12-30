@@ -68,7 +68,7 @@ export async function rawPictures(
     try {
       // `H` keeps a float where it is, alone on its page.
       const body = `\\setlength{\\textheight}{3000pt}\\setlength{\\paperheight}{3200pt}\\pdfpageheight=3200pt\n\\begin{document}\n\\pagestyle{empty}\\thispagestyle{empty}\\makeatletter\\@ifundefined{c@algorithm}{}{\\setcounter{algorithm}{${c0.alg}}}\\makeatother${known(n)}${book ? (c0.app ? `\\appendix\\setcounter{chapter}{${c0.app}}` : `\\setcounter{chapter}{${c0.chap}}`) : ''}\\setcounter{figure}{${c0.fig}}\\setcounter{table}{${c0.tab}}\n\\noindent ${src}\n\\end{document}\n`;
-      const r = await engine.compile(pre + body, assets, usedAssets(doc));
+      const r = await engine.compile(pre + body, assets, usedAssets(doc), false, true);
       if (r) rawLog.push(r.log);
       if (!r?.pdf || /^! /m.test(r.log)) continue;
       const pdf = await pdfjs.getDocument({ data: r.pdf.slice() }).promise,

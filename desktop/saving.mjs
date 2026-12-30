@@ -28,6 +28,16 @@ const cli = (...a) => {
   const r = spawnSync(process.execPath, [path.join(D, '../dist-cli/texpaper.mjs'), ...a], { encoding: 'utf8' });
   return (r.stdout + r.stderr).trim();
 };
+/** A virus scanner may hold a file in the folder for a moment. */
+const move = async (a, b) => {
+  for (let i = 0; ; i++)
+    try {
+      return renameSync(a, b);
+    } catch (e) {
+      if (i > 30) throw e;
+      await W(200);
+    }
+};
 const inFile = (f, t) => cli('read', f).includes(t);
 class S {
   constructor() {
@@ -65,6 +75,12 @@ class S {
   async ready(w = this.w) {
     await w.waitForFunction(() => document.body.dataset.ready === '1' && window.__app?.view, null, { timeout: 30000 });
     await W(700);
+    await this.shows(/^(?!.*Saving…)/, w);
+  }
+  /** The header, as soon as it reads like this. A slow machine gets its time, and a wrong header still fails its case. */
+  async shows(re, w = this.w) {
+    for (let i = 0; i < 40 && !re.test(await this.head(w)); i++) await W(200);
+    return this.head(w);
   }
   set(o) {
     return this.app.evaluate((_e, x) => Object.assign(globalThis, x), o);
@@ -80,6 +96,7 @@ class S {
   async save(w = this.w) {
     await w.keyboard.press('Control+s');
     await W(1300);
+    await this.shows(/^(?!.*Saving…)/, w);
   }
   head(w = this.w) {
     return w.evaluate(
@@ -98,6 +115,12 @@ class S {
   async close(n = 0) {
     await this.app.evaluate(({ BrowserWindow }, n) => BrowserWindow.getAllWindows()[n]?.close(), n).catch(() => {});
     await W(1800);
+    // It ends, or it stays because the person said Cancel. Until then it is still at work.
+    const stays = () =>
+      this.app
+        .evaluate(({ BrowserWindow }) => (asked.length > 0 && reply === 2) || BrowserWindow.getAllWindows().length > 1)
+        .catch(() => false);
+    for (let i = 0; i < 30 && this.alive() && !(await stays()); i++) await W(200);
   }
   alive() {
     return this.p.exitCode === null && this.p.signalCode === null;
@@ -190,7 +213,7 @@ const T = {
     await s.start(f);
     await s.type(' ONE');
     await W(1500);
-    renameSync(s.P('u'), s.P('v'));
+    await move(s.P('u'), s.P('v'));
     await s.set({ reply: 0 });
     await s.file('New');
     await W(1500);
@@ -329,19 +352,15 @@ const T = {
   async labels(s) {
     const f = s.make('A.texpaper');
     await s.start(f);
-    const o = [await s.head()];
+    const o = [await s.shows(/Saved to/)];
     await s.type(' ONE');
-    await W(2500);
-    o.push(await s.head());
+    o.push(await s.shows(/not yet/));
     await s.save();
-    await W(800);
-    o.push(await s.head());
+    o.push(await s.shows(/Saved to/));
     await s.type(' TWO');
-    await W(2500);
-    o.push(await s.head());
+    o.push(await s.shows(/not yet/));
     await s.w.keyboard.press('Control+z');
-    await W(2500);
-    o.push(await s.head(), await s.title());
+    o.push(await s.shows(/Saved to/), await s.title());
     return [
       /Saved to/.test(o[0]) &&
         /not yet/.test(o[1]) &&
@@ -502,7 +521,7 @@ const T = {
     const f = s.make('u/A.texpaper');
     await s.start(f);
     await s.type(' ONE');
-    renameSync(s.P('u'), s.P('v'));
+    await move(s.P('u'), s.P('v'));
     await s.save();
     const t = await s.toast(),
       h = await s.head();
@@ -635,7 +654,7 @@ const T = {
     writeFileSync(P(2), 'x');
     await go();
     const kept = readFileSync(P(2), 'utf8') === 'x',
-      still = /Saved to/.test((await W(1500), await s.head()));
+      still = /Saved to/.test(await s.shows(/Saved to/));
     rmSync(P(2));
     await go();
     return [

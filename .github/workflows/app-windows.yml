@@ -1,12 +1,15 @@
 # The tests of the installed app on Windows, without a release. Started by hand: Actions, "App on Windows", Run workflow.
 name: App on Windows
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      times: { description: 'How often the two saving tests run, to find a step that fails now and then', default: '1' }
 permissions:
   contents: read
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -15,4 +18,5 @@ jobs:
       - run: npm ci && npm run build
       - run: cd desktop && npm ci
       - shell: bash
-        run: cd desktop; a=0; for t in test notify saving regress-saving versions; do echo "== $t"; node $t.mjs || a=1; done; exit $a
+        env: { TIMES: '${{ inputs.times }}' }
+        run: cd desktop; a=0; for t in test notify saving regress-saving versions; do case $t in *saving) n=$TIMES;; *) n=1;; esac; for i in $(seq $n); do echo "== $t $i"; node $t.mjs || a=1; done; done; exit $a

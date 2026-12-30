@@ -328,9 +328,7 @@ await step('[a121] the question before replacing names the author’s own other 
   await type(' In the file version.');
   await W(900);
   await set({ reply: 0 });
-  await w.evaluate(() =>
-    [...document.querySelectorAll('.toast button')].find((b) => /Open my version/.test(b.textContent)).click(),
-  );
+  await w.locator('.toast button', { hasText: 'Open my version' }).click();
   await W(2000);
   await asked();
   await set({ reply: 2 });

@@ -4,7 +4,16 @@ import { kill as end } from './kill.mjs';
 import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -148,7 +157,14 @@ await step('[a97] saving into a folder that is gone gives a plain message and an
   mkdirSync(P('stick'));
   await type('One.');
   await save('stick/a');
-  renameSync(P('stick'), P('away'));
+  // A virus scanner may hold a file in the folder for a moment.
+  for (let i = 0; existsSync(P('stick')); i++)
+    try {
+      renameSync(P('stick'), P('away'));
+    } catch (e) {
+      if (i > 30) throw e;
+      await W(200);
+    }
   await type(' Two.');
   await save();
   const s = await said();

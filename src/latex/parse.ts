@@ -1106,6 +1106,49 @@ export interface ParseOptions {
   bib?: (keys: string[]) => PMNode[];
 }
 
+/** Footnotes our export typeset after a float go back to their marks. Numbers start again in each chapter of a book, so a mark takes the text of its own chapter: the next one with its number, or else the one before. */
+function notesToMarks(body: string): string {
+  interface Note {
+    k: string;
+    ch: number;
+    from: number;
+    to: number;
+    text?: string;
+  }
+  const marks: Note[] = [],
+    texts: Note[] = [];
+  let ch = 0;
+  const re =
+    /\\(?:unnum)?chapter\b|\n?(?:\\setcounter\{footnote\}\{\d+\}\s*)?\\footnotetext\[(\d+)\]\s*(?=\{)|(?:\\protect\s*)?\\footnotemark\[(\d+)\]/g;
+  for (let m; (m = re.exec(body));) {
+    const from = m.index;
+    if (m[1]) {
+      const [text, to] = group(body, re.lastIndex);
+      texts.push({ k: m[1], ch, from, to, text });
+      re.lastIndex = to;
+    } else if (m[2]) marks.push({ k: m[2], ch, from, to: re.lastIndex });
+    else ch++;
+  }
+  const after = (n: Note, l: Note[]) => l.find((t) => t.from > n.from) ?? l.at(-1);
+  for (const n of marks) {
+    const l = texts.filter((t) => t.k === n.k);
+    n.text = (
+      after(
+        n,
+        l.filter((t) => t.ch === n.ch),
+      ) ?? after(n, l)
+    )?.text;
+  }
+  let out = '',
+    at = 0;
+  for (const n of [...marks, ...texts].sort((a, b) => a.from - b.from)) {
+    out += body.slice(at, n.from);
+    if (marks.includes(n)) out += n.text === undefined ? body.slice(n.from, n.to) : `\\footnote{${n.text}}`;
+    at = n.to;
+  }
+  return out + body.slice(at);
+}
+
 export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const src = source.replace(/\r\n?/g, '\n');
   const asset = opts.asset ?? ((p) => p.split('/').pop()!);
@@ -1119,18 +1162,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
     /^\s*\\(IEEEoverridecommandlockouts)\b/gm,
     '',
   );
-  // Footnotes our export typeset after a float go back to their marks.
-  const notes = new Map<string, string>();
-  for (;;) {
-    const m = /\n?(?:\\setcounter\{footnote\}\{\d+\}\s*)?\\footnotetext\[(\d+)\]\s*(?=\{)/.exec(body);
-    if (!m) break;
-    const [g, e] = group(body, m.index + m[0].length);
-    notes.set(m[1], g);
-    body = body.slice(0, m.index) + body.slice(e);
-  }
-  body = body.replace(/(?:\\protect\s*)?\\footnotemark\[(\d+)\]/g, (m, k) =>
-    notes.has(k) ? `\\footnote{${notes.get(k)}}` : m,
-  );
+  body = notesToMarks(body);
   // Our own files mark the custom part; for others keep macros and extra packages.
   const own = /% --- custom preamble ---\n([\s\S]*?)\n% --- end custom preamble ---/.exec(pre)?.[1];
   const isOwn = pre.includes('\\pdftrailerid{}');

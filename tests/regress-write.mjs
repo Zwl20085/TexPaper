@@ -517,4 +517,20 @@ await step('[a131] words typed after an equation is inserted or edited do not re
   await type('where');
   assert.deepEqual([fresh.includes('equation'), (await kinds()).includes('equation')], [true, true]);
 });
+await step('[a143] a formula typed between $$ and $$ is there', async () => {
+  const bad = [];
+  for (const [before, x] of [
+    ['', '$$P=1$$'],
+    ['We get ', '$$P=1$$ here'],
+  ]) {
+    await put([p('Text before.')]);
+    await caret('Text before.');
+    await K('Enter');
+    await type(before + x, 15);
+    await W(100);
+    const s = await tex();
+    if (!/P ?= ?1/.test(s) || s.includes('\ufffc')) bad.push(before + x);
+  }
+  if (bad.length) throw new Error(`the formula is gone: ${bad.join(' | ')}`);
+});
 await done();

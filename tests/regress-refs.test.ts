@@ -38,7 +38,7 @@ it('[SS3] a citation copied from IEEE Xplore is a journal article, without its k
 it('[SS4] “A. Bee (Member, IEEE)”, as IEEE Xplore and IEEE Access write it, is one author', () => {
   expect(parsePeople(text('A. Bee (Member, IEEE), C. Dee (Senior Member, IEEE), and E. Eff')).list.length).toBe(3);
 });
-it.fails('[NT1] a book saved and opened again keeps each footnote of a section title', () => {
+it('[NT1] a book saved and opened again keeps each footnote of a section title', () => {
   const chapter = (n: number) => `\\chapter{C${n}}\n\\section{S${n}\\footnote{Note ${n}.}}\nWords ${n}.\n`,
     book = `\\documentclass{book}\\begin{document}\\title{T}\\maketitle\n\\mainmatter\n${chapter(1)}${chapter(2)}\\end{document}`,
     notes = (d: ReturnType<typeof parseLatex>) => {

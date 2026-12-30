@@ -560,8 +560,26 @@ export const rules = inputRules({
       );
       return s.tr.insertText(c, a, b).insert(a + c.length, [...parts, s.schema.text(m[3], had)]);
     }),
-    // Typing $x^2$ makes an inline equation, for people who know LaTeX.
-    new InputRule(/\$([^$\s](?:[^$]*[^$\s\\])?)\$$/, (s, m, a, b) =>
+    // $$x^2$$ alone in its paragraph is a displayed equation. Within a sentence it is an inline one.
+    new InputRule(/\$\$\s*([^$\s\ufffc](?:[^$\ufffc]*[^$\s\\\ufffc])?)\s*\$\$$/, (s, m, a, b) => {
+      const { $from } = s.selection;
+      if (
+        $from.depth !== 1 ||
+        $from.parent.type !== N.paragraph ||
+        $from.parent.textBetween(0, a - $from.start(), '', '\ufffc').trim() ||
+        b !== $from.end()
+      )
+        return s.tr.replaceWith(a, b, N.inline_math.create({ latex: m[1] }));
+      const node = N.equation.create({ id: newId('eq'), latex: m[1], numbered: false }),
+        p = $from.before() + node.nodeSize,
+        tr = s.tr.replaceWith($from.before(), $from.after(), node),
+        next = tr.doc.nodeAt(p);
+      if (next?.type !== N.paragraph || next.content.size) tr.insert(p, N.paragraph.create());
+      tr.setSelection(TextSelection.create(tr.doc, p + 1)).scrollIntoView();
+      return tr;
+    }),
+    // Typing $x^2$ makes an inline equation, for people who know LaTeX. An object in between is no part of one.
+    new InputRule(/(?<!\$)\$([^$\s\ufffc](?:[^$\ufffc]*[^$\s\\\ufffc])?)\$$/, (s, m, a, b) =>
       s.tr.replaceWith(a, b, N.inline_math.create({ latex: m[1] })),
     ),
     wrappingInputRule(/^\s*[-*•]\s$/, N.bullet_list),

@@ -199,5 +199,6 @@
 {"id": "UU3", "what": "A figure that comes from a PDF gives one of two pictures at random, so the Word file is not the same each time", "by": "code", "test": "tests/regress-pictures.mjs"},
 {"id": "VV5", "what": "Words with an equation, pasted into a sentence of Word, break it in two or lose the space behind the equation", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "large7", "what": "A large fine mesh comes out nearly black in Word, which draws thin lines a dot wide", "by": "windows", "test": "tests/large-pictures.mjs", "step": "[large7]"},
-{"id": "NT1", "what": "In a book, the footnote of a section title or caption comes back with the words of another chapter’s footnote after saving and opening", "by": "test", "test": "tests/regress-refs.test.ts", "open": true}
+{"id": "NT2", "what": "In a book, footnotes in chapter titles and captions, too, take the text of another chapter", "by": "code", "test": "tests/notes.test.ts"},
+{"id": "NT1", "what": "In a book, the footnote of a section title or caption comes back with the words of another chapter’s footnote after saving and opening", "by": "test", "test": "tests/regress-refs.test.ts"}
 ]

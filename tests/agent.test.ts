@@ -182,7 +182,10 @@ describe('commands for AI agents', () => {
     expect(await op('outline', { file: b })).toMatch(/Machines[\s\S]*\n {2}\[\w+\] \S+ Rotors/);
     expect(await op('check', { file: b })).toContain('builds without problems');
     await op('import', { file: 'tests/stress.tex', to: P('s.texpaper') });
-    const flat = async (x: string) => (await words(x)).replace(/\\label\{\w+:[0-9a-z]{6,}\}/g, '');
+    // Labels that the author did not write are made from the time, and may be short.
+    const own = readFileSync('tests/stress.tex', 'utf8'),
+      flat = async (x: string) =>
+        (await words(x)).replace(/\\label\{\w+:[0-9a-z]+\}/g, (l) => (own.includes(l) ? l : ''));
     expect(await flat(P('s.texpaper'))).toBe(await flat('tests/stress.tex'));
   });
   it('speaks both forms of the Model Context Protocol', () => {

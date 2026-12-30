@@ -205,5 +205,7 @@
 {"id": "RP2", "what": "A sentence with a citation pasted from another paper with Track Changes, then rejected: its reference stays in the list", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "RP3", "what": "A sentence pasted from another paper that cites part II of an article, under the same key as part I here: its reference is dropped and the citation points to part I", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "VV6", "what": "A caption pasted into Word has 11 pt, not the size of the page", "by": "windows", "test": "tests/regress-clipboard.mjs"},
-{"id": "VV7", "what": "One whole paragraph pasted into a sentence of Word breaks that sentence in two and changes its font", "by": "windows", "test": "tests/regress-clipboard.mjs"}
+{"id": "VV7", "what": "One whole paragraph pasted into a sentence of Word breaks that sentence in two and changes its font", "by": "windows", "test": "tests/regress-clipboard.mjs"},
+{"id": "BP1", "what": "“Build all pages” shows the whole book, and one chapter takes its place at once when the page numbers were still being counted", "by": "test", "test": "tests/regress-build.mjs", "open": true},
+{"id": "BP2", "what": "The PDF of a book holds one chapter only, without a word, when the author types on while it is made", "by": "test", "test": "tests/regress-build.mjs", "open": true}
 ]

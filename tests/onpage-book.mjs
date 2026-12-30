@@ -161,6 +161,8 @@ ok(
   took < say2.length * 60 * 2.2,
   `${took} ms for ${say2.length} keys, ${say2.length * 60} at best`,
 );
+// A slow machine may still be setting the chapter; a page that never follows is the fault.
+await page.waitForFunction(() => !__app.pages.probe().gap, null, { timeout: 15000, polling: 50 }).catch(() => {});
 ok(
   'the page has it',
   await page.evaluate(

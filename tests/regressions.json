@@ -201,6 +201,6 @@
 {"id": "large7", "what": "A large fine mesh comes out nearly black in Word, which draws thin lines a dot wide", "by": "windows", "test": "tests/large-pictures.mjs", "step": "[large7]"},
 {"id": "NT2", "what": "In a book, footnotes in chapter titles and captions, too, take the text of another chapter", "by": "code", "test": "tests/notes.test.ts"},
 {"id": "NT1", "what": "In a book, the footnote of a section title or caption comes back with the words of another chapter’s footnote after saving and opening", "by": "test", "test": "tests/regress-refs.test.ts"},
-{"id": "RP1", "what": "A sentence copied, its reference corrected, then pasted in the same paper: the reference stands twice in the list", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true},
-{"id": "RP2", "what": "A sentence with a citation pasted from another paper with Track Changes, then rejected: its reference stays in the list", "by": "test", "test": "tests/regress-clipboard.mjs", "open": true}
+{"id": "RP1", "what": "A sentence copied, its reference corrected, then pasted in the same paper: the reference stands twice in the list", "by": "test", "test": "tests/regress-clipboard.mjs"},
+{"id": "RP2", "what": "A sentence with a citation pasted from another paper with Track Changes, then rejected: its reference stays in the list", "by": "test", "test": "tests/regress-clipboard.mjs"}
 ]

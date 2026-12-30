@@ -181,6 +181,10 @@ function strike(tr: Transform, from: number, to: number) {
   // From the back, so earlier positions stay valid.
   ops.sort((a, b) => b[0] - a[0]).forEach(([, f]) => f());
 }
+/** Marks whole references as inserted. */
+export function asNew(tr: Transform, from: number, to: number) {
+  tr.addMark(from, to, markOf(stamp(tr.doc, from, 'ins')));
+}
 function markNew(tr: Transform, from: number, to: number) {
   const c = stamp(tr.doc, from, 'ins'),
     m = markOf(c);
@@ -606,13 +610,28 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
         const r = step.map(map);
         if (r) {
           mirror = out.steps.length;
-          out.maybeStep(r);
+          const put = !out.maybeStep(r).failed && $a.parent.type.name === 'bibliography' && s.from === s.to;
+          // A reference that comes with its citation goes again when that is rejected.
+          if (put) asNew(out, (r as ReplaceStep).from, (r as ReplaceStep).from + s.slice.size);
         }
       } else {
         let at = b;
         if (b > a) {
-          const n0 = out.steps.length;
-          strike(out, a, b);
+          const n0 = out.steps.length,
+            line = out.doc.nodeAt(a),
+            above = out.doc.resolve(a).nodeBefore;
+          // A figure or an equation takes the place of a line made with Enter: the end of the paragraph above is the old one again.
+          if (
+            line?.type.name === 'paragraph' &&
+            line.nodeSize === 2 &&
+            b === a + 2 &&
+            above?.type.name === 'paragraph' &&
+            minePos(above) &&
+            BLOCKS.has(s.slice.content.firstChild?.type.name ?? '')
+          ) {
+            out.setNodeAttribute(a - above.nodeSize, 'tc', line.attrs.tc ?? null);
+            out.delete(a, b);
+          } else strike(out, a, b);
           const mm = out.mapping.slice(n0);
           at = mm.map(b, 1);
           caret = back(sel, s) ? mm.map(a, -1) : at;

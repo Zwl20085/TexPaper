@@ -220,4 +220,21 @@ void br;
 void tex;
 void W;
 void page;
+await step('[a144] an equation on a new line leaves the paragraph before it alone in Track Changes', async () => {
+  await put([p('Words that were here before.'), p('Beta.')]);
+  await track();
+  await caret('here before.');
+  await K('Enter', 'Control+Shift+e');
+  await page.waitForSelector('dialog math-field');
+  await W(700);
+  await type('a=b', 15);
+  await page.click('dialog .primary');
+  await W(250);
+  const n = (await json()).content.filter(
+    (x) => x.type === 'paragraph' && x.content?.[0]?.text === 'Words that were here before.',
+  );
+  await track(false);
+  if (n.length !== 1 || n[0].content[0].marks?.length)
+    throw new Error(`the paragraph is there ${n.length} times: ${n.map((x) => x.attrs.tc?.kind).join(' and ')}`);
+});
 await done();

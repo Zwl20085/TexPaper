@@ -1,5 +1,6 @@
 // Cut, copy and paste of the editor's own content: references travel with their citations, whole entries stay entries,
 // and figures or tables never break the one they are pasted into.
+import { asNew, isTracking } from '../model/track';
 import { closeHistory } from 'prosemirror-history';
 import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
 import {
@@ -64,6 +65,13 @@ const same = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''),
       .exec(t)?.[0]
       .replace(/[.)]+$/, '')
       .toLowerCase();
+/** The same reference, perhaps corrected since it was copied. Two papers may well use one key, such as “smith2020”, for different works. */
+const alike = (a: string, b: string) => {
+  const words = (t: string) => new Set(t.toLowerCase().match(/[\p{L}\p{N}]+/gu)),
+    [x, y] = [words(a), words(b)],
+    both = [...x].filter((w) => y.has(w)).length;
+  return same(a) === same(b) || both >= 0.6 * Math.max(x.size, y.size);
+};
 /** Reads the references that came along. One that this paper has already, under any key, is not added again. */
 export function bringRefs(html: string, doc: PMNode) {
   brought = null;
@@ -84,7 +92,7 @@ export function bringRefs(html: string, doc: PMNode) {
       if (b.type !== N.bibitem || !b.textContent.trim()) continue;
       const id = b.attrs.id as string,
         own = have.find((x) => x.attrs.id === id);
-      if (own && same(own.textContent) === same(b.textContent)) continue;
+      if (own && (/^ref:/.test(id) || alike(own.textContent, b.textContent))) continue;
       const twin = have.find(
         (x) =>
           same(x.textContent) === same(b.textContent) ||
@@ -547,7 +555,9 @@ const clipboard = () =>
       brought = null;
       if (!add.length) return null;
       const { at, node } = bibOf(s.doc);
-      return s.tr.insert(at + node.nodeSize - 1, add);
+      const tr = s.tr.insert(at + node.nodeSize - 1, add);
+      if (isTracking(s)) asNew(tr, at + node.nodeSize - 1, tr.doc.resolve(at + 1).end());
+      return tr;
     },
     props: {
       decorations(s) {

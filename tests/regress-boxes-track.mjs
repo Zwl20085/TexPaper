@@ -178,6 +178,33 @@ Object.assign(OPS, {
     await press(h, 'Close');
   },
 });
+const BIB = '@article{new1, author={Zed, Amy}, title={Fresh Result}, journal={J. Tests}, year=2024, volume=1}';
+/** A citation from the box at the end of the last paragraph: references to pick, and a new one as BibTeX. */
+const insertCite = async (h, picks, bib) => {
+  await h.endOf('More words.');
+  await h.key('Control+Shift+C');
+  await h.key('n');
+  await h.wait(200);
+  for (const i of picks) await box(h).locator('.picklist input').nth(i).check();
+  if (bib) await box(h).locator('textarea').fill(bib);
+  await box(h).locator('.primary').click();
+  await h.wait(200);
+};
+Object.assign(OPS, {
+  'citation of a reference in the list': (h) => insertCite(h, [1]),
+  'citation of a new reference': (h) => insertCite(h, [], BIB),
+  'citation of an old and a new reference': (h) => insertCite(h, [0], BIB),
+  'citation of a new reference, then its volume': async (h) => {
+    await insertCite(h, [], BIB);
+    await click(h, 'Fresh Result');
+    await fill(h, 'Volume', '8');
+    await press(h, 'Save');
+  },
+  'citation of a new reference, and the same once more': async (h) => {
+    await insertCite(h, [], BIB);
+    await insertCite(h, [], BIB);
+  },
+});
 const clean = (h) =>
   h.page.evaluate(() => {
     const o = [];

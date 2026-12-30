@@ -471,6 +471,19 @@ await run({
             : 'only the figcaption names it',
       ],
       [
+        '[VV6] captions copied for Word name their size next to their font, or Word takes 11 pt',
+        null,
+        (_t, h) => {
+          const c = [...h.matchAll(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/g)];
+          return c.length && c.every((m) => /<(p|span|font)\b[^>]*font-size/i.test(m[1])) ? '' : 'no size';
+        },
+      ],
+      [
+        '[VV7] one whole paragraph, copied without the next one, has no paragraph around it: it breaks a sentence of Word',
+        ['The averaged inductor', 'satisfy'],
+        (_t, h) => (/<p\b/.test(h.replace(/<m:oMath[\s\S]*?<\/m:oMath>/g, '')) ? 'a <p> is around it' : ''),
+      ],
+      [
         '[VV3] the text copied for Word names its font',
         null,
         (_t, h) => (/font-family:[^;>]*Times/i.test(h.replace(/<m:oMath[\s\S]*?<\/m:oMath>/g, '')) ? '' : 'no font'),
@@ -558,5 +571,24 @@ await run({
     await h.all('Reject');
     const r = await h.refs();
     return r.length === 0 || r;
+  },
+  '[RP3] a sentence from another paper that cites part II under the key of our part I: both references stay': async (
+    h,
+  ) => {
+    const two = (n, w) =>
+      CITED(w, true).replace(
+        'Q. Author, Work Q, 2020.',
+        `Q. Author, “Control of a converter, Part ${n},” IEEE Trans. Tests, vol. 35, no. 4, pp. ${n === 'I' ? '100--110' : '111--120'}, Apr. 2020.`,
+      );
+    await h.page.evaluate((b) => __app.open(new File([b], 'a.tex')), two('II', 'A claim \\cite{q} here.'));
+    await h.wait(900);
+    await h.select('A claim', 'here.');
+    await h.key('Control+c');
+    await h.page.evaluate((b) => __app.open(new File([b], 'b.tex')), two('I', 'Own words \\cite{q} end.'));
+    await h.wait(900);
+    await h.endOf(' end.');
+    await h.paste();
+    const r = (await h.refs()).map((x) => x[1]);
+    return (r.length === 2 && /Part II,/.test(r.join())) || r;
   },
 });

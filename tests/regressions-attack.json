@@ -142,5 +142,6 @@
 {"id": "a140", "what": "The picture that replaces a very detailed drawing has 335 dots per inch over both columns; IEEE asks for 600 for black and white line art", "by": "attack", "test": "tests/regress-pictures.mjs"},
 {"id": "a141", "what": "A paper that was saved and opened has lost the SVG of its figures: Word gets only the picture, and the next save drops the SVG from the file", "by": "attack", "test": "tests/regress-pictures.mjs"},
 {"id": "a142", "what": "Of two drawings with the same file name only one is in the saved file", "by": "attack", "test": "tests/regress-pictures.mjs"},
-{"id": "a143", "what": "A formula typed as in LaTeX, between $$ and $$, is lost: an unprintable sign stands in its place", "by": "attack", "test": "tests/regress-write.mjs"}
+{"id": "a143", "what": "A formula typed as in LaTeX, between $$ and $$, is lost: an unprintable sign stands in its place", "by": "attack", "test": "tests/regress-write.mjs"},
+{"id": "a144", "what": "With Track Changes on, Enter and then an equation marks the whole paragraph before it as deleted and written anew", "by": "attack", "test": "tests/regress-track.mjs", "open": true}
 ]

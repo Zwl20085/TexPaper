@@ -1,10 +1,4 @@
-- **Academic Save**, in File above Save: names each version by date, short title, version and initials, such as 261229-PMSM loss model-v3-ZWT, and counts the version by itself.
-- **Tidy old versions**: File > Academic Save puts the old versions into one file that keeps each picture only once. Any version can be taken out again, exactly as it was.
-- **Backup beside the paper**: every change goes into a backup file in the folder of the paper, with nothing to set up. File > Info > Backup file turns it off.
-- **Boxes for authors and references**: click a name, a reference, a citation or a footnote mark and its fields open. Paste several references at once, as BibTeX, RIS, EndNote or copied from Google Scholar or CNKI, and they are set in IEEE style.
-- **Two menus at the cursor**: Ctrl+Shift+C refers to literature, figures, tables, equations and sections; Ctrl+/ puts in something new.
-- **Original drawings stay in the file**: the SVG, EMF or WMF of a figure is no longer lost when a paper is saved, opened and saved again.
-- **AutoCorrect** while you type: capitals at the start of a sentence, spaces around punctuation, units, names, and Chinese punctuation in English text. Ctrl+Z takes one correction back.
-- **Large pictures and drawings**: saving is faster, and the words are kept even when a picture is too large to store.
-- After an update, a paper that was saved still counts as saved.
-- Plots with many points stay sharp drawings, and Word no longer compresses pictures.
+- **AutoCorrect** while you type: capitals at the start of a sentence, spaces around punctuation, units, names, and Chinese punctuation in English text. Ctrl+Z takes one correction back, and Review turns it off.
+- **Very large pictures** are made smaller when you add them. A drawing (SVG, EMF, WMF) over 2 MB stays a sharp drawing and keeps every peak; a picture (PNG, JPG, TIFF, BMP) over 8 MB keeps up to 600 dpi over the full page. A card says what was done, and your own file is never changed.
+- **Invert colours**: right-click a picture. The original stays in the paper.
+- **Copying into Word** keeps the numbers of headings, the font, and equations inside their sentence.

@@ -97,6 +97,13 @@ class S {
     await w.keyboard.press('Control+s');
     await W(1300);
     await this.shows(/^(?!.*Saving…)/, w);
+    // A virus scanner may hold the old file, and the app then tries again for three seconds.
+    for (
+      let i = 0;
+      i < 20 && /not yet in/.test(await this.head(w)) && !(await this.app.evaluate(() => asked.length));
+      i++
+    )
+      await W(200);
   }
   head(w = this.w) {
     return w.evaluate(

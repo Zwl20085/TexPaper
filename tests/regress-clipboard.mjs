@@ -1,6 +1,9 @@
 // Cut, copy, paste and drag: nothing may vanish or land in the wrong place. node tests/regress-clipboard.mjs [part of a name]
 import { run } from './cases/run.mjs';
 import { BOOK } from './book-sample.mjs';
+/** A paper with one paragraph or more, and the reference q if it is wanted. */
+const CITED = (body, ref) =>
+  `\\documentclass[journal]{IEEEtran}\\begin{document}\\title{T}\\author{A}\\maketitle\n${body}\n\n${ref ? '\\begin{thebibliography}{1}\\bibitem{q} Q. Author, Work Q, 2020.\\end{thebibliography}' : ''}\\end{document}`;
 const MIX = [
     'h Intro',
     'p First paragraph here.',
@@ -524,5 +527,36 @@ await run({
     await h.wait(300);
     const t = await h.text();
     return /paragraph averaged starts with/.test(t) || 'not moved';
+  },
+  '[RP1] a sentence copied, its reference corrected, then pasted: still one reference': async (h) => {
+    await h.page.evaluate(
+      (b) => __app.open(new File([b], 'a.tex')),
+      CITED('A claim \\cite{q} here.\n\nOwn words.', true),
+    );
+    await h.wait(900);
+    await h.select('A claim', 'here.');
+    await h.key('Control+c');
+    await h.endOf('Work Q');
+    await h.page.keyboard.type(' Page 3.');
+    await h.endOf('Own words');
+    await h.paste();
+    const r = (await h.refs()).map((x) => x[1]);
+    return r.length === 1 || r;
+  },
+  '[RP2] a sentence pasted from another paper and rejected: its reference leaves the list again': async (h) => {
+    await h.page.evaluate((b) => __app.open(new File([b], 'a.tex')), CITED('A claim \\cite{q} here.', true));
+    await h.wait(900);
+    await h.select('A claim', 'here.');
+    await h.key('Control+c');
+    await h.page.evaluate((b) => __app.open(new File([b], 'b.tex')), CITED('Own words.', false));
+    await h.wait(900);
+    await h.track();
+    await h.endOf('Own words');
+    await h.paste();
+    const a = await h.refs();
+    if (a.length !== 1) return { 'the test itself': a };
+    await h.all('Reject');
+    const r = await h.refs();
+    return r.length === 0 || r;
   },
 });

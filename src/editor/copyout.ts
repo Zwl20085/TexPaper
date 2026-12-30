@@ -4,6 +4,7 @@ import { TextSelection, type EditorState } from 'prosemirror-state';
 import type { Assets } from '../files/assets';
 import { letter } from '../model/figures';
 import { clipboardOmml } from '../docx/omml';
+import { isBook } from '../model/layout';
 import { macrosNow, mathml } from '../model/math';
 import { citeText, refText } from '../model/numbering';
 import { numberingKey } from './plugins';
@@ -112,18 +113,23 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
       e.textContent = text;
       return e;
     };
-  // A part of one paragraph is words only: with a paragraph around them they would break a sentence of Word in two.
+  // The words of one paragraph, some or all, are words only: with a paragraph around them they would break a sentence of Word in two.
   const { $from, $to } = s.selection,
     first = d.body.firstElementChild,
     inside = s.selection instanceof TextSelection && $from.parentOffset > 0;
   let part = false;
+  // Three clicks take the end of the paragraph too, as in Word, and it is pasted as a paragraph.
+  const whole =
+    $from.depth === 1 &&
+    $from.parent.type.name === 'paragraph' &&
+    /^1 1 /.test(first?.getAttribute('data-pm-slice') ?? '');
   if (
     first &&
     d.body.childElementCount === 1 &&
     first.hasAttribute('data-pm-slice') &&
     s.selection instanceof TextSelection &&
     $from.sameParent($to) &&
-    (inside || $to.parentOffset < $to.parent.content.size)
+    (inside || $to.parentOffset < $to.parent.content.size || whole)
   ) {
     const e = d.createElement('span');
     for (const a of first.attributes) if (/^data-(refs|paper)$/.test(a.name)) e.setAttribute(a.name, a.value);
@@ -212,18 +218,32 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
     });
     if (box.childNodes.length) e.prepend(box);
   }
+  // The size of captions, references and cells, unless a table has its own.
+  const small = isBook(s.doc) ? 9 : 8,
+    cell = (e: HTMLElement) =>
+      parseFloat(e.closest<HTMLElement>('[data-node=table]')?.style.getPropertyValue('--ts') || '') || small;
   // Without a font Word takes its own, which is a Chinese one in a Chinese Word.
   if (first?.isConnected)
     for (const e of all('p, li, td, th, h1, h2, h3, h4, h5, .pf, .bibitem'))
       e.setAttribute(
         'style',
-        [e.getAttribute('style'), "font-family:'Times New Roman',Times,serif"].filter(Boolean).join(';'),
+        [
+          e.getAttribute('style'),
+          "font-family:'Times New Roman',Times,serif",
+          e.matches('[data-node=table] :is(td, th, td p, th p)')
+            ? `font-size:${cell(e)}pt`
+            : e.matches('.bibitem') && `font-size:${small}pt`,
+        ]
+          .filter(Boolean)
+          .join(';'),
       );
+  // Word can't calculate a size.
+  for (const e of all('[data-pt]')) e.style.fontSize = `${e.dataset.pt}pt`;
   // Word doesn't know this tag, so the font stands on a span in it.
   if (!part)
     for (const e of all('figcaption')) {
       const f = d.createElement('span');
-      f.setAttribute('style', "font-family:'Times New Roman',Times,serif");
+      f.setAttribute('style', `font-family:'Times New Roman',Times,serif;font-size:${small}pt`);
       f.append(...e.childNodes);
       e.append(f);
     }

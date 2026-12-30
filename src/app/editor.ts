@@ -13,7 +13,7 @@ import { chapterView, isWhole, nowAt } from '../editor/bookview';
 import { boxClicks } from '../editor/boxclick';
 import { bringRefs, clipboards, fitPaste, pasteBack, rekeyed } from '../editor/clip';
 import * as C from '../editor/commands';
-import { forOthers, plainText } from '../editor/copyout';
+import { ownSpaces, forOthers, plainText } from '../editor/copyout';
 import { dragging } from '../editor/drag';
 import { firstPage } from '../editor/firstpage';
 import { nodeViews } from '../editor/nodeviews';
@@ -137,7 +137,9 @@ export function mount() {
       attributes: { class: 'doc', spellcheck: 'false', lang: 'en', autocorrect: 'off', 'aria-label': 'Paper' },
       transformPastedHTML: (t) => (
         bringRefs(t, view.state.doc),
-        inner || /data-pm-slice/.test(t) ? t : readHtml(t).html.replace(/<figure[^>]*data-pending[^>]*>/g, '<figure>')
+        inner || /data-pm-slice/.test(t)
+          ? ownSpaces(t)
+          : readHtml(t).html.replace(/<figure[^>]*data-pending[^>]*>/g, '<figure>')
       ),
       transformPastedText: (t) => {
         const r = reflow(t, isField(view.state));

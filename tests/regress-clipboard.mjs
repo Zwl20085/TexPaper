@@ -421,6 +421,14 @@ await run({
       },
     ]),
   ),
+  '[VV5] the same words pasted here have plain spaces again': async (h) => {
+    await h.select('averaged inductor', 'buck');
+    await h.copy();
+    await h.select('Use File');
+    await h.paste();
+    const b = (await h.blocks()).filter((x) => /averaged inductor/.test(x));
+    return (b.length === 2 && !/\u00a0/.test(b.join()) && /capacitor voltage .* of a buck/.test(b[1])) || b;
+  },
   ...Object.fromEntries(
     [
       [
@@ -438,6 +446,16 @@ await run({
           /^\s*(?:<html[^>]*>\s*)?(?:<body[^>]*>\s*)?(?:<!--StartFragment-->)?\s*<p\b/.test(h)
             ? 'a <p> is around it'
             : '',
+      ],
+      [
+        '[VV5] words with an equation in them carry no form that breaks a sentence of Word, and keep the space behind it',
+        ['averaged inductor', 'buck'],
+        (_t, h) =>
+          /\[if|<m:oMath/.test(h)
+            ? 'the form of whole paragraphs'
+            : (h.match(/<\/math><\/span><span data-sp[^>]*>(&nbsp;|\u00a0)</g) ?? []).length === 2
+              ? ''
+              : 'the space is gone',
       ],
       [
         '[VV4] captions copied for Word name the font in a <p> or <span>, as Word passes over the style of a <figcaption>',

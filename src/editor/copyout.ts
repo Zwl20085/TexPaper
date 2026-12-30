@@ -96,6 +96,9 @@ function pictureData(assets: Assets, name: string): string {
   }
 }
 
+/** The spaces behind equations, as they were before `forOthers`. */
+export const ownSpaces = (html: string) => html.replace(/<span data-sp[^>]*>(?:&nbsp;|&#160;|\u00a0)<\/span>/g, ' ');
+
 /** Fills in what the editor's own marks leave empty. All of it carries data-out or stands inside an atom, so it is passed over when it comes back. */
 export function forOthers(html: string, s: EditorState, assets: Assets): string {
   if (!/data-pm-slice/.test(html)) return html;
@@ -113,6 +116,7 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
   const { $from, $to } = s.selection,
     first = d.body.firstElementChild,
     inside = s.selection instanceof TextSelection && $from.parentOffset > 0;
+  let part = false;
   if (
     first &&
     d.body.childElementCount === 1 &&
@@ -126,11 +130,12 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
     e.setAttribute('data-pm-slice', '0 0 []');
     e.append(...first.childNodes);
     first.replaceWith(e);
+    part = true;
   }
   // Word reads the first form, everything else the second. These comments don't survive in a document, so they are put in at the end.
   const forms: string[] = [],
     math = (latex: string, display: boolean) => {
-      const w = clipboardOmml(latex, display, macrosNow()),
+      const w = !part && clipboardOmml(latex, display, macrosNow()),
         m = mathml(latex, display);
       forms.push(w ? `<!--[if gte msEquation 12]>${w}<![endif]--><![if !msEquation]>${m}<![endif]>` : m);
       return `\ue000${forms.length - 1}\ue001`;
@@ -209,11 +214,34 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
   }
   // Without a font Word takes its own, which is a Chinese one in a Chinese Word.
   if (first?.isConnected)
-    for (const e of all('p, li, td, th, h1, h2, h3, h4, h5, figcaption, .pf, .bibitem'))
+    for (const e of all('p, li, td, th, h1, h2, h3, h4, h5, .pf, .bibitem'))
       e.setAttribute(
         'style',
         [e.getAttribute('style'), "font-family:'Times New Roman',Times,serif"].filter(Boolean).join(';'),
       );
+  // Word doesn't know this tag, so the font stands on a span in it.
+  if (!part)
+    for (const e of all('figcaption')) {
+      const f = d.createElement('span');
+      f.setAttribute('style', "font-family:'Times New Roman',Times,serif");
+      f.append(...e.childNodes);
+      e.append(f);
+    }
+  // Word drops a plain space behind such an equation. This one it keeps, and `ownSpaces` turns it back.
+  if (part)
+    for (const e of all('[data-math]')) {
+      const w = d.createTreeWalker(d.body, NodeFilter.SHOW_TEXT);
+      w.currentNode = e.lastChild ?? e;
+      const t = w.nextNode() as Text | null;
+      if (!t?.data.startsWith(' ')) continue;
+      const sp = d.createElement('span');
+      sp.setAttribute('data-sp', '');
+      sp.textContent = '\u00a0';
+      t.data = t.data.slice(1);
+      t.before(sp);
+    }
   const body = d.body.innerHTML.replace(/\ue000(\d+)\ue001/g, (_m, i) => forms[Number(i)]);
+  // Word breaks the sentence at its own form of an equation and at a page around the words, so a part of a paragraph has neither.
+  if (part) return body;
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns:m="http://schemas.microsoft.com/office/2004/12/omml" xmlns="http://www.w3.org/TR/REC-html40"><body>${body}</body></html>`;
 }

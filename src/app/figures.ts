@@ -1,10 +1,12 @@
 /** Pictures and captions: inserting, arranging, copying the reference. */
 import * as I from 'lucide';
 import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
+import { closeHistory } from 'prosemirror-history';
 import { TextSelection } from 'prosemirror-state';
 import { picked } from '../editor/clip';
 import * as C from '../editor/commands';
-import { arrange, figHere, type Layout as Arrangement, letter, movePic } from '../model/figures';
+import { invertPicture } from '../files/invert';
+import { arrange, figHere, type Layout as Arrangement, letter, movePic, picsOf } from '../model/figures';
 import { refText } from '../model/numbering';
 import { type FigImage, makeTable, newId } from '../model/schema';
 import { bigNote } from '../ui/bignote';
@@ -94,6 +96,60 @@ export const shapeOf = (n: string) => {
   return a ? a.w / a.h : 1;
 };
 export const picNow = () => picked(view.state)?.i ?? -1;
+
+/** Turns the colours of a picture round, or goes back to the picture it was made from. Both stay in the paper. */
+export async function invertPic(i: number) {
+  const f = figHere(view.state),
+    im = f && picsOf(f.node)[i],
+    a = im && assets.get(im.asset);
+  if (!f || !im) return;
+  let next: FigImage,
+    pos = f.pos;
+  if (im.from) {
+    if (!assets.get(im.from)) return void toast('The original of this picture is not in the paper.', 8000);
+    const { from, ...rest } = im;
+    next = { ...rest, asset: from };
+  } else {
+    if (!a) return void toast('This picture is missing. Add it again first.', 8000);
+    const place = keepPlace({ from: f.pos, to: f.pos + 1 });
+    let note: HTMLElement | null = null;
+    const soon = setTimeout(() => {
+      note = toast('Inverting the colours…', 6e5);
+      note.setAttribute('aria-busy', 'true');
+    }, 300);
+    try {
+      const b = await invertPicture(a, async (x) => assets.get(await assets.add(x, x.name))!);
+      next = { ...im, asset: b.name, from: a.name };
+      if (a.mime === 'application/pdf' && b.mime !== a.mime)
+        setTimeout(() =>
+          toast(`The inverted drawing is a sharp picture, ${b.w} pixels wide. The original drawing is kept.`, 8000),
+        );
+    } catch (e) {
+      return void toast((e as Error).message, 8000);
+    } finally {
+      places.delete(place);
+      clearTimeout(soon);
+      (note as HTMLElement | null)?.remove();
+    }
+    if (!place.alive) return void toast(LATE, 8000);
+    pos = place.from;
+  }
+  // The author may have moved or resized pictures meanwhile.
+  const now = view.state.doc.nodeAt(pos);
+  if (now?.type !== N.figure) return void toast(LATE, 8000);
+  const l = picsOf(now),
+    k = l[i]?.asset === im.asset ? i : l.findIndex((x) => x.asset === im.asset);
+  if (k < 0) return;
+  view.dispatch(
+    closeHistory(
+      view.state.tr.setNodeAttribute(
+        pos,
+        'images',
+        l.map((x, n) => (n === k ? { ...next, width: x.width, sub: x.sub } : x)),
+      ),
+    ),
+  );
+}
 
 export function swapPic(d: number) {
   const f = figHere(view.state),

@@ -266,7 +266,7 @@ const decodeBlob = async (svg: string) => {
     setTimeout(() => URL.revokeObjectURL(u), 60000);
   }
 };
-function cleanSvg(
+export function cleanSvg(
   src: string,
   many = false,
 ): { el: SVGSVGElement; w: number; h: number; /** The drawing with its HTML labels untouched. */ html: string | null } {

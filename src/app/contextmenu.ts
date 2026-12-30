@@ -15,7 +15,7 @@ import { toast } from '../ui/dom';
 import { contextMenu, type Entry, type MenuItem } from '../ui/menu';
 import { BOX, boxHere, openBox } from './boxes';
 import { editMath, editRaw, equation } from './equations';
-import { ARRANGE, copyRef, figure, morePictures, swapPic, toCaption } from './figures';
+import { ARRANGE, copyRef, figure, invertPic, morePictures, swapPic, toCaption } from './figures';
 import { canvas } from './frame';
 import { caretPlace } from './keymenus';
 import { cite, xref } from './references';
@@ -28,6 +28,9 @@ import { hasChanges, toggleTracking } from './tracking';
 
 /** The picture under the last right click. */
 export let picAtMenu = -1;
+export const setPicAtMenu = (i: number) => {
+  picAtMenu = i;
+};
 type Way = 'all' | 'merge' | 'text' | 'picture';
 
 /** Paste from the menu. The browser may ask once whether this page may read the clipboard. */
@@ -154,6 +157,8 @@ export function menuFor(): MenuItem[] {
     box = boxHere();
   const k = span(s),
     many = { rows: k.rows > 1 ? `${k.rows} rows` : 'row', cols: k.cols > 1 ? `${k.cols} columns` : 'column' };
+  const pics = fig && !tab ? picsOf(fig.node).length : 0,
+    turn = pics === 1 ? 0 : picAtMenu < pics ? picAtMenu : -1;
   const act = (label: string, cmd: Command, ic?: I.IconNode): Entry => ({
     label,
     icon: ic,
@@ -258,6 +263,12 @@ export function menuFor(): MenuItem[] {
             run: toggleAttr('wide', N.table_block, N.figure),
           },
           fig && { label: 'Add picture…', icon: I.ImagePlus, run: () => void morePictures() },
+          turn >= 0 && {
+            label: pics > 1 ? `Invert colours of (${letter(turn)})` : 'Invert colours',
+            icon: I.Contrast,
+            checked: !!picsOf(fig!.node)[turn].from,
+            run: () => void invertPic(turn),
+          },
           fig && joinNext(s) && act('Join with the next figure', joinNext, I.Combine),
           ...((fig && !tab && picsOf(fig.node).length > 1
             ? [

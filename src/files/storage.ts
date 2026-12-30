@@ -225,7 +225,11 @@ export const clearRescue = (id: string) => localStorage.removeItem(slot(id));
 export function usedAssets(doc: PMNode): Set<string> {
   const u = new Set<string>();
   doc.forEach((n) => {
-    if (n.type.name === 'figure') for (const i of n.attrs.images) u.add(i.asset);
+    if (n.type.name === 'figure')
+      for (const i of n.attrs.images) {
+        u.add(i.asset);
+        if (i.from) u.add(i.from);
+      }
     if (n.type.name === 'biography' && n.attrs.photo) u.add(n.attrs.photo);
   });
   return u;
@@ -380,7 +384,7 @@ export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNod
   // A converted picture (SVG, TIFF) got another extension.
   if (renamed.size) {
     const j = JSON.stringify(doc.toJSON(), (k, v) =>
-      (k === 'asset' || k === 'photo') && renamed.has(v) ? renamed.get(v) : v,
+      (k === 'asset' || k === 'photo' || k === 'from') && renamed.has(v) ? renamed.get(v) : v,
     );
     doc = schema.nodeFromJSON(JSON.parse(j));
   }

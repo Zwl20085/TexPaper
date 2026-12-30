@@ -5,6 +5,8 @@ export interface FigImage {
   asset: string;
   width: number;
   sub: string;
+  /** The picture that this one is the negative of. */
+  from?: string;
 }
 export type HeadingStyle = 'num' | 'star' | 'appendix' | 'part';
 

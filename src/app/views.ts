@@ -12,7 +12,8 @@ import { narrow, touch } from '../ui/phone';
 import { aloneBtn, buildInfo, flip } from './bars';
 import { clickOnPage, openOnPage } from './boxes';
 import { build, schedule, showProblem } from './building';
-import { menuFor } from './contextmenu';
+import { menuFor, setPicAtMenu } from './contextmenu';
+import { picNow } from './figures';
 import { page, pdfHost, zoomLab } from './frame';
 import { locate, seek } from './locating';
 import { ribbon } from './ribbon';
@@ -136,6 +137,7 @@ export function setAlone(on: boolean) {
 }
 
 function menuOnPage(x: number, y: number) {
+  setPicAtMenu(picNow());
   const s = view.state,
     w = s.selection.empty ? S.typoAt(s, s.selection.from) : undefined;
   if (w) void spellMenu(w).then((m) => contextMenu(x, y, [...m, ...menuFor()], () => view.focus()));

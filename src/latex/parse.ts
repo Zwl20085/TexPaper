@@ -43,8 +43,11 @@ function opt(s: string, i: number): [string | null, number] {
   const j = skip(s, i);
   return s[j] === '[' ? group(s, j, '[', ']') : [null, i];
 }
+/** A note of our own behind a picture outlives the other comments: it names the picture that this one is the negative of. */
+const NEGATIVE = /(\\includegraphics[^%\n]*\})% inverted from (\S+)$/gm;
 export function stripComments(s: string): string {
   return s
+    .replace(NEGATIVE, '$1\\invertedfrom{$2}%')
     .split('\n')
     .map((l) => {
       const m = /(^|[^\\])((?:\\\\)*)%/.exec(l);
@@ -1017,6 +1020,7 @@ function figureNode(
             : v;
     }
     const before = body.slice(0, m.index);
+    const from = /^\\invertedfrom\{([^}]*)\}/.exec(body.slice(re.lastIndex))?.[1];
     let sub = '';
     const sf = /\\sub(?:float|figure)\s*\[(?:\{((?:[^{}]|\{[^{}]*\})*)\}|([^\]]*))\]\s*\{[^{}]*$/.exec(before);
     if (sf) sub = subText(sf[1] ?? sf[2]);
@@ -1024,6 +1028,7 @@ function figureNode(
       asset: asset(m[2].trim()),
       width: Math.max(0.05, Math.min(1, Math.round(width * 1000) / 1000)),
       sub,
+      ...(from ? { from: asset(from) } : {}),
     });
   }
   return N.figure.create({ id: cap.id, wide, images }, N.caption.create(null, cap.content));

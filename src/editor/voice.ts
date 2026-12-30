@@ -45,7 +45,11 @@ export function unitsOf(doc: PMNode): Unit[] {
       return false;
     }
     if (n.type.name === 'figure')
-      out.push({ at: p, text: n.attrs.images.map((i: { asset: string }) => i.asset).join(' '), node: n });
+      out.push({
+        at: p,
+        text: n.attrs.images.map((i: { asset: string; from?: string }) => i.from ?? i.asset).join(' '),
+        node: n,
+      });
     else if (n.isAtom) out.push({ at: p, text: String(n.attrs.latex ?? n.type.name), node: n });
     return !n.isAtom;
   });

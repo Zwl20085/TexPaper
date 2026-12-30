@@ -1,4 +1,3 @@
-- **AutoCorrect** while you type: capitals at the start of a sentence, spaces around punctuation, units, names, and Chinese punctuation in English text. Ctrl+Z takes one correction back, and Review turns it off.
-- **Very large pictures** are made smaller when you add them. A drawing (SVG, EMF, WMF) over 2 MB stays a sharp drawing and keeps every peak; a picture (PNG, JPG, TIFF, BMP) over 8 MB keeps up to 600 dpi over the full page. A card says what was done, and your own file is never changed.
-- **Invert colours**: right-click a picture. The original stays in the paper.
-- **Copying into Word** keeps the numbers of headings, the font, and equations inside their sentence.
+- **Books: footnotes keep their own text**. A footnote in a title or a caption could come back with the text of another chapter's footnote after saving and opening.
+- A formula typed between $$ and $$ is no longer lost.
+- Track Changes: an equation or a table on a new line leaves the paragraph before it alone, and a reference that was pasted with its citation goes when that is rejected. A corrected reference is not added a second time.

@@ -3,6 +3,8 @@ import { Fragment } from 'prosemirror-model';
 import { expect, it } from 'vitest';
 import { buildRef, letters, parsePeople, parseRef } from '../src/model/fields';
 import { readRefs } from '../src/import/refread';
+import { toLatex } from '../src/latex/export';
+import { parseLatex } from '../src/latex/parse';
 import { schema } from '../src/model/schema';
 const text = (s: string) => Fragment.from(schema.text(s)),
   pasted = (s: string) => readRefs(s).map((x) => x.node.textContent);
@@ -35,4 +37,16 @@ it('[SS3] a citation copied from IEEE Xplore is a journal article, without its k
 });
 it('[SS4] “A. Bee (Member, IEEE)”, as IEEE Xplore and IEEE Access write it, is one author', () => {
   expect(parsePeople(text('A. Bee (Member, IEEE), C. Dee (Senior Member, IEEE), and E. Eff')).list.length).toBe(3);
+});
+it.fails('[NT1] a book saved and opened again keeps each footnote of a section title', () => {
+  const chapter = (n: number) => `\\chapter{C${n}}\n\\section{S${n}\\footnote{Note ${n}.}}\nWords ${n}.\n`,
+    book = `\\documentclass{book}\\begin{document}\\title{T}\\maketitle\n\\mainmatter\n${chapter(1)}${chapter(2)}\\end{document}`,
+    notes = (d: ReturnType<typeof parseLatex>) => {
+      const o: string[] = [];
+      d.descendants((n) => void (n.type.name === 'footnote' && o.push(n.attrs.text)));
+      return o;
+    },
+    doc = parseLatex(book);
+  expect(notes(doc).length, 'the test itself').toBe(2);
+  expect(notes(parseLatex(toLatex(doc).tex))).toEqual(['Note 1.', 'Note 2.']);
 });

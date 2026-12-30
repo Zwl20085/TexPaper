@@ -197,5 +197,6 @@
 {"id": "AC5", "what": "AutoCorrect leaves correct sentences of papers alone", "by": "test", "test": "tests/regress-autofix.test.ts", "step": "[AC5]"},
 {"id": "VV4", "what": "Copied into a Chinese Word, captions of figures and tables stand in the Chinese font", "by": "windows", "test": "tests/regress-clipboard.mjs", "step": "[VV4]"},
 {"id": "UU3", "what": "A figure that comes from a PDF gives one of two pictures at random, so the Word file is not the same each time", "by": "code", "test": "tests/regress-pictures.mjs"},
-{"id": "VV5", "what": "Words with an equation, pasted into a sentence of Word, break it in two or lose the space behind the equation", "by": "test", "test": "tests/regress-clipboard.mjs"}
+{"id": "VV5", "what": "Words with an equation, pasted into a sentence of Word, break it in two or lose the space behind the equation", "by": "test", "test": "tests/regress-clipboard.mjs"},
+{"id": "large7", "what": "A large fine mesh comes out nearly black in Word, which draws thin lines a dot wide", "by": "windows", "test": "tests/large-pictures.mjs", "step": "[large7]"}
 ]

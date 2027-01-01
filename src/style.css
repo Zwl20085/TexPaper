@@ -101,7 +101,8 @@ button:disabled {
 .popup,
 .modal,
 .toast,
-body:is(.filing, :has(.popup, dialog[open])) .top {
+.filing .top,
+#app:has(~ .popup, ~ dialog[open]) .top {
   app-region: no-drag;
 }
 .top {

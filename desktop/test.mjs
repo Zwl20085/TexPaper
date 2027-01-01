@@ -171,6 +171,14 @@ await step('[w13] the blue line moves the window like the title bar, and its but
     [bar, blue, name, undo].map((p) => p.drags),
     ['drag', 'drag', 'no-drag', 'no-drag'],
   );
+  // A click on the line closes an open menu, so the page has to get it.
+  await w.click('.tab:has-text("Home")');
+  await w.locator('.ribbon button', { hasText: 'Styles' }).first().click();
+  await w.waitForSelector('.popup');
+  assert.equal((await at('.top')).drags, 'no-drag');
+  await w.mouse.click(gap.x, gap.y);
+  await w.waitForSelector('.popup', { state: 'detached' });
+  assert.equal((await at('.top')).drags, 'drag');
   await w.click('.tab:has-text("File")');
   await w.waitForSelector('.fs');
   assert.equal((await at('.top')).drags, 'no-drag');

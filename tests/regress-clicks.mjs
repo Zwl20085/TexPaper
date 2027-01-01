@@ -133,7 +133,6 @@ await run({
           kept: localStorage.getItem('zoom'),
           label: document.querySelector('.status .zl').textContent,
           top: document.querySelector('.canvas').scrollTop,
-          window: devicePixelRatio,
         })),
       turn = async (d, n = 1) => {
         for (let i = 0; i < n; i++) await p.mouse.wheel(0, d);
@@ -159,15 +158,21 @@ await run({
         }, pos),
       w0 = await at();
     await p.mouse.move(...w0);
+    await p.evaluate(() => {
+      window.stopped = [];
+      addEventListener('wheel', (e) => window.stopped.push(e.defaultPrevented));
+    });
     await p.keyboard.down('Control');
     await turn(-100, 5);
     const b = await state(),
       w1 = await at();
-    want('larger', b.zoom === '1.5' && b.kept === '1.5' && b.label === '150%' && b.window === a.window, b);
+    want('larger', b.zoom === '1.5' && b.kept === '1.5' && b.label === '150%', b);
+    const stopped = await p.evaluate(() => window.stopped);
+    want('the browser does not zoom the window', stopped.length === 5 && stopped.every(Boolean), stopped);
     want('the word stays under the mouse', Math.hypot(w1[0] - w0[0], w1[1] - w0[1]) < 12, [w0, w1]);
-    await turn(-10, 3);
+    await turn(-3, 3);
     want('a small turn waits', (await state()).zoom === '1.5', await state());
-    await turn(-10);
+    await turn(-3);
     want('small turns add up', (await state()).zoom === '1.6', await state());
     await turn(100, 20);
     want('not below 50 %', (await state()).zoom === '0.5', await state());

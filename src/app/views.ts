@@ -188,9 +188,10 @@ export function wheelZoom(e: WheelEvent) {
   e.preventDefault(); // Also at the largest and smallest size, or the browser would zoom the whole window.
   const d = e.deltaY * (e.deltaMode ? 40 : 1);
   turned = turned * d < 0 ? d : turned + d;
-  if (Math.abs(turned) < 40) return;
+  // Chromium reports a pinch as 100 · ln(scale), so 10 is one step of 10 %. A notch of a mouse wheel is far more, and is one step too.
+  if (Math.abs(turned) < 10) return;
   const z = nextZoom(turned < 0 ? 0.1 : -0.1);
-  turned = 0;
+  turned %= 10;
   if (z === view$.zoom) return;
   let at: Element = page;
   for (let x = e.target as Element | null; x && x !== page; x = x.parentElement)

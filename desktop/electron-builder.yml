@@ -21,7 +21,7 @@ fileAssociations:
   - { ext: texpaper, name: TexPaper paper, description: TexPaper paper, icon: build/paper, role: Editor }
   - { ext: paperbackup, name: TexPaper backup, description: TexPaper backup, icon: build/paper, role: Editor }
   - { ext: texhistory, name: TexPaper history, description: TexPaper old versions, icon: build/paper, role: Editor }
-publish: { provider: github, owner: Zwl20085, repo: ieee-paper-editor, releaseType: draft }
+publish: { provider: github, owner: Zwl20085, repo: TexPaper, releaseType: draft }
 win:
   target: [{ target: nsis, arch: [x64] }]
   icon: build/icon.ico

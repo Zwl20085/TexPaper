@@ -405,6 +405,7 @@ export const keys = (ui: Record<string, () => void>): Record<string, Command> =>
     'Alt-Enter': call('box'),
     'Mod-Shift-e': call('equation'),
     'Mod-s': call('save'),
+    'Mod-Shift-s': call('saveAs'),
     'Mod-o': call('open'),
     'Mod-f': call('find'),
     'Mod-h': call('find'),

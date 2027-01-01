@@ -224,5 +224,14 @@
 {"id": "WN6", "what": "The pane of LaTeX pages loses its place when the window got another width while the pages were on the second screen", "by": "code", "test": "tests/second.mjs"},
 {"id": "WN7", "what": "The left side of a book page that is wider than the editor is cut off and cannot be scrolled to", "by": "user", "test": "tests/second.mjs"},
 {"id": "WN8", "what": "A book opened in a narrow window shows its empty margin instead of whole lines, and Edit on this page loses how far it was scrolled to the side", "by": "code", "test": "tests/second.mjs"},
+{"id": "FO1", "what": "A double click on a file type of Save As does nothing, and on the website a PDF or Word file goes to the downloads without asking for a place", "by": "user", "test": "tests/file-screen.mjs"},
+{"id": "FO2", "what": "An export that did not work leaves an empty file at the chosen place", "by": "code", "test": "tests/file-screen.mjs"},
+{"id": "FO3", "what": "The website asks for the place of a paper again at every visit", "by": "code", "test": "tests/file-screen.mjs"},
+{"id": "FO4", "what": "Save on the website replaces a file that somebody else wrote meanwhile, without a question", "by": "code", "test": "tests/file-screen.mjs"},
+{"id": "FO5", "what": "Save on the website does not go back to the file that was opened", "by": "code", "test": "tests/file-screen.mjs"},
+{"id": "FO6", "what": "Ctrl+Shift+S saves into the same file instead of asking for another", "by": "code", "test": "tests/file-screen.mjs"},
+{"id": "FO7", "what": "A paper dropped beside the text makes the browser leave the page", "by": "code", "test": "tests/file-screen.mjs"},
+{"id": "FO8", "what": "The second click of a double click on a recent paper lands in the text or on a button below", "by": "code", "test": "tests/file-screen.mjs"},
+{"id": "FO9", "what": "F12 and Ctrl+N do nothing in the installed app", "by": "code", "test": "desktop/saving.mjs"},
 {"id": "IC1", "what": "A saved paper cannot be told from PDF and text files in Explorer, since its icon is a white page with a small T", "by": "user", "test": "tests/file-icons.test.ts"}
 ]

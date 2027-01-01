@@ -122,7 +122,7 @@ const b = await browser.newContext(),
 await y.goto(s.url);
 await built(y);
 await y.evaluate(() => {
-  window.showSaveFilePicker = undefined;
+  window.showSaveFilePicker = window.showOpenFilePicker = undefined;
 });
 await fileAt(y, 'open');
 const [c] = await Promise.all([y.waitForEvent('filechooser'), y.click('.fs [data-act=browse]')]);

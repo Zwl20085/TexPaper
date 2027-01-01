@@ -18,7 +18,7 @@ const shot = async (n) => {
   },
   text = () => w.evaluate(() => __app.view.state.doc.textContent);
 await w.evaluate(() => {
-  window.showSaveFilePicker = undefined;
+  window.showSaveFilePicker = window.showOpenFilePicker = undefined;
 });
 await fileDo(w, 'New');
 await W(800);

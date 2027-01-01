@@ -3,6 +3,7 @@ import { type Command } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { numberingKey } from '../editor/plugins';
 import { Assets } from '../files/assets';
+import { type Kept } from '../files/webfile';
 import { schema } from '../model/schema';
 import { Engine } from '../pages/engine';
 import { type Made } from '../pages/pageedit';
@@ -25,7 +26,7 @@ export const run = (c: Command) => {
 export const app = {
   paperId: '',
   paperName: 'Untitled paper',
-  handle: null as FileSystemFileHandle | null,
+  /** On the website: the file that Save goes back to, once it is known. */ file: null as Kept | null,
   made: null as Made | null,
   /** A jump from the pages of the whole book leaves them as they are; typing builds the chapter again. */
   fromPages: false as boolean,

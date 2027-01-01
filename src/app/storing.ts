@@ -14,6 +14,7 @@ import {
   savePaper,
   usedAssets,
 } from '../files/storage';
+import { keptText, leftOut } from '../model/final';
 import { docFromJSON } from '../model/schema';
 import { h, toast } from '../ui/dom';
 import { narrow } from '../ui/phone';
@@ -168,7 +169,8 @@ export function afterDoc() {
 }
 
 export function drawOutline() {
-  const n = num();
+  const n = num(),
+    out = leftOut(view.state.doc);
   outline.replaceChildren(
     h('b', {}, 'Navigation'),
     ...[...n.headings].map(([pos, label]) => {
@@ -186,7 +188,7 @@ export function drawOutline() {
             }
           },
         },
-        `${label}${/^(Appendix|Part) /.test(label) ? ': ' : ''}${x.textContent.replace(/\$([^$]*)\$/g, (_, t: string) => t.replace(/\\[a-zA-Z]+(?=\{)|[{}\\]/g, '')) || '(empty heading)'}`,
+        `${label}${/^(Appendix|Part) /.test(label) ? ': ' : ''}${keptText(x, out).replace(/\$([^$]*)\$/g, (_, t: string) => t.replace(/\\[a-zA-Z]+(?=\{)|[{}\\]/g, '')) || '(empty heading)'}`,
       );
     }),
   );

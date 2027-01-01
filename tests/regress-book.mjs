@@ -18,6 +18,10 @@ import {
   put,
   p,
   raw,
+  fn,
+  h,
+  table,
+  fig,
 } from './regress-lib.mjs';
 const { page } = await start();
 const book = async () => {
@@ -26,7 +30,7 @@ const book = async () => {
   },
   style = async (s) => {
     await tab('Book');
-    await page.click(`.sty.b-${s}`);
+    await page.click(`.pane:not([hidden]) .sty.b-${s}`);
     await W(100);
   },
   whole = async () => {
@@ -301,6 +305,268 @@ await step('[a129] the finished page shows what Find finds', async () => {
   await K('Escape');
   await page.click('.ph button:has-text("Back to the editor")');
   assert.ok(y !== null && y > 150 && y < 1000, `the words are at ${y}, out of sight`);
+});
+// ---------- footnotes and the pane Navigation ----------
+/** Where the marks and the notes of the chapter on screen stand, in points from the top of the first sheet. */
+const places = (w = 612, step = 808) =>
+  ev(
+    ([w, step]) => {
+      const d = document.querySelector('.doc').getBoundingClientRect(),
+        k = d.width / w,
+        y = (v) => (v - d.top) / k,
+        on = (q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length),
+        page = (v) => Math.floor(v / step);
+      const marks = Object.fromEntries(
+          on('.doc .fn').map((e) => [e.dataset.num, page(y(e.getClientRects()[0].bottom))]),
+        ),
+        notes = {},
+        foot = [];
+      let over = '';
+      for (const b of on('.pn-page')) {
+        const q = b.getBoundingClientRect();
+        foot.push(Math.round((y(q.bottom) % step) * 10) / 10);
+        for (const n of b.querySelectorAll('.pnote')) notes[n.querySelector('sup').textContent] = page(y(q.top));
+        for (const p of on('.doc > :not(.pn-room)')) {
+          const g = document.createRange();
+          g.selectNodeContents(p);
+          for (const r of g.getClientRects())
+            if (r.width > 1 && r.bottom > q.top + 3 && r.top < q.bottom - 1) over = p.textContent.slice(0, 30);
+        }
+      }
+      return { marks, notes, foot, over };
+    },
+    [w, step],
+  );
+const together = async (n) => {
+  const x = await places();
+  assert.equal(Object.keys(x.marks).length, n);
+  assert.deepEqual(x.notes, x.marks);
+  assert.ok(
+    x.foot.every((v) => Math.abs(v - 684) < 1),
+    `a page's text ends at 684, the notes at ${x.foot}`,
+  );
+  assert.equal(x.over, '', 'text under the notes');
+  return x;
+};
+const WORDS = 'The converter keeps the output voltage constant while the load changes. ',
+  chapter = (n) =>
+    Array.from({ length: n }, (_, i) =>
+      p(
+        `Paragraph ${i}. ${WORDS.repeat(3 + (i % 5))}`,
+        ...(i % 2 ? [fn(`Note ${i}. ${'With more words. '.repeat((i * 3) % 17)}`)] : []),
+        ` ${WORDS.repeat(4)}`,
+      ),
+    ),
+  LOOK = { attrs: { layout: { look: 'book' } } };
+await step('[BK1] the affiliations of a book stand at the foot of its title page', async () => {
+  await put(chapter(1), { ...LOOK, thanks: 'The author is with a university.' });
+  await ev(() => __app.view.dispatch(__app.view.state.tr.setSelection(window.TS.create(__app.view.state.doc, 1))));
+  await W(200);
+  const at = () =>
+    ev(() => {
+      const d = document.querySelector('.doc').getBoundingClientRect(),
+        f = document.querySelector('.pf-thanks').getBoundingClientRect();
+      return Math.round(((f.bottom - d.top) / d.width) * 612);
+    });
+  assert.equal(await at(), 684);
+  await tab('Book');
+  await btn('Whole book');
+  await W(300);
+  assert.equal(await at(), 684);
+  const gap = await ev(
+    () =>
+      document.querySelector('.hd1').getBoundingClientRect().top -
+      document.querySelector('.pf-thanks').getBoundingClientRect().bottom,
+  );
+  await btn('One chapter');
+  assert.ok(gap > 20, `the first chapter begins ${gap} below the affiliations`);
+});
+await step('[BK2] footnotes of a book stand at the foot of the page that holds their mark', async () => {
+  await put(chapter(36), LOOK);
+  await W(600);
+  const a = await together(18);
+  assert.ok(new Set(Object.values(a.marks)).size > 4, JSON.stringify(a.marks));
+  // A change moves marks to other pages, and the notes go along. Taking it back gives the old pages.
+  await caret('Paragraph 2.');
+  await type(` ${WORDS.repeat(5)}`);
+  await W(600);
+  await together(18);
+  for (let i = 0; i < 9; i++) await K('Control+z');
+  await W(600);
+  assert.deepEqual(await together(18), a);
+  // A click on a note changes it.
+  await page.locator('.pnotes .pnote').first().click();
+  await page.waitForSelector('dialog textarea, dialog input');
+  await K('Control+a');
+  await type('Other words.');
+  await page.click('dialog .primary');
+  await W(600);
+  assert.match(await page.locator('.pnotes .pnote').first().textContent(), /^1Other words\.$/);
+  await together(18);
+});
+await step('[BK6] a footnote in a table longer than a page does not stop the app', async () => {
+  const cell = (i) => (i === 4 ? [p('Cell', fn('A note in a long table.'))] : `Row ${i}`);
+  for (const n of [43, 46, 60]) {
+    await put([...chapter(2), table(Array.from({ length: n }, (_, i) => [cell(i), 'B'])), ...chapter(4)], LOOK);
+    const t0 = Date.now();
+    await W(600);
+    const x = await places();
+    assert.ok(Date.now() - t0 < 4000, `${n} rows took ${Date.now() - t0} ms`);
+    assert.deepEqual(x.notes, x.marks);
+    assert.equal(x.over, '', `${n} rows: ${JSON.stringify(x)}`);
+    assert.ok(Math.max(...Object.values(x.marks)) < 8, JSON.stringify(x.marks));
+  }
+});
+await step('[BK7] an A4 page of a book is as high as a sheet of A4, and its footnotes stand at its foot', async () => {
+  await put(chapter(20), { attrs: { layout: { look: 'book', paper: 'a4' } } });
+  await W(600);
+  const r = await ev(() => {
+    const d = document.querySelector('.doc').getBoundingClientRect(),
+      k = d.width / 595.28;
+    return {
+      pages: (d.height / k + 16) / 857.89,
+      feet: [...document.querySelectorAll('.pn-page')].map(
+        (e) => (((e.getBoundingClientRect().bottom - d.top) / k) % 857.89) - 708.945,
+      ),
+    };
+  });
+  assert.ok(Math.abs(r.pages - Math.round(r.pages)) < 0.01, `${r.pages} sheets`);
+  assert.ok(r.feet.length > 3 && r.feet.every((v) => Math.abs(v) < 1), JSON.stringify(r.feet));
+  const x = await places(595.28, 857.89);
+  assert.deepEqual(x.notes, x.marks);
+  assert.equal(x.over, '');
+});
+await step('[BK8] a footnote in a biography stands on the page of the authors', async () => {
+  await put([p('Text.', fn('One.'))], {
+    ...LOOK,
+    after: [
+      {
+        type: 'biography',
+        attrs: { photo: '' },
+        content: [
+          { type: 'bio_name', content: [{ type: 'text', text: 'A. Author' }] },
+          { type: 'bio_text', content: [{ type: 'text', text: 'writes books' }, fn('About the author.')] },
+        ],
+      },
+    ],
+  });
+  const now = () => ev(() => [...document.querySelectorAll('.pnotes .pnote')].map((e) => e.textContent).join());
+  await W(500);
+  assert.equal(await now(), '1One.');
+  await tab('Book');
+  await btn('Next');
+  await W(500);
+  assert.equal(await now(), '1About the author.');
+});
+await step('[BK9] a picture above the footnotes of a book keeps its size', async () => {
+  const name = await picture('plot.png', 400, 190);
+  for (let n = 10; n < 34; n += 3) {
+    await put([p(WORDS.repeat(n), fn('A note of this page.')), fig('fig:a', 'A picture', [name]), ...chapter(2)], LOOK);
+    await W(350);
+    const r = await ev(() => {
+      const r = document.querySelector('.doc .fig img').getBoundingClientRect();
+      return [r.width, r.height];
+    });
+    assert.ok(r[0] > 150 && r[1] > 60, `${n} sentences: ${r}`);
+    assert.equal((await places()).over, '');
+  }
+});
+await step('[BK10] a jump into a chapter with many footnotes shows the place', async () => {
+  await put([...chapter(30), h('Far Section', 'sec:f', 2), ...chapter(4), h('Second', 'sec:2'), p('Text.')], LOOK);
+  await ev(() => document.body.classList.remove('nonav'));
+  await caret('Text.');
+  await W(300);
+  await ev(() => {
+    const v = __app.view;
+    let q = 0;
+    v.state.doc.descendants((n, o) => {
+      if (n.textContent === 'Far Section' && n.type.name === 'heading') q = o;
+    });
+    v.dispatch(v.state.tr.setSelection(window.TS.create(v.state.doc, q + 1)));
+    v.nodeDOM(q).scrollIntoView({ block: 'center' });
+    v.focus();
+  });
+  for (const ms of [60, 400]) {
+    await W(ms);
+    const y = await ev(() => {
+      const c = document.querySelector('.canvas').getBoundingClientRect(),
+        r = [...document.querySelectorAll('.hd2')].find((e) => e.textContent === 'Far Section').getBoundingClientRect();
+      return (r.top - c.top) / c.height;
+    });
+    assert.ok(y > 0.05 && y < 0.9, `after ${ms} ms the heading stands at ${y} of the window`);
+  }
+});
+await step('[BK11] a long footnote that goes to the next page leaves no big gap behind', async () => {
+  await put([p(WORDS.repeat(34)), p(WORDS.repeat(4), fn('Long words. '.repeat(260))), p(WORDS.repeat(20))], LOOK);
+  await W(600);
+  const x = await places();
+  assert.deepEqual(x.notes, x.marks);
+  assert.equal(x.over, '');
+  for (let n = 26; n < 36; n += 3) {
+    await put([p(WORDS.repeat(n)), p(WORDS.repeat(4), fn('Long words. '.repeat(160))), p(WORDS.repeat(20))], LOOK);
+    await W(500);
+    // The mark is then in the first lines of its page: all lines before it stayed.
+    const y = await ev(() => {
+      const d = document.querySelector('.doc').getBoundingClientRect(),
+        m = document.querySelector('.doc .fn').getBoundingClientRect();
+      return ((m.top - d.top) / d.width) * 612;
+    });
+    assert.ok(y < 800 || y < 808 + 108 + 40, `${n}: the mark stands at ${y - 808} of page 2`);
+  }
+});
+await step('[BK3] the pane Navigation shows the title of a book and goes to it', async () => {
+  await book();
+  const first = page.locator('.outline button').first();
+  assert.equal(await first.textContent(), '(book title)');
+  await type('Made-up Machines');
+  await W(700);
+  assert.equal(await first.textContent(), 'Made-up Machines');
+  await type(' $x^2$');
+  await W(700);
+  assert.ok(await first.locator('.katex').count());
+  await page.click('.outline button:has-text("Second Chapter")');
+  await W(200);
+  await first.click();
+  await W(200);
+  assert.equal(await ev(() => __app.view.state.selection.$from.parent.type.name), 'title');
+  assert.ok(await page.isVisible('.pf-title'));
+  await page.click('.outline button:has-text("References and author")');
+  await W(200);
+  assert.ok(await page.isVisible('.bib'));
+});
+await step('[BK4] the tab Home names the styles of a book as a book does', async () => {
+  const styles = () =>
+    ev(() =>
+      [...document.querySelectorAll('.pane:not([hidden]) .sty')]
+        .filter((b) => !b.closest('.group').hidden)
+        .map((b) => b.textContent),
+    );
+  await book();
+  await tab('Home');
+  assert.ok((await styles()).includes('Chapter'), JSON.stringify(await styles()));
+  assert.ok(!(await styles()).includes('I. Section'));
+  await put([p('A paper.')]);
+  await tab('Home');
+  assert.ok((await styles()).includes('I. Section'));
+});
+await step('[BK5] with the whole book on screen, the footnotes stand at the end of their chapter', async () => {
+  await put([...chapter(4), h('Second', 'sec:2'), p('Text.', fn('Last note.'))], LOOK);
+  await tab('Book');
+  await btn('Whole book');
+  await W(400);
+  const l = await ev(() =>
+    [...document.querySelectorAll('.chnotes')].map((e) => [
+      e.checkVisibility(),
+      e.textContent,
+      e.nextElementSibling?.className ?? '',
+    ]),
+  );
+  await btn('One chapter');
+  assert.equal(l.length, 2);
+  assert.ok(l.every((x) => x[0]));
+  assert.match(l[0][1], /^1Note 1.*2Note 3/);
+  assert.match(l[0][2], /hd1/);
+  assert.equal(l[1][1], '1Last note.');
 });
 void picture;
 await done();

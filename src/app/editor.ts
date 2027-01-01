@@ -10,12 +10,13 @@ import { tableEditing } from 'prosemirror-tables';
 import { EditorView } from 'prosemirror-view';
 import { autofix, isFix } from '../editor/autofix';
 import { chapterView, isWhole, nowAt } from '../editor/bookview';
-import { boxClicks } from '../editor/boxclick';
+import { boxClicks, plainClick } from '../editor/boxclick';
 import { bringRefs, clipboards, fitPaste, paper, pasteBack, rekeyed } from '../editor/clip';
 import * as C from '../editor/commands';
 import { ownSpaces, forOthers, plainText } from '../editor/copyout';
 import { dragging } from '../editor/drag';
 import { firstPage } from '../editor/firstpage';
+import { pageNotes } from '../editor/notes';
 import { nodeViews } from '../editor/nodeviews';
 import { readHtml, reflow } from '../editor/paste';
 import { breakMarks, decimals, find, gapText, jump, numbering, placeholders } from '../editor/plugins';
@@ -45,7 +46,7 @@ import { addRefs, refOf, xref } from './references';
 import { lazyUi } from './ribbon';
 import { save } from './saving';
 import { spellNext } from './spelling';
-import { app, assets, N, setView, view } from './state';
+import { app, assets, N, num, setView, view } from './state';
 import { dirty } from './storing';
 import { font, toggleMarks } from './textformat';
 import { toggleTracking } from './tracking';
@@ -94,6 +95,7 @@ export function newState(doc: PMNode) {
       placeholders,
       decimals,
       chapterView(localStorage.getItem('whole') === '1'),
+      pageNotes,
       breakMarks,
       S.spelling,
       T.trackView,
@@ -269,6 +271,16 @@ export function mount() {
       r = id !== undefined && refOf(id);
     if (r) void openBox({ kind: 'bibitem', pos: r.pos, node: r.node });
     else if (t.matches('.bib') && !t.querySelector('.bibitem')) void addRefs();
+  });
+  // The footnotes of a book, at the foot of its pages or at the end of a chapter.
+  page.addEventListener('click', (e) => {
+    const t = (e.target as Element).closest<HTMLElement>('.pnote'),
+      pos = t && num().notes?.[Number(t.dataset.i)]?.pos,
+      node = typeof pos === 'number' ? view.state.doc.nodeAt(pos) : null;
+    if (typeof pos !== 'number' || node?.type !== N.footnote || !plainClick(e) || voice.listening) return;
+    if (!getSelection()?.isCollapsed && t!.contains(getSelection()!.anchorNode)) return;
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+    void openBox({ kind: 'footnote', pos, node });
   });
   // Clicking the empty part of the paper puts the cursor at the nearest text.
   canvas.addEventListener('dragover', (e) => e.preventDefault());

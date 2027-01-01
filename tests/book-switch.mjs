@@ -183,7 +183,7 @@ try {
       ),
     );
     await page.waitForTimeout(600);
-    await page.locator('.outline .ol1').first().click();
+    await page.locator('.outline .ol1', { hasText: 'Basics' }).click();
     await page.waitForTimeout(300);
     const r = await page.evaluate(() => {
       const [a, b] = [...document.querySelectorAll('.doc > *')]

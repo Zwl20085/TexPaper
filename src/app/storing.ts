@@ -1,4 +1,5 @@
 /** Keeps the paper in the store of the browser while the author types. */
+import type { Node as PMNode } from 'prosemirror-model';
 import { nodeViews } from '../editor/nodeviews';
 import { goTo } from '../editor/plugins';
 import * as S from '../editor/spell';
@@ -15,6 +16,9 @@ import {
   usedAssets,
 } from '../files/storage';
 import { keptText, leftOut } from '../model/final';
+import { sections } from '../model/book';
+import { isBook } from '../model/layout';
+import { renderMath } from '../model/math';
 import { docFromJSON } from '../model/schema';
 import { h, toast } from '../ui/dom';
 import { narrow } from '../ui/phone';
@@ -171,8 +175,35 @@ export function afterDoc() {
 export function drawOutline() {
   const n = num(),
     out = leftOut(view.state.doc);
+  const go = (pos: number) => {
+    goTo(view, pos);
+    if (narrow.matches) {
+      view$.nav = false;
+      applyView();
+    }
+  };
+  /** A heading as it reads, with its maths. */
+  const plain = (x: PMNode): (string | Node)[] =>
+    x.children.flatMap((c) => {
+      if (out(c)) return [];
+      if (c.type.name !== 'inline_math')
+        return keptText(c, out).replace(/\$([^$]*)\$/g, (_, t: string) => t.replace(/\\[a-zA-Z]+(?=\{)|[{}\\]/g, ''));
+      const m = h('span');
+      m.innerHTML = renderMath(c.attrs.latex, false);
+      return m;
+    });
+  const named = (x: PMNode, empty: string) => {
+    const p = plain(x);
+    return p.some((t) => typeof t !== 'string' || t.trim()) ? p : [empty];
+  };
+  // A book is shown one piece at a time, so the pieces without a heading need an entry as well: the title page and the end.
+  const book = isBook(view.state.doc) ? sections(view.state.doc) : [],
+    last = book.find((s) => s.kind === 'end'),
+    entry = (cls: string, tip: string, text: (string | Node)[], pos: number) =>
+      h('button', { type: 'button', class: cls, title: tip, onclick: () => go(pos) }, ...text);
   outline.replaceChildren(
     h('b', {}, 'Navigation'),
+    ...(book.length ? [entry('ol1 olt', 'Title page', named(view.state.doc.child(0), '(book title)'), 0)] : []),
     ...[...n.headings].map(([pos, label]) => {
       const x = view.state.doc.nodeAt(pos)!;
       return h(
@@ -180,17 +211,13 @@ export function drawOutline() {
         {
           type: 'button',
           class: `ol${x.attrs.level}`,
-          onclick: () => {
-            goTo(view, pos);
-            if (narrow.matches) {
-              view$.nav = false;
-              applyView();
-            }
-          },
+          onclick: () => go(pos),
         },
-        `${label}${/^(Appendix|Part) /.test(label) ? ': ' : ''}${keptText(x, out).replace(/\$([^$]*)\$/g, (_, t: string) => t.replace(/\\[a-zA-Z]+(?=\{)|[{}\\]/g, '')) || '(empty heading)'}`,
+        `${label}${/^(Appendix|Part) /.test(label) ? ': ' : ''}`,
+        ...named(x, '(empty heading)'),
       );
     }),
+    ...(last ? [entry('ol1', 'All references and the authors', [last.title], last.from)] : []),
   );
 }
 

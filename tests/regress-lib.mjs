@@ -130,11 +130,11 @@ export const table = (rows, id = 'tab:a', caption = 'Ratings', attrs = {}) =>
   ]);
 export const bib = (id, text) => node('bibitem', { id }, [text]);
 /** The body of the paper, behind the front matter. */
-export async function put(body, { refs = [], attrs = {}, title = 'Title', after = [] } = {}) {
+export async function put(body, { refs = [], attrs = {}, title = 'Title', after = [], thanks = '' } = {}) {
   const doc = node('doc', attrs, [
     node('title', {}, [title]),
     node('authors', {}, ['A. Author']),
-    node('thanks', {}, [p()]),
+    node('thanks', {}, [p(thanks)]),
     node('abstract', {}, ['Abstract.']),
     node('keywords', {}, ['Words']),
     h('Introduction', 'sec:intro'),

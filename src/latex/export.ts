@@ -450,7 +450,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   }
   /** Row numbers where a table taller than a page continues on the next one. */
   function split(g: Grid, height: number[]): number[] {
-    const max = 610,
+    const max = 610 / setup.line,
       out = [0];
     let used = 0;
     const head = height.slice(0, g.headerRows).reduce((a, b) => a + b, 0);

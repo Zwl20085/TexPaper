@@ -1073,6 +1073,10 @@ button:disabled {
   initial-letter: 2;
   font-weight: 700;
 } /* A floated letter would go below the footnote's float. */
+/* Code for a figure across the page. */
+.page.foot .doc > .raw.wide {
+  column-span: all;
+}
 /* Boxes that stand beside a float would shrink into the space beside it; at full width they go on to the next column whole. A nomenclature flows row by row, as in Word. */
 .page.foot .doc > :is(.fig, .tb, .eq, .raw, .bio) {
   min-width: 100%;
@@ -2036,8 +2040,14 @@ math-field::part(virtual-keyboard-toggle) {
   content: '¤';
   font-size: 6pt;
 }
-.marks .doc p:has(> br.ProseMirror-trailingBreak:only-child) {
+.marks .doc :is(p, .hd):has(> br.ProseMirror-trailingBreak:only-child) {
   position: relative;
+}
+/* Behind the number of a heading without text, the mark would start a second line. */
+.marks .doc .hd:has(> br.ProseMirror-trailingBreak:only-child):not(:has(> .pil))::after {
+  position: absolute;
+  bottom: 5.5pt;
+  margin-left: 5pt;
 }
 .marks .doc p:has(> br.ProseMirror-trailingBreak:only-child):not(:has(> .pil))::after {
   position: absolute;

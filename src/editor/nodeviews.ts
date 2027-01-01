@@ -1,3 +1,4 @@
+import { WIDE } from '../latex/here';
 import { isBook } from '../model/layout';
 import type { Node as PMNode } from 'prosemirror-model';
 import { NodeSelection } from 'prosemirror-state';
@@ -166,6 +167,7 @@ export function nodeViews(
     ) {
       this.dom = el(node.isInline ? 'code' : 'pre', 'raw');
       this.dom.textContent = node.attrs.latex;
+      this.dom.classList.toggle('wide', !node.isInline && WIDE.test(node.attrs.latex));
       this.dom.title = 'LaTeX code. Double-click to edit.';
       const br = /^\s*\\(clearpage|cleardoublepage|newpage)\s*$/.exec(node.attrs.latex)?.[1];
       if (br && !node.isInline) {
@@ -183,6 +185,7 @@ export function nodeViews(
       if (n.type !== this.node.type) return false;
       this.node = n;
       if (this.dom.textContent !== n.attrs.latex) this.dom.textContent = n.attrs.latex;
+      this.dom.classList.toggle('wide', !n.isInline && WIDE.test(n.attrs.latex));
       return true;
     }
     ignoreMutation() {

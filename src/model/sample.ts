@@ -39,7 +39,7 @@ Lists work as expected:
 \item hold Ctrl and click a citation to jump to it.
 \end{itemize}
 \section{Figures and Tables}\label{sec:results}
-Fig.~\ref{fig:wave} is drawn from \eqref{eq:ripple} with the values in Table~\ref{tab:par}. Figures and tables float to the top of a column, as IEEE asks.
+Fig.~\ref{fig:wave} is drawn from \eqref{eq:ripple} with the values in Table~\ref{tab:par}. Figures and tables stay where you put them; the Layout tab can move them to the top of a column, as IEEE prints them.
 \begin{figure}[!t]
 \centering
 \includegraphics[width=1\linewidth]{sample-ripple.png}

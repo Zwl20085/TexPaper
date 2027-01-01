@@ -420,7 +420,7 @@ export async function toDocx(
   }
   // Alternate page top and bottom, so neighbouring wide floats never compete for one spot.
   let floats = 0,
-    flat = book;
+    flat = book || setup.floats === 'here';
   const floating = (body: string) =>
     `<w:tbl><w:tblPr>${floats++ % 2 ? FLOAT.replace('"top"', '"bottom"').replace('w:topFromText="0" w:bottomFromText="200"', 'w:topFromText="200" w:bottomFromText="0"') : FLOAT}<w:tblW w:w="${FULL}" w:type="dxa"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid><w:gridCol w:w="${FULL}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${FULL}" w:type="dxa"/></w:tcPr>${body}</w:tc></w:tr></w:tbl>`;
   /** Word counts in file order. Where a wide float was moved further on, the number is set by hand. */
@@ -883,8 +883,18 @@ export async function toDocx(
       body.push(whole(make(), n));
     }
   };
+  const endPart = (sect: string) =>
+    `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/>${sect}</w:pPr></w:p>`;
   const place = (n: PMNode, make: () => string) => {
-    if (isWide(n)) {
+    const here = setup.floats === 'here';
+    if (isWide(n) && here && !book) {
+      // A part of the paper with one column. The text before it is shared out over both columns, as on the other pages.
+      body.push(
+        endPart(sect(2, '<w:type w:val="continuous"/>')),
+        whole(make(), n),
+        endPart(sect(1, '<w:type w:val="continuous"/>').replace('<w:titlePg/>', '')),
+      );
+    } else if (isWide(n) && !here) {
       late.push([n, make]);
       flush();
     } else body.push(whole(make(), n));
@@ -1113,9 +1123,7 @@ export async function toDocx(
   }
   if (late.length) {
     flat = true;
-    body.push(
-      `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/>${tailSect}</w:pPr></w:p>`,
-    );
+    body.push(endPart(tailSect));
     for (const [n, make] of late) body.push(whole(make(), n));
     tailSect = sect(1, '<w:type w:val="continuous"/>').replace('<w:titlePg/>', '');
   }

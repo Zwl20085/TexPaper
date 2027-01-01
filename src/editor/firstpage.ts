@@ -1,6 +1,7 @@
 import type { Node as PMNode, ResolvedPos } from 'prosemirror-model';
 import { Plugin, PluginKey, TextSelection, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
+import { WIDE } from '../latex/here';
 import { isBook } from '../model/layout';
 
 /**
@@ -10,7 +11,9 @@ import { isBook } from '../model/layout';
  */
 const key = new PluginKey<number>('firstPage');
 const THANKS = 2;
-const isWide = (n: PMNode) => ['figure', 'table_block'].includes(n.type.name) && !!n.attrs.wide;
+const isWide = (n: PMNode) =>
+  (['figure', 'table_block'].includes(n.type.name) && !!n.attrs.wide) ||
+  (n.type.name === 'raw_block' && WIDE.test(n.attrs.latex));
 const posOf = (doc: PMNode, child: number) => {
   let p = 0;
   for (let i = 0; i < child; i++) p += doc.child(i).nodeSize;

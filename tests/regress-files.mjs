@@ -312,6 +312,7 @@ await step('[a98] a file that cannot be written is reported, and no copy goes to
     window.full = false;
     const f = {
       name: 'mine.texpaper',
+      getFile: async () => ({ lastModified: 0 }),
       createWritable: async () => {
         if (window.full) throw new DOMException('no', 'NoModificationAllowedError');
         return { write: async () => {}, close: async () => {} };

@@ -1,5 +1,5 @@
 // What the desktop app saves, and what it says about it. Each case has its own app and folder. Needs a build in ../dist and ../dist-cli, and a screen: xvfb-run -a node desktop/saving.mjs [part of a name]
-import { fileDo } from '../tests/file-menu.mjs';
+import { fileAt, fileDo } from '../tests/file-menu.mjs';
 import { kill } from './kill.mjs';
 import { createRequire } from 'node:module';
 import { spawnSync, spawn } from 'node:child_process';
@@ -786,6 +786,52 @@ const T = {
     await s.save();
     await W(800);
     return [inFile(f, 'ONE'), await s.head(), await s.title(), readdirSync(s.d).filter((x) => /texpaper/.test(x))];
+  },
+  // [FO9] The ways of somebody who comes from Word.
+  wordWays: async (s) => {
+    const f = s.make('A.texpaper'),
+      there = async (n) => {
+        for (let i = 0; i < 100 && !existsSync(s.P(n)); i++) await W(200);
+        return existsSync(s.P(n));
+      };
+    await s.start(f);
+    await s.set({ saveTo: s.P('B.pdf') });
+    await fileAt(s.w, 'saveas');
+    await s.w.dblclick('.fkind:has([value=pdf])');
+    const pdf = await there('B.pdf');
+    await s.set({ saveTo: s.P('C.texpaper') });
+    await s.w.keyboard.press('F12');
+    const f12 = await there('C.texpaper');
+    await W(800);
+    await s.set({ saveTo: s.P('D.texpaper') });
+    await s.w.keyboard.press('Control+Shift+s');
+    const shift = await there('D.texpaper');
+    await W(800);
+    await s.set({ saveTo: s.P('E.texpaper') });
+    await fileAt(s.w);
+    await s.w.dblclick('.fnav [data-go=saveas]');
+    const nav = await there('E.texpaper');
+    await W(1200);
+    await s.w.keyboard.press('Control+n');
+    await W(1200);
+    const blank = await s.head(),
+      text = await s.text();
+    await s.set({ openThis: f });
+    await fileAt(s.w);
+    await s.w.dblclick('.fnav [data-go=open]');
+    await W(1500);
+    return [
+      pdf &&
+        f12 &&
+        shift &&
+        nav &&
+        /^Untitled paper/.test(blank) &&
+        !text.includes('Body of A') &&
+        (await s.text()).includes('Body of A'),
+      { pdf, f12, shift, nav, blank },
+      await s.asked(),
+      await s.head(),
+    ];
   },
 };
 let failed = 0;

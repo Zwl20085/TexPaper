@@ -6,7 +6,7 @@ import { nodeViews } from '../editor/nodeviews';
 import { notesOf } from '../editor/voice';
 import { known, tidyInitials } from '../files/academic';
 import { Assets } from '../files/assets';
-import { desk, PAPER, reopened, sumOf, type Swapped, take } from '../files/desktop';
+import { desk, isPaperFile, PAPER, reopened, sumOf, type Swapped, take } from '../files/desktop';
 import {
   deletePaper,
   getSetting,
@@ -18,6 +18,7 @@ import {
   toZip,
 } from '../files/storage';
 import { isHistory } from '../files/tidy';
+import { askOpen, droppedHandle, keepFile } from '../files/webfile';
 import { katexMacros } from '../latex/parse';
 import { blankBook, isBook } from '../model/book';
 import { type Journal, journalOf, journalPaper, JOURNALS } from '../model/journals';
@@ -29,7 +30,7 @@ import { blankDoc, docFromJSON } from '../model/schema';
 import * as T from '../model/track';
 import { aboutText, agentDialog, confirmDialog, listDialog } from '../ui/dialogs';
 import { h, modal, plain, primary, toast } from '../ui/dom';
-import { fileScreen } from '../ui/filescreen';
+import { closeFileScreen, fileScreen } from '../ui/filescreen';
 import { nameBox } from './bars';
 import { buildT, pageCount, skipped } from './building';
 import { newState } from './editor';
@@ -55,7 +56,7 @@ export async function setPaper(doc: PMNode, id: string, name: string, stored = '
   skipped.clear();
   app.paperName = name;
   nameBox.value = name;
-  app.handle = null;
+  app.file = null;
   setMacros(katexMacros(doc.attrs.preamble));
   view.updateState(newState(doc));
   recorder.open(id, name, view.state.doc);
@@ -129,14 +130,27 @@ export function wipe() {
   clearTimeout(buildT);
 }
 
-export async function openPaper(file?: File, asked = false): Promise<void> {
+/** `from` is where the file lies, so that Save can go back to it on the website. */
+export async function openPaper(file?: File, asked = false, from?: FileSystemFileHandle): Promise<void> {
   if (desk && !file) {
     const g = await desk.open();
     if (g && !g.error && !(await makeRoom(g.id))) return;
     await take(g);
     return;
   }
-  const f = file ?? (await pick(`.${PAPER},.zip,.tex,.paperbackup,.texhistory`))[0];
+  let f = file;
+  if (!f) {
+    const at = await askOpen(app.file?.handle);
+    if (!at) return;
+    if (at !== 'none') {
+      from = at;
+      try {
+        f = await at.getFile();
+      } catch (e) {
+        return void toast(`Could not open ${at.name}: ${(e as Error).message}`, 9000);
+      }
+    } else f = (await pick(`.${PAPER},.zip,.tex,.paperbackup,.texhistory`))[0];
+  }
   if (!f) return;
   if (isHistory(f.name)) {
     await voice.finish();
@@ -157,6 +171,10 @@ export async function openPaper(file?: File, asked = false): Promise<void> {
     wipe();
     for (const a of tmp.map.values()) assets.put(a);
     await setPaper(r.doc, crypto.randomUUID(), f.name.replace(/\.(texpaper|zip|tex)$/i, ''));
+    if (from && !desk && isOwn(f.name)) {
+      app.file = { handle: from, time: f.lastModified, sum: await sumOf(f) };
+      await keepFile(app.paperId, app.file);
+    }
     if (isBook(r.doc) && !view$.nav) {
       view$.nav = true;
       applyView();
@@ -171,6 +189,26 @@ export async function openPaper(file?: File, asked = false): Promise<void> {
   } catch (e) {
     toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000);
   }
+}
+
+/** Save goes back only to a file of this program. A project of somebody's LaTeX editor is not replaced. */
+const isOwn = (n: string) => new RegExp(`\\.${PAPER}$`, 'i').test(n);
+
+/** Opens a paper that was dropped on the window. False when there is none among the files. */
+export function openDropped(e: DragEvent): boolean {
+  const f = [...(e.dataTransfer?.files ?? [])].find(
+    (x) => isPaperFile(x.name) || /\.(paperbackup|texhistory)$/i.test(x.name),
+  );
+  if (!f) return false;
+  const from = desk ? undefined : droppedHandle(e, f);
+  closeFileScreen();
+  void (async () => {
+    const g = desk && (await desk.dropped(f));
+    if (g) {
+      if (g.error || (await makeRoom(g.id))) await take(g);
+    } else await openPaper(f, false, await from);
+  })();
+  return true;
 }
 
 /** The file of the open paper was written by an AI agent or somebody else: its text comes in as one step, which Undo takes back. */
@@ -230,7 +268,7 @@ export async function swap(f: File, still: () => boolean, base?: File): Promise<
   return m.kept ? 'kept' : 'done';
 }
 
-async function newPaper(j?: Journal) {
+export async function newPaper(j?: Journal) {
   if (!(await leave())) return;
   wipe();
   await setPaper(j ? journalPaper(j) : blankDoc(), crypto.randomUUID(), j ? `${j.short} paper` : 'Untitled paper');
@@ -328,6 +366,7 @@ export function fileMenu() {
         )
           return false;
         await deletePaper(p.id);
+        await keepFile(p.id, undefined);
         return true;
       },
       save: () => void save(),

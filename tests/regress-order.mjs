@@ -147,7 +147,7 @@ const pics = async () => {
     NAMES[n] = await picture(n, w, g);
 };
 
-await step('[FO1] figures and tables stand where they stand in the text, on both pages', async () => {
+await step('[LR1] figures and tables stand where they stand in the text, on both pages', async () => {
   await pics();
   await same([
     ...Array.from({ length: 8 }, () => head(1)),
@@ -161,13 +161,13 @@ await step('[FO1] figures and tables stand where they stand in the text, on both
   ]);
 });
 await step(
-  '[FO2] a figure that does not fit goes on to the next column, and the text behind it stays behind it',
+  '[LR2] a figure that does not fit goes on to the next column, and the text behind it stays behind it',
   async () => {
     await pics();
     await same([text(300), text(200), picOf('high.png'), text(20), tab2(8), text(250), picOf('high.png'), text(60)]);
   },
 );
-await step('[FO3] figures and tables across the page stand between the text before and behind them', async () => {
+await step('[LR3] figures and tables across the page stand between the text before and behind them', async () => {
   await pics();
   for (const n of [0, 60, 420, 760]) {
     await same([text(n || 1), picOf('flat.png', true), text(200), tab2(4, true), text(300)]);
@@ -183,7 +183,7 @@ await step('[FO3] figures and tables across the page stand between the text befo
     text(90),
   ]);
 });
-await step('[FO4] figures, tables and algorithms typed as LaTeX code stay in place too', async () => {
+await step('[LR4] figures, tables and algorithms typed as LaTeX code stay in place too', async () => {
   await same([
     text(60),
     code('figure'),
@@ -198,7 +198,7 @@ await step('[FO4] figures, tables and algorithms typed as LaTeX code stay in pla
     text(9),
   ]);
 });
-await step('[FO5] the first-page footnote keeps its place under a figure across the page', async () => {
+await step('[LR5] the first-page footnote keeps its place under a figure across the page', async () => {
   await pics();
   for (const n of [40, 520]) {
     await same([text(n), picOf('flat.png', true), text(700)]);
@@ -220,7 +220,7 @@ await step('[FO5] the first-page footnote keeps its place under a figure across 
     assert(it && it.transform[4] < 100 && it.transform[5] < 75, JSON.stringify(it?.transform));
   }
 });
-await step('[FO6] the Layout tab puts figures at the top of a column, and back', async () => {
+await step('[LR6] the Layout tab puts figures at the top of a column, and back', async () => {
   await pics();
   const body = [text(60), picOf('normal.png'), text(30)];
   await same(body);
@@ -233,7 +233,7 @@ await step('[FO6] the Layout tab puts figures at the top of a column, and back',
   await choose(NAME, 'here');
   assert.deepEqual(read((await places()).right, new Set()), ['Q00', 'Q01', 'Q02']);
 });
-await step('[FO7] the number of a heading without text and its mark stand on one line', async () => {
+await step('[LR7] the number of a heading without text and its mark stand on one line', async () => {
   await put([h('', 'sec:e'), p('Text')]);
   const high = await ev(() =>
     [true, false].map((on) => {
@@ -244,7 +244,7 @@ await step('[FO7] the number of a heading without text and its mark stand on one
   await ev(() => __app.view.dom.parentElement.classList.add('marks'));
   assert(Math.abs(high[0] - high[1]) < 1, high.join());
 });
-await step('[FO9] a heading goes with the figure across the page that it stands above', async () => {
+await step('[LR9] a heading goes with the figure across the page that it stands above', async () => {
   await pics();
   for (const [n, level] of [
     [440, 1],
@@ -255,17 +255,17 @@ await step('[FO9] a heading goes with the figure across the page that it stands 
     assert.equal(right.Q01[0], right.Q02[0], `heading ${level} behind ${n} words`);
   }
 });
-await step('[FO10] a long footnote below figures across the page stays on the paper', async () => {
+await step('[LR10] a long footnote below figures across the page stays on the paper', async () => {
   await pics();
   const long = (q) => p(`${q} twelve words`, fn('The note goes on for a while. '.repeat(24)), ' range.');
   for (const rows of [20, 23, 25])
     await same([text(60), picOf('flat.png', true), tab2(rows, true), head(1), long, text(400)]);
 });
-await step('[FO11] what the preamble makes float stays in place, and the abstract stays first', async () => {
+await step('[LR11] what the preamble makes float stays in place, and the abstract stays first', async () => {
   const preamble = '\\newcommand{\\myfig}[1]{\\begin{figure}[t]\\centering\\fbox{Box}\\caption{#1}\\end{figure}}';
   await same([text(200), (q) => raw(`\\myfig{${q}}`), text(60)], { attrs: { preamble } });
 });
-await step('[FO12] a figure inside a box does not stop LaTeX', async () => {
+await step('[LR12] a figure inside a box does not stop LaTeX', async () => {
   await pics();
   const boxed = (q) =>
     raw(
@@ -273,7 +273,7 @@ await step('[FO12] a figure inside a box does not stop LaTeX', async () => {
     );
   await same([text(30), picOf('normal.png', true), boxed, text(30)]);
 });
-await step('[FO13] figures across the page stand in place in the Word file', async () => {
+await step('[LR13] figures across the page stand in place in the Word file', async () => {
   await pics();
   await put([text(60)('Q00'), picOf('flat.png', true)('Q01'), text(60)('Q02'), tab2(2, true)('Q03'), text(9)('Q04')], {
     attrs: { layout: { dropCap: false } },
@@ -286,7 +286,7 @@ await step('[FO13] figures across the page stand in place in the Word file', asy
     [false, true, false, true, false, true],
   );
 });
-await step('[FO8] made-up papers with figures, tables, lists and equations read the same on both pages', async () => {
+await step('[LR8] made-up papers with figures, tables, lists and equations read the same on both pages', async () => {
   const [a, b] = (process.env.SEEDS ?? '1-4').split('-').map(Number);
   const bad = [];
   for (let seed = a; seed <= b; seed++) {

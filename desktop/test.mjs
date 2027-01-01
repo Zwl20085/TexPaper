@@ -35,7 +35,7 @@ const P = (n) => path.join(dir, n),
         '--use-fake-device-for-media-stream',
         ...files,
       ],
-      env: { ...process.env, EDITOR_DATA: data, EDITOR_NO_UPDATE: '1' },
+      env: { ...process.env, EDITOR_DATA: data, EDITOR_NO_UPDATE: '1', EDITOR_EMPTY: P('empty.texpaper') },
     });
     await app.evaluate(({ dialog }) => {
       globalThis.asked = [];
@@ -619,6 +619,7 @@ await step('the empty paper behind New in the menu of Windows opens, and Save go
     cli = path.join(import.meta.dirname, '..', 'dist-cli', 'texpaper.mjs');
   assert.equal(spawnSync(process.execPath, [cli, 'new', f]).status, 0);
   const empty = readFileSync(f);
+  copyFileSync(f, P('empty.texpaper'));
   ({ app, w } = await start(f));
   assert.equal(await text(w), 'Introduction');
   assert.equal(await w.evaluate(() => document.querySelector('.name').value), 'New TexPaper paper');
@@ -632,6 +633,38 @@ await step('the empty paper behind New in the menu of Windows opens, and Save go
   assert.deepEqual(await asked(app), []);
   await shut(app, w);
 });
+await step(
+  '[NM1] a second new paper under the name of a renamed one opens empty, and keeps to its own file',
+  async () => {
+    const f = P('New TexPaper paper.texpaper'),
+      empty = readFileSync(P('empty.texpaper'));
+    writeFileSync(f, empty);
+    ({ app, w } = await start(f));
+    await type(w, 'First ');
+    // The same file again only shows its window.
+    const again = () => app.evaluate(({ app: a }, x) => void a.emit('second-instance', {}, ['x', x], ''), f);
+    await again();
+    await w.waitForTimeout(1000);
+    assert.equal(app.windows().length, 1);
+    renameSync(f, P('Renamed.texpaper'));
+    writeFileSync(f, empty);
+    const next = app.waitForEvent('window');
+    await again();
+    const x = await next;
+    await ready(x);
+    assert.equal(await text(x), 'Introduction');
+    await w.waitForFunction(() => !/New TexPaper/.test(document.querySelector('.titlebar').textContent));
+    // The first paper keeps its words and asks for a place.
+    await set(app, { saveTo: P('First.texpaper') });
+    await w.keyboard.press('Control+s');
+    await until(() => existsSync(P('First.texpaper')), 'not asked for a place');
+    assert(readFileSync(f).equals(empty));
+    assert.match(await text(w), /^First /);
+    const gone = app.waitForEvent('close');
+    await app.evaluate(({ app: a }) => a.quit());
+    await gone;
+  },
+);
 await step(
   'spoken comments: the microphone is allowed, the camera is not, and closing keeps what was said',
   async () => {

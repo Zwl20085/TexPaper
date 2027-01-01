@@ -140,8 +140,32 @@ const entitle = (w, file) => {
   w.webContents.send('title', t);
 };
 
+/** The empty paper that Windows copies for New > TexPaper paper: all those files have the same bytes, and Windows gives a name again as soon as it is free. So a file that is still empty is told from an earlier one by its number on the disk. */
+const EMPTY = process.env.EDITOR_EMPTY || path.join(path.dirname(process.execPath), 'templates', 'new.texpaper');
+const number = (p) =>
+  stat(p, { bigint: true }).then(
+    (s) => String(s.ino),
+    () => '',
+  );
+const isEmpty = async (h) => h === (await readFile(EMPTY).then(hash, () => '-'));
+/** Another new file has taken the name of one this app knows: the earlier paper lets go of it. */
+async function tellApart(p) {
+  const id = files.idOf(p),
+    f = id && files.get(id);
+  if (!f?.number || (await number(p)) === f.number) return;
+  const h = await readFile(p).then(hash, () => '');
+  if (h !== f.disk || !(await isEmpty(h)) || files.get(id) !== f) return;
+  files.forget(id);
+  for (const [w, s] of wins)
+    if (s.id === id && real(w)) {
+      entitle(w, '');
+      w.webContents.send('changed');
+    }
+}
+
 async function openWindow(file, paper = '') {
   if (file) {
+    await tellApart(path.resolve(file));
     const p = path.resolve(file),
       id = files.idOf(p);
     for (const [w, s] of wins) if (real(w) && (s.first === p || (id && s.id === id))) return focus(w);
@@ -410,6 +434,7 @@ const from = (e) => {
 const FILTERS = [{ name: 'Papers', extensions: ['texpaper', 'zip', 'tex', 'paperbackup', 'texhistory'] }];
 /** A file for the page. When it is the one this app last wrote or read, the page takes its own copy, which may hold newer edits. */
 async function give(p) {
+  await tellApart(p);
   const data = await readFile(p),
     h = hash(data),
     id = files.idOf(p),
@@ -456,8 +481,9 @@ handle('first', async (w) => {
 handle('open', async (w) => {
   const r = await dialog.showOpenDialog(w, { filters: FILTERS, properties: ['openFile'] });
   if (r.canceled) return null;
-  const p = r.filePaths[0],
-    id = files.idOf(p);
+  const p = r.filePaths[0];
+  await tellApart(p);
+  const id = files.idOf(p);
   for (const [o, s] of wins)
     if (o !== w && id && s.id === id) {
       focus(o);
@@ -467,7 +493,8 @@ handle('open', async (w) => {
 });
 /** The page read this file into the paper `id`; Save goes back to it. Only files the user picked can be named. */
 handle('adopt', async (w, id, p, sum) => {
-  if (paperIn(p) && files.seen(p)) await files.set(id, { path: p, sum, disk: files.seen(p) });
+  const disk = paperIn(p) && files.seen(p);
+  if (disk) await files.set(id, { path: p, sum, disk, ...((await isEmpty(disk)) ? { number: await number(p) } : {}) });
 });
 handle('current', (w, id) => {
   const s = wins.get(w);

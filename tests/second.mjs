@@ -53,6 +53,127 @@ await page.evaluate(() => {
 });
 await page.waitForFunction(() => document.querySelectorAll('.pdfpane .pdfpage').length > 3);
 const pages = await page.locator('.pdfpage').count();
+const inPaneAt = () => page.evaluate(() => __app.pdf.place().reduce((a, b) => a + b));
+{
+  // Opened and closed again and again, the pane comes back where somebody was reading.
+  await page.evaluate(() => __app.pdf.goTo([2, 0.5]));
+  await W(300);
+  const was = await inPaneAt(),
+    seen = [];
+  for (let i = 0; i < 4; i++) {
+    const q = await openIt();
+    await W(300);
+    await q.close();
+    await page.waitForSelector('.pdfpane .pdfpage canvas');
+    await W(400);
+    seen.push(await inPaneAt());
+  }
+  ok(
+    '[WN1] the pane keeps its place while the pages are on the other screen',
+    seen.every((x) => Math.abs(x - was) < 0.03),
+    [was, seen],
+  );
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await W(500);
+  const narrow = await inPaneAt();
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await W(500);
+  ok('[WN2] another width of the window keeps the place in the pane', Math.abs(narrow - was) < 0.03, [was, narrow]);
+  // The window gets another width while the pane is away: the pages come back with the new width, before or after the pane has noticed it.
+  const back = [];
+  for (const width of [1100, 1500, 1150, 1500]) {
+    await page.evaluate(() => __app.pdf.goTo([2, 0.5]));
+    await W(200);
+    const q = await openIt();
+    await page.setViewportSize({ width, height: 950 });
+    await W(300);
+    await q.close();
+    await page.waitForSelector('.pdfpane .pdfpage canvas');
+    await W(500);
+    back.push(await inPaneAt());
+  }
+  ok(
+    '[WN6] another width while the pane is away keeps its place',
+    back.every((x) => Math.abs(x - 2.5) < 0.03),
+    back,
+  );
+  // A screen with more dots: the pages are drawn again, as sharp as it can show them. Only the height differs too: a made-up screen tells the page nothing else.
+  const cdp = await page.context().newCDPSession(page),
+    sharp = () =>
+      page.evaluate(() => {
+        const h = document.querySelector('.pdfhost').getBoundingClientRect(),
+          c = [...document.querySelectorAll('.pdfpane .pdfpage canvas')].find(
+            (x) => x.getBoundingClientRect().bottom > h.top,
+          );
+        return c.width / c.clientWidth;
+      });
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1500,
+    height: 940,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  await W(1200);
+  const s2 = await sharp();
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1500,
+    height: 950,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await W(600);
+  await cdp.detach();
+  ok('[WN3] the pages are sharp after a move to a sharper screen', Math.abs(s2 - 2) < 0.05, s2);
+}
+{
+  // Out of sight, the editor is moved under the cursor on the finished page. Whichever way that view is left, it has to be back in its place.
+  await page.click('.tab:text-is("View")');
+  await page.click('.pane:not([hidden]) button[aria-label="Navigation"]');
+  const view = (x) => page.click(`.pane:not([hidden]) button[aria-label="${x}"]`),
+    at = () =>
+      page.evaluate(() => {
+        const c = document.querySelector('.canvas'),
+          r = c.getBoundingClientRect(),
+          w = document.querySelector('.work').getBoundingClientRect();
+        return [
+          c.style.transform,
+          r.top - w.top,
+          r.left - document.querySelector('.outline').getBoundingClientRect().right,
+        ];
+      });
+  for (const [name, leave] of [
+    ['Back to the editor', () => page.click('.ph button:has-text("Back to the editor")')],
+    [
+      'Second screen',
+      async () => {
+        const [q] = await Promise.all([page.waitForEvent('popup'), view('Second screen')]);
+        await q.waitForSelector('.pdfpage canvas');
+        return q;
+      },
+    ],
+    ['LaTeX page', () => view('LaTeX page')],
+  ]) {
+    await page.click('.ph button:has-text("Edit on this page")');
+    await W(600);
+    const moved = (await at())[0];
+    const q = await leave();
+    await W(500);
+    const now = await at();
+    await page.click('.outline button >> nth=-1');
+    await W(300);
+    const top = await page.evaluate(() => document.getElementById('app').scrollTop);
+    ok(
+      `[WN4] the editor is in its place after the finished page was left by ${name}`,
+      moved && !now[0] && Math.abs(now[1]) < 1 && Math.abs(now[2]) < 1 && top === 0,
+      [moved, now, top],
+    );
+    await q?.close();
+    if (name === 'LaTeX page') await view('LaTeX page');
+    await page.waitForSelector('.pdfpane .pdfpage canvas');
+  }
+  await view('Navigation');
+  await W(300);
+}
 let p = await openIt();
 await W(500);
 ok('the pane beside the text makes room', !(await page.isVisible('.pdfpane')));
@@ -240,6 +361,76 @@ await p.close();
 await page.waitForSelector('.pdfpane .pdfpage canvas');
 await W(300);
 ok('closing it brings the pane back with the newest pages', (await page.locator('.pdfpane .pdfpage').count()) === 1);
+{
+  // A book page wider than its room: the empty margin is out of sight first, and all of the page can be scrolled to.
+  await page.setViewportSize({ width: 1150, height: 950 });
+  await W(400);
+  await page.evaluate(() => {
+    const S = __app.schema,
+      N = S.nodes;
+    return __app.setDoc(
+      N.doc.create({ layout: { look: 'book' } }, [
+        N.title.create(null, S.text('Book')),
+        N.authors.create(),
+        N.thanks.create(),
+        N.abstract.create(),
+        N.keywords.create(),
+        N.heading.create({ id: 'c1', level: 1 }, S.text('First')),
+        N.paragraph.create(null, S.text('Words of the opening chapter. '.repeat(20))),
+        N.bibliography.create(),
+      ]),
+    );
+  });
+  const look = () =>
+      page.evaluate(() => {
+        const c = document.querySelector('.canvas'),
+          l = c.getBoundingClientRect().left,
+          p = document.querySelector('.pf-title');
+        return {
+          page: document.querySelector('.page').getBoundingClientRect().left - l,
+          text: p.getBoundingClientRect().left - l,
+          at: c.scrollLeft,
+          more: c.scrollWidth - c.clientWidth,
+        };
+      }),
+    to = (x) => page.evaluate((v) => (document.querySelector('.canvas').scrollLeft = v), x),
+    bad = [];
+  await W(300);
+  const opened = await look();
+  await to(opened.at - 30);
+  await page.click('.ph button:has-text("Edit on this page")');
+  await W(500);
+  await page.click('.ph button:has-text("Back to the editor")');
+  await W(500);
+  const back = await look();
+  ok(
+    '[WN8] a book that is opened shows its text, and Edit on this page leaves it where it was',
+    opened.more > 0 && opened.at > 30 && Math.abs(back.at - opened.at + 30) < 2,
+    [opened, back],
+  );
+  await to(opened.at);
+  for (const [width, zooms] of [
+    [1150, 0],
+    [1500, 4],
+    [1150, 0],
+  ]) {
+    await page.setViewportSize({ width, height: 950 });
+    for (let i = 0; i < zooms; i++) await page.click('.status button[aria-label="Zoom in"]');
+    await W(400);
+    const a = await look();
+    await to(0);
+    const b = await look();
+    await type('x');
+    await W(300);
+    const c = await look();
+    if (!(a.more > 0 && a.text >= 19 && (Math.abs(a.at - a.more / 2) < 2 || a.text < 22) && b.page >= 0 && c.at === 0))
+      bad.push([width, a, b, c]);
+  }
+  ok('[WN7] a wide book page starts with its text in view, and its left side can be scrolled to', !bad.length, bad);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  for (let i = 0; i < 4; i++) await page.click('.status button[aria-label="Zoom out"]');
+  await W(300);
+}
 await page.click('.tab:text-is("View")');
 await page.click('.pane:not([hidden]) button[aria-label="LaTeX page"]');
 ok('the pane can be off', !(await page.isVisible('.pdfpane')));

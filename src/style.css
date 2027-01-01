@@ -771,9 +771,6 @@ button:disabled {
 }
 .page[data-look='book']:not(.web) .doc {
   column-count: 1;
-} /* In a narrow window the wide empty margins go first, so that whole lines stay in view. */
-.page[data-look='book']:not(.web) {
-  margin-inline: max(-130px, calc((100% - var(--w)) / 2));
 }
 .page[data-look='book'] .sheets {
   display: none;

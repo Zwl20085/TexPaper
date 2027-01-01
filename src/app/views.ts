@@ -99,15 +99,20 @@ let pageZoom = Number(localStorage.getItem('pageZoom')) || 0;
 
 export function setAlone(on: boolean) {
   if (on === alone) return;
+  if (on) aside = [canvas.scrollLeft, widths()];
   if (on && second.open) second.close();
   if (on && !view$.pdf) view$.pdf = true;
   alone = on;
   document.body.classList.toggle('alone', on);
+  // Meanwhile the editor was moved under the cursor on the page (`under` in pageedit.ts).
+  canvas.style.transform = '';
   aloneBtn.lastElementChild!.textContent = on ? 'Back to the editor' : 'Edit on this page';
   aloneBtn.classList.toggle('on', on);
   if (on && !pageZoom) pageZoom = Math.min(1, Math.round((980 / Math.max(300, innerWidth - 60)) * 20) / 20);
   if (pdf) pdf.zoom = on ? pageZoom : 0;
   applyView();
+  // Out of sight the text has one column and nothing to scroll to, which loses the place.
+  if (!on && widths() === aside[1]) canvas.scrollLeft = aside[0];
   if (!pdf?.count) void showPages();
   flip.lastElementChild!.textContent = on ? 'Text' : 'Pages';
   if (!touch.matches) view.focus();
@@ -144,6 +149,29 @@ function menuOnPage(x: number, y: number) {
   else contextMenu(x, y, menuFor(), () => view.focus());
 }
 
+let fitted = '';
+/** How far the text was scrolled to the side, and its widths, before the finished page took its place. */
+let aside: [number, string] = [0, ''];
+const widths = () => `${canvas.clientWidth} ${page.offsetWidth} ${view$.zoom} ${page.dataset.look}`;
+/** In a narrow window the wide empty margins of a book go out of sight first, so that whole lines stay in view. They can be scrolled to. Where somebody scrolled to stays until a width changes. */
+export function centre(always = false) {
+  if (alone || (!always && widths() === fitted)) return;
+  fitted = widths();
+  if (page.dataset.look !== 'book' || oneColumn()) return;
+  const doc = page.querySelector('.doc');
+  if (!doc) return;
+  const text =
+    doc.getBoundingClientRect().left -
+    canvas.getBoundingClientRect().left +
+    canvas.scrollLeft +
+    parseFloat(getComputedStyle(doc).paddingLeft) * view$.zoom;
+  canvas.scrollLeft = Math.min((canvas.scrollWidth - canvas.clientWidth) / 2, text - 20);
+}
+const sizes = new ResizeObserver(() => centre());
+for (const e of [canvas, page]) sizes.observe(e);
+// A book that is opened has the look of one only after its page is there.
+new MutationObserver(() => centre()).observe(page, { attributes: true, attributeFilter: ['data-look', 'data-paper'] });
+
 function drawZoom() {
   page.style.setProperty('zoom', String(view$.zoom));
   zoomLab.textContent = `${Math.round(view$.zoom * 100)}%`;
@@ -157,6 +185,7 @@ export function applyView() {
   page.classList.toggle('web', oneColumn() || alone);
   /* out of sight, the cheaper view will do */ page.classList.toggle('marks', view$.marks);
   drawZoom();
+  centre(); // The size that an observer sees does not change with the zoom.
   for (const k of ['pdf', 'nav', 'web', 'marks'] as const) localStorage.setItem(k, view$[k] ? '1' : '0');
   if (view$.nav) drawOutline();
   schedule(0);
@@ -203,6 +232,7 @@ export function wheelZoom(e: WheelEvent) {
     part = (from: number, size: number, p: number) => (size ? (p - from) / size : 0);
   canvas.scrollTop += now.top + part(was.top, was.height, e.clientY) * now.height - e.clientY;
   canvas.scrollLeft += now.left + part(was.left, was.width, e.clientX) * now.width - e.clientX;
+  fitted = widths();
 }
 export const onPage = {
   label: 'Edit final page',

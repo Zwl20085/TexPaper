@@ -412,6 +412,34 @@ await step('the pages go to a window on another screen, follow the text, and com
   await w.waitForSelector('.pdfpane canvas');
   await shut(app, w);
 });
+await step('[WN5] windows of a screen that is gone come back, and the others stay', async () => {
+  ({ app, w } = await start());
+  const gone = (x, y, width, height) =>
+    app.evaluate(
+      async ({ BrowserWindow, screen }, b) => {
+        const p = BrowserWindow.getAllWindows()[0];
+        p.setBounds(b);
+        await new Promise((ok) => setTimeout(ok, 300));
+        const was = p.getBounds();
+        screen.emit('display-removed', {}, {});
+        await new Promise((ok) => setTimeout(ok, 900));
+        return { was, now: p.getBounds(), a: screen.getPrimaryDisplay().workArea };
+      },
+      { x, y, width, height },
+    );
+  const inside = ({ now: b, a }) =>
+    b.x >= a.x && b.y >= a.y && b.x + b.width <= a.x + a.width && b.y + b.height <= a.y + a.height;
+  let r = await gone(9000, 200, 800, 500);
+  assert(r.was.x > r.a.width && inside(r), JSON.stringify(r));
+  r = await gone(-3000, -900, 5000, 4000);
+  assert(inside(r), JSON.stringify(r));
+  r = await gone(r.a.width - 700, 100, 1440, 800);
+  assert.deepEqual(r.now, r.was, 'a window that can still be moved stays');
+  // Wide enough for the pane in the next steps, which start with this size.
+  r = await gone(40, 30, 1440, 900);
+  assert.deepEqual(r.now, r.was);
+  await shut(app, w);
+});
 await step('closing the paper closes its preview', async () => {
   ({ app, w } = await start());
   await w.waitForFunction(() => window.__app.build?.pdf?.length > 1000, null, { timeout: 60000 });

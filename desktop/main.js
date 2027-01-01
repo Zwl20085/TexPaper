@@ -88,6 +88,40 @@ const focus = (w) => {
   w.focus();
 };
 
+/** A screen can go, or get another size or scale, at any time: a cable, a dock, or the made-up screen of a remote desktop program. A window whose title bar cannot be taken hold of comes back onto the nearest one. A window that opens shows its buttons too. */
+function keepInReach(w, opens = false) {
+  if (!real(w) || w.isMinimized() || w.isMaximized() || w.isFullScreen()) return;
+  const b = w.getBounds(),
+    y = b.y + 15,
+    row = screen.getAllDisplays().flatMap(({ workArea: a }) => (y >= a.y && y < a.y + a.height ? [a] : []));
+  const there = opens
+    ? [b.x + 40, b.x + b.width - 70].every((x) => row.some((a) => x >= a.x && x < a.x + a.width))
+    : row.some((a) => Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= 200);
+  if (there) return;
+  const a = screen.getDisplayMatching(b).workArea,
+    width = Math.min(b.width, a.width),
+    height = Math.min(b.height, a.height);
+  w.setBounds({
+    x: Math.max(a.x, Math.min(b.x, a.x + a.width - width)),
+    y: Math.max(a.y, Math.min(b.y, a.y + a.height - height)),
+    width,
+    height,
+  });
+}
+/** The system moves windows itself first, and tells of one change in several steps. */
+function watchScreens() {
+  let t;
+  const soon = () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      for (const w of BrowserWindow.getAllWindows()) if (real(w) && w.isVisible()) keepInReach(w);
+    }, 500);
+  };
+  for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, soon);
+  // Its screen may have gone while it was minimized.
+  app.on('browser-window-created', (_e, w) => w.on('restore', () => keepInReach(w)));
+}
+
 /** The page draws the title bar itself (.titlebar in style.css, with the same colours), since Electron lets a page move the window only without the bar of the system. The buttons at its end stay those of the system. */
 const titleBar = () => ({
   height: 32,
@@ -140,6 +174,7 @@ async function openWindow(file, paper = '') {
     },
   });
   if (size.max) w.maximize();
+  else keepInReach(w, true);
   wins.set(w, { id: '', first: file ? path.resolve(file) : '', paper, closing: false });
   w.once('ready-to-show', () => w.show());
   w.on('close', (e) => {
@@ -211,6 +246,7 @@ function previewPlace(w) {
 function previewWindow(w, p) {
   p.once('ready-to-show', () => {
     if (wins.get(w)?.fill) p.maximize();
+    else keepInReach(p, true);
     p.show();
   });
   p.on('close', () => {
@@ -822,6 +858,7 @@ async function begin() {
         ])
       : null,
   );
+  watchScreens();
   files = new Files(path.join(app.getPath('userData'), 'files.json'));
   backups = new Backups(path.join(app.getPath('userData'), 'Backups'));
   protocol.handle('app', serve);

@@ -14,6 +14,11 @@ interface Host {
   num: () => Numbering;
   wholeBook: () => void;
   index: () => void;
+  add: () => void;
+  shift: (d: number) => void;
+  canShift: (d: number) => boolean;
+  remove: () => void;
+  canRemove: () => boolean;
 }
 /** The numbers the citation window shows are those of the chapter the cursor is in. */
 export const bookCites = (num: Numbering, pos: number): Numbering =>
@@ -52,6 +57,28 @@ export function bookTab(o: Host): Tab {
         items: [
           { label: 'Previous', big: true, icon: I.ChevronLeft, ...move(-1) },
           { label: 'Next', big: true, icon: I.ChevronRight, ...move(1) },
+          { label: 'New chapter', big: true, icon: I.FilePlus2, tip: 'A new chapter behind this one', run: o.add },
+          {
+            label: 'Move chapter up',
+            icon: I.ArrowUp,
+            tip: 'Put this chapter before the one above it',
+            enabled: () => o.canShift(-1),
+            run: () => o.shift(-1),
+          },
+          {
+            label: 'Move chapter down',
+            icon: I.ArrowDown,
+            tip: 'Put this chapter behind the next one',
+            enabled: () => o.canShift(1),
+            run: () => o.shift(1),
+          },
+          {
+            label: 'Delete chapter',
+            icon: I.Trash2,
+            tip: 'Delete this chapter with everything in it',
+            enabled: o.canRemove,
+            run: o.remove,
+          },
         ],
       },
       {

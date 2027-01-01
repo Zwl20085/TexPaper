@@ -24,6 +24,7 @@ import { h, toast } from '../ui/dom';
 import { narrow } from '../ui/phone';
 import { helping } from './assist';
 import { nameBox } from './bars';
+import { chapterMenu } from './chapters';
 import { schedule } from './building';
 import { editMath, editRaw } from './equations';
 import { canvas, outline, saved, words } from './frame';
@@ -33,7 +34,7 @@ import { lazyUi } from './ribbon';
 import { keptInfo } from './saving';
 import { app, assets, num, view } from './state';
 import { recorder } from './versions';
-import { applyView, second, view$ } from './views';
+import { applyView, followText, second, view$ } from './views';
 import { voiceUi } from './voice';
 
 export let saveT: ReturnType<typeof setTimeout> | undefined;
@@ -177,6 +178,10 @@ export function drawOutline() {
     out = leftOut(view.state.doc);
   const go = (pos: number) => {
     goTo(view, pos);
+    if (isBook(view.state.doc)) {
+      app.behind = true;
+      followText();
+    }
     if (narrow.matches) {
       view$.nav = false;
       applyView();
@@ -192,6 +197,15 @@ export function drawOutline() {
       m.innerHTML = renderMath(c.attrs.latex, false);
       return m;
     });
+  /** The pane is drawn a moment after the text changes, and by then a heading may stand elsewhere. */
+  const still = (x: PMNode, pos: number) => {
+    let at = pos;
+    if (view.state.doc.nodeAt(pos)?.attrs.id !== x.attrs.id)
+      view.state.doc.forEach((n, p) => {
+        if (n.type === x.type && n.attrs.id === x.attrs.id) at = p;
+      });
+    return at;
+  };
   const named = (x: PMNode, empty: string) => {
     const p = plain(x);
     return p.some((t) => typeof t !== 'string' || t.trim()) ? p : [empty];
@@ -200,25 +214,52 @@ export function drawOutline() {
   const book = isBook(view.state.doc) ? sections(view.state.doc) : [],
     last = book.find((s) => s.kind === 'end'),
     entry = (cls: string, tip: string, text: (string | Node)[], pos: number) =>
-      h('button', { type: 'button', class: cls, title: tip, onclick: () => go(pos) }, ...text);
+      spot(pos, h('button', { type: 'button', class: cls, title: tip, onclick: () => go(pos) }, ...text));
+  spots = [];
   outline.replaceChildren(
     h('b', {}, 'Navigation'),
     ...(book.length ? [entry('ol1 olt', 'Title page', named(view.state.doc.child(0), '(book title)'), 0)] : []),
     ...[...n.headings].map(([pos, label]) => {
       const x = view.state.doc.nodeAt(pos)!;
-      return h(
-        'button',
-        {
-          type: 'button',
-          class: `ol${x.attrs.level}`,
-          onclick: () => go(pos),
-        },
-        `${label}${/^(Appendix|Part) /.test(label) ? ': ' : ''}`,
-        ...named(x, '(empty heading)'),
+      return spot(
+        pos,
+        h(
+          'button',
+          {
+            type: 'button',
+            class: `ol${x.attrs.level}`,
+            onclick: () => go(still(x, pos)),
+            oncontextmenu: (e: MouseEvent) => {
+              if (isBook(view.state.doc) && chapterMenu(e.clientX, e.clientY, still(x, pos))) e.preventDefault();
+            },
+          },
+          `${label}${/^(Appendix|Part) /.test(label) ? ': ' : ''}`,
+          ...named(x, '(empty heading)'),
+        ),
       );
     }),
     ...(last ? [entry('ol1', 'All references and the authors', [last.title], last.from)] : []),
   );
+  nowAtSpot = null;
+  markOutline();
+}
+/** The entries of Navigation and the places they go to. */
+let spots: { pos: number; el: HTMLElement }[] = [];
+let nowAtSpot: HTMLElement | null = null;
+const spot = (pos: number, el: HTMLElement) => {
+  spots.push({ pos, el });
+  return el;
+};
+/** Shows in Navigation where the cursor is. */
+export function markOutline() {
+  if (!view$.nav) return;
+  const p = view.state.selection.head,
+    el = spots.filter((s) => s.pos <= p).at(-1)?.el ?? null;
+  if (el === nowAtSpot) return;
+  nowAtSpot?.removeAttribute('aria-current');
+  nowAtSpot = el;
+  el?.setAttribute('aria-current', 'true');
+  if (el && !outline.matches(':hover')) el.scrollIntoView({ block: 'nearest' });
 }
 
 export const rescue = () => {

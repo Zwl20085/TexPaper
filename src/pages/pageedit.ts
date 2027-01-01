@@ -41,6 +41,9 @@ interface Host {
   /** A click on a work in the list of the chapter that starts at `from`. */ ref(from: number, no: number): void;
   menu(x: number, y: number): void;
   alone(): boolean;
+  /** Puts the cursor somewhere else, maybe into another chapter; the pages on screen stay. */ move(
+    tr: Transaction,
+  ): void;
 }
 interface Item {
   c: string;
@@ -291,6 +294,20 @@ export class PageEditor {
         p.reading = null;
       }));
   }
+  /** Shows the page that has this place of the text. False when it is not among the pages on screen. */
+  reveal(pos: number): boolean {
+    const p = this.parts.find((p) => pos >= p.from && pos < p.to);
+    if (!p) return false;
+    const now = this.pdf.place()[0],
+      turn = this.turn;
+    if (now < p.page || now >= p.page + p.count || pos - p.from < 2) this.pdf.goTo([p.page, 0]);
+    if (pos - p.from >= 2)
+      void this.read(p).then(() => {
+        const s = turn === this.turn && this.parts.includes(p) ? this.spot(pos) : null;
+        if (s) this.show(s);
+      });
+    return true;
+  }
   /** The pages of one chapter among those on screen. */
   place(slot: number, of: number): Splice | null {
     const p = this.parts.length === of ? this.parts[slot] : undefined;
@@ -411,7 +428,7 @@ export class PageEditor {
           : TextSelection.between(at(a), at(b)),
     );
     if (!this.host.alone()) tr.scrollIntoView();
-    v.dispatch(tr);
+    this.host.move(tr);
   }
   private down(e: PointerEvent) {
     if (e.button !== 0) return;

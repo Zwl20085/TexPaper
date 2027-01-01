@@ -186,8 +186,12 @@ export const chapterView = (startWhole = false) =>
           whole === old.whole &&
           old.sig === `${at}/${list.length}` &&
           (!tr.docChanged || tr.doc.childCount === tr.before.childCount)
-        )
-          return { ...old, list, at, deco: tr.docChanged ? old.deco.map(tr.mapping, tr.doc) : old.deco };
+        ) {
+          const deco = tr.docChanged ? old.deco.map(tr.mapping, tr.doc) : old.deco,
+            from = list[at].from;
+          // A chapter that was put somewhere else, or came back from an older version, has lost its marks.
+          if (whole || deco.find(from, from + 1).some((d) => d.from === from)) return { ...old, list, at, deco };
+        }
         return make(tr.doc, whole, at, list, old);
       },
     },

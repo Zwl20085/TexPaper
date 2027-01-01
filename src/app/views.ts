@@ -12,7 +12,7 @@ import { narrow, touch } from '../ui/phone';
 import { aloneBtn, buildInfo, flip } from './bars';
 import { clickOnPage, openBox, openOnPage } from './boxes';
 import { refOf } from './references';
-import { build, schedule, showProblem } from './building';
+import { build, lastOnly, schedule, showProblem } from './building';
 import { menuFor, setPicAtMenu } from './contextmenu';
 import { picNow } from './figures';
 import { canvas, page, pdfHost, zoomLab } from './frame';
@@ -87,6 +87,14 @@ export async function showPages() {
       },
       menu: menuOnPage,
       alone: () => alone,
+      move: (tr) => {
+        app.fromPages = !lastOnly;
+        try {
+          view.dispatch(tr);
+        } finally {
+          app.fromPages = false;
+        }
+      },
     });
     pdf.watch(
       () => voice.listening,
@@ -95,6 +103,12 @@ export async function showPages() {
     if (alone) pdf.zoom = pageZoom;
   }
   await pdf.show(build.pdf, app.made ?? undefined);
+  followText();
+}
+
+/** The finished pages go to the chapter that is on screen, as soon as they have it. */
+export function followText() {
+  if (app.behind && pages && inPane() && (alone || pages.reveal(view.state.selection.head))) app.behind = false;
 }
 
 /** Revising on the finished page: the editor goes out of sight but still does all the work, so undo, Track Changes and saving are the same. */

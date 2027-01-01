@@ -9,7 +9,7 @@ import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
 import { tableEditing } from 'prosemirror-tables';
 import { EditorView } from 'prosemirror-view';
 import { autofix, isFix } from '../editor/autofix';
-import { chapterView, isWhole, nowAt } from '../editor/bookview';
+import { chapterKey, chapterView, isWhole, nowAt } from '../editor/bookview';
 import { boxClicks, plainClick } from '../editor/boxclick';
 import { bringRefs, clipboards, fitPaste, paper, pasteBack, rekeyed } from '../editor/clip';
 import * as C from '../editor/commands';
@@ -51,7 +51,9 @@ import { dirty } from './storing';
 import { font, toggleMarks } from './textformat';
 import { toggleTracking } from './tracking';
 import { recorder } from './versions';
-import { alone, centre, pages, setAlone } from './views';
+import { alone, centre, followText, pages, setAlone } from './views';
+import { keepPlace } from './chapters';
+import { holdAt, topOf } from '../editor/steady';
 import { voice } from './voice';
 
 export function newState(doc: PMNode) {
@@ -114,14 +116,29 @@ export function newState(doc: PMNode) {
 let copied: EditorState | null = null;
 
 /** Another chapter is on screen: its pages are built next. */
-function turned() {
+function turned(was: number | null) {
   localStorage.setItem('whole', isWhole(view.state) ? '1' : '0');
-  requestAnimationFrame(() => {
-    const at = view.coordsAtPos(view.state.selection.head).top - canvas.getBoundingClientRect().top + canvas.scrollTop;
-    if (at < canvas.clientHeight * 0.8) canvas.scrollTop = 0;
-    centre(true);
-  });
-  if (!app.fromPages) schedule(150);
+  const head = () => view.state.selection.head,
+    edge = canvas.getBoundingClientRect().top,
+    high = canvas.clientHeight;
+  if (was !== null) {
+    // The same text, shown in another way: the line with the cursor stays where it was in the window.
+    const y = was - edge,
+      seen = y > 0 && y < high - 30;
+    holdAt(view, () => topOf(view, head()), seen ? y : high * 0.35);
+    requestAnimationFrame(() => centre(true));
+  } else
+    requestAnimationFrame(() => {
+      const at = view.coordsAtPos(head()).top - canvas.getBoundingClientRect().top + canvas.scrollTop;
+      if (!isWhole(view.state) && at < canvas.clientHeight * 0.8) canvas.scrollTop = 0;
+      centre(true);
+    });
+  keepPlace();
+  if (!app.fromPages) {
+    app.behind = true;
+    followText();
+    schedule(150);
+  }
   lazyUi();
 }
 
@@ -168,7 +185,8 @@ export function mount() {
         if (auto || (autoWas && tr.docChanged)) closeHistory(tr);
         if (tr.docChanged) autoWas = auto;
         const was = nowAt(view.state)?.from ?? -1,
-          wide = isWhole(view.state);
+          wide = isWhole(view.state),
+          y = tr.getMeta(chapterKey) ? topOf(view, view.state.selection.head) : null;
         const r = view.state.applyTransaction(tr);
         if (tr.docChanged)
           for (const p of places)
@@ -177,7 +195,8 @@ export function mount() {
               p.to = Math.max(p.from, t.mapping.map(p.to, -1));
             }
         view.updateState(r.state);
-        if (!tr.docChanged && (was !== (nowAt(view.state)?.from ?? -1) || wide !== isWhole(view.state))) turned();
+        if (!tr.docChanged && (was !== (nowAt(view.state)?.from ?? -1) || wide !== isWhole(view.state)))
+          turned(wide !== isWhole(view.state) ? y : null);
         if (tr.getMeta('unrecorded') && Date.now() - toldAt > 6e5) {
           toldAt = Date.now();
           toast(

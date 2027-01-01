@@ -4,7 +4,7 @@ import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
 import { type Command, NodeSelection, TextSelection } from 'prosemirror-state';
 import { deleteColumn, deleteRow, isInTable, mergeCells, splitCell } from 'prosemirror-tables';
 import * as C from '../editor/commands';
-import { goTo } from '../editor/plugins';
+import { goTo, goToWork } from '../editor/plugins';
 import * as S from '../editor/spell';
 import { arrange, joinNext, letter, picsOf, removePic, splitPic } from '../model/figures';
 import * as Y from '../model/nomen';
@@ -244,7 +244,8 @@ export function menuFor(): MenuItem[] {
       label: 'Go to what it points at',
       icon: I.CornerDownRight,
       run: () => {
-        const t = num().targets.get(node.type === N.citation ? node.attrs.ids[0] : node.attrs.target);
+        const t = num().targets.get(node.attrs.target);
+        if (node.type === N.citation && goToWork(view, sel.from, node.attrs.ids[0])) return;
         if (t) goTo(view, t.pos);
         else toast('What it points at was deleted.');
       },

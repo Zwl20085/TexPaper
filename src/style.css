@@ -423,6 +423,10 @@ button:disabled {
 .outline .olt {
   font-weight: 700;
 }
+.outline [aria-current] {
+  background: var(--hover);
+  box-shadow: inset 3px 0 var(--blue);
+}
 .outline .ol2 {
   padding-left: 18px;
 }
@@ -439,6 +443,45 @@ button:disabled {
   min-width: 0;
   padding: 20px;
   overflow-anchor: none;
+}
+.nextbar {
+  /* A page can be wider than the window. */
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 640px;
+  margin: 14px auto 0;
+}
+.nextbar[hidden] {
+  display: none;
+}
+.nextbar button {
+  max-width: 48%;
+  padding: 6px 12px;
+  border-radius: 6px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nextbar button:last-of-type:not(:first-child) {
+  text-align: right;
+}
+.nextbar button:hover {
+  background: var(--hover);
+}
+.nextbar small {
+  display: block;
+  opacity: 0.7;
+}
+.nextbar p {
+  flex: 1 0 100%;
+  margin: 0;
+  text-align: center;
+  opacity: 0.75;
 }
 .pdfpane {
   flex: 0 1 41%;
@@ -755,6 +798,9 @@ button:disabled {
 .page[data-look='book'] .allch > .hd1 {
   margin-top: 60pt;
 }
+.bibitem.found {
+  background: #fff3c4;
+}
 .ixm::after {
   content: '◂';
   color: #8a4b00;
@@ -830,9 +876,15 @@ button:disabled {
   font-weight: 700;
 }
 .page[data-look='book'] .tb::before {
-  content: 'Table ' attr(data-num);
-  font-size: 9pt;
+  content: none;
+}
+.page[data-look='book'] .tb figcaption::before {
+  content: 'Table ' var(--n) '  ';
   font-weight: 700;
+}
+.page[data-look='book'] .tb:not([data-fit='column']) table {
+  width: auto;
+  min-width: 0;
 }
 .page[data-look='book'] .tb figcaption {
   font-variant: normal;

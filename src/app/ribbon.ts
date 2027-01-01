@@ -4,10 +4,12 @@ import { h } from '../ui/dom';
 import { Ribbon, type Tab } from '../ui/ribbon';
 import { assistTab } from './assist';
 import { compileAll } from './building';
+import { canDelete, canMove, deleteChapter, drawNext, moveChapter, newChapter } from './chapters';
 import { sheets } from './pagesetup';
 import { fileMenu } from './papers';
 import { indexEntry } from './references';
 import { num, run, view } from './state';
+import { markOutline } from './storing';
 import { equationTab } from './tabs/equation';
 import { figureTab } from './tabs/figure';
 import { homeTab } from './tabs/home';
@@ -29,7 +31,18 @@ export function makeRibbon() {
     layoutTab(),
     referencesTab(),
     reviewTab(),
-    bookTab({ run, view: () => view, num, wholeBook: () => void compileAll(), index: () => void indexEntry() }),
+    bookTab({
+      run,
+      view: () => view,
+      num,
+      wholeBook: () => void compileAll(),
+      index: () => void indexEntry(),
+      add: () => newChapter(),
+      shift: (d) => moveChapter(d),
+      canShift: (d) => canMove(d),
+      remove: () => void deleteChapter(),
+      canRemove: () => canDelete(),
+    }),
     viewTab(),
     assistTab(),
     nomenclatureTab(),
@@ -49,5 +62,7 @@ export function lazyUi() {
       ribbon.update(view.state);
       trackUi();
       sheets.update();
+      drawNext();
+      markOutline();
     });
 }

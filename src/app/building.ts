@@ -157,7 +157,24 @@ export async function compileAll(): Promise<BuildResult | null> {
   }
 }
 
+/** What the status line said last about a finished build. */
+let said: { no: number; text: string; bad: boolean } | null = null;
+let busy = 0;
+/** A build that was overtaken says nothing. When no other one runs, the line must not go on saying “Building…”. */
 async function compile(all = false, calm = true): Promise<BuildResult | null> {
+  busy++;
+  try {
+    return await compileNow(all, calm);
+  } finally {
+    if (!--busy && /^(Building…|Updating contents)/.test(buildInfo.textContent ?? '')) {
+      const s = said?.no === paperNo ? said : null;
+      buildInfo.textContent = s?.text ?? '';
+      buildInfo.classList.toggle('bad', !!s?.bad);
+    }
+  }
+}
+
+async function compileNow(all: boolean, calm: boolean): Promise<BuildResult | null> {
   const turn = ++started;
   app.engine ??= new Engine();
   const quick = live() && !all && !calm;
@@ -275,6 +292,7 @@ async function compile(all = false, calm = true): Promise<BuildResult | null> {
                   : wide
                     ? `Too wide for its column by ${Math.round(wide.pt)} pt: click to see it`
                     : `${pages}${only ? ' in this chapter' : ''} · built in ${(r.ms / 1000).toFixed(1)} s`;
+    said = { no: paperNo, text: buildInfo.textContent, bad: buildInfo.classList.contains('bad') };
     buildInfo.title = buildInfo.classList.contains('bad') ? 'Click to go to the problem' : 'Click for the LaTeX log';
     onBuilt();
     return r;

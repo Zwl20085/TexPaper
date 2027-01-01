@@ -270,5 +270,17 @@
 {"id": "BK20", "what": "The right button on the list of references of a chapter goes to the next chapter", "by": "test", "test": "tests/regress-chapters.mjs"},
 {"id": "BK21", "what": "A click on a reference of a finished page of a book goes into the text", "by": "test", "test": "tests/regress-chapters.mjs"},
 {"id": "BK22", "what": "A long chapter title covers the page number", "by": "test", "test": "tests/regress-chapters.mjs"},
-{"id": "BK23", "what": "Four long footnotes on one page of a book run over the next page", "by": "test", "test": "tests/regress-book.mjs"}
+{"id": "BK23", "what": "Four long footnotes on one page of a book run over the next page", "by": "test", "test": "tests/regress-book.mjs"},
+{"id": "BK24", "what": "The line with the cursor is lost when a book changes between One chapter and Whole book", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK25", "what": "In the whole book a click in Navigation does not reach the heading", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK26", "what": "The finished pages stay at another chapter than the text", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK27", "what": "A click on a page of the whole book leaves only one chapter there", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK28", "what": "A book has no commands to add, move or delete a chapter", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK29", "what": "Find begins at the title page of a book, turns chapters at every letter, and Esc does not go back", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK30", "what": "A book opens at its title page, not where it was left", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK31", "what": "The status line stays at Building after quick changes of chapter", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK32", "what": "Ctrl+click on a citation leaves the chapter for a list without numbers", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK33", "what": "At the end of a chapter nothing leads to the next one", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK34", "what": "Tables of a book fill the line, with the caption in two lines", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK35", "what": "After an older version of a book is restored only the page with the authors is shown", "by": "test", "test": "tests/regress-reading.mjs"}
 ]

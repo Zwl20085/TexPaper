@@ -107,6 +107,55 @@ const inPaneAt = () => page.evaluate(() => __app.pdf.place().reduce((a, b) => a 
   await cdp.detach();
   ok('[WN3] the pages are sharp after a move to a sharper screen', Math.abs(s2 - 2) < 0.05, s2);
 }
+{
+  // Out of sight, the editor is moved under the cursor on the finished page. Whichever way that view is left, it has to be back in its place.
+  await page.click('.tab:text-is("View")');
+  await page.click('.pane:not([hidden]) button[aria-label="Navigation"]');
+  const view = (x) => page.click(`.pane:not([hidden]) button[aria-label="${x}"]`),
+    at = () =>
+      page.evaluate(() => {
+        const c = document.querySelector('.canvas'),
+          r = c.getBoundingClientRect(),
+          w = document.querySelector('.work').getBoundingClientRect();
+        return [
+          c.style.transform,
+          r.top - w.top,
+          r.left - document.querySelector('.outline').getBoundingClientRect().right,
+        ];
+      });
+  for (const [name, leave] of [
+    ['Back to the editor', () => page.click('.ph button:has-text("Back to the editor")')],
+    [
+      'Second screen',
+      async () => {
+        const [q] = await Promise.all([page.waitForEvent('popup'), view('Second screen')]);
+        await q.waitForSelector('.pdfpage canvas');
+        return q;
+      },
+    ],
+    ['LaTeX page', () => view('LaTeX page')],
+  ]) {
+    await page.click('.ph button:has-text("Edit on this page")');
+    await W(600);
+    const moved = (await at())[0];
+    const q = await leave();
+    await W(500);
+    const now = await at();
+    await page.click('.outline button >> nth=-1');
+    await W(300);
+    const top = await page.evaluate(() => document.getElementById('app').scrollTop);
+    ok(
+      `[WN4] the editor is in its place after the finished page was left by ${name}`,
+      moved && !now[0] && Math.abs(now[1]) < 1 && Math.abs(now[2]) < 1 && top === 0,
+      [moved, now, top],
+    );
+    await q?.close();
+    if (name === 'LaTeX page') await view('LaTeX page');
+    await page.waitForSelector('.pdfpane .pdfpage canvas');
+  }
+  await view('Navigation');
+  await W(300);
+}
 let p = await openIt();
 await W(500);
 ok('the pane beside the text makes room', !(await page.isVisible('.pdfpane')));

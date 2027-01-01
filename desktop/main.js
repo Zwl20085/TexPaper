@@ -88,6 +88,38 @@ const focus = (w) => {
   w.focus();
 };
 
+/** A screen can go, or get another size or scale, at any time: a cable, a dock, or the made-up screen of a remote desktop program. A window whose buttons are then on no screen comes back onto the nearest one. */
+function keepInReach(w) {
+  if (!real(w) || w.isMinimized() || w.isMaximized() || w.isFullScreen()) return;
+  const b = w.getBounds(),
+    x = process.platform === 'darwin' ? b.x + 40 : b.x + b.width - 70,
+    y = b.y + 15,
+    there = screen
+      .getAllDisplays()
+      .some(({ workArea: a }) => x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height);
+  if (there) return;
+  const a = screen.getDisplayMatching(b).workArea,
+    width = Math.min(b.width, a.width),
+    height = Math.min(b.height, a.height);
+  w.setBounds({
+    x: Math.max(a.x, Math.min(b.x, a.x + a.width - width)),
+    y: Math.max(a.y, Math.min(b.y, a.y + a.height - height)),
+    width,
+    height,
+  });
+}
+/** The system moves windows itself first, and tells of one change in several steps. */
+function watchScreens() {
+  let t;
+  const soon = () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      for (const w of BrowserWindow.getAllWindows()) if (real(w) && w.isVisible()) keepInReach(w);
+    }, 500);
+  };
+  for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, soon);
+}
+
 async function openWindow(file, paper = '') {
   if (file) {
     const p = path.resolve(file),
@@ -120,6 +152,7 @@ async function openWindow(file, paper = '') {
     },
   });
   if (size.max) w.maximize();
+  else keepInReach(w);
   wins.set(w, { id: '', first: file ? path.resolve(file) : '', paper, closing: false });
   w.once('ready-to-show', () => w.show());
   w.on('close', (e) => {
@@ -191,6 +224,7 @@ function previewPlace(w) {
 function previewWindow(w, p) {
   p.once('ready-to-show', () => {
     if (wins.get(w)?.fill) p.maximize();
+    else keepInReach(p);
     p.show();
   });
   p.on('close', () => {
@@ -802,6 +836,7 @@ async function begin() {
         ])
       : null,
   );
+  watchScreens();
   files = new Files(path.join(app.getPath('userData'), 'files.json'));
   backups = new Backups(path.join(app.getPath('userData'), 'Backups'));
   protocol.handle('app', serve);

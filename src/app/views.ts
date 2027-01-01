@@ -14,7 +14,7 @@ import { clickOnPage, openOnPage } from './boxes';
 import { build, schedule, showProblem } from './building';
 import { menuFor, setPicAtMenu } from './contextmenu';
 import { picNow } from './figures';
-import { page, pdfHost, zoomLab } from './frame';
+import { canvas, page, pdfHost, zoomLab } from './frame';
 import { locate, seek } from './locating';
 import { ribbon } from './ribbon';
 import { save } from './saving';
@@ -103,6 +103,8 @@ export function setAlone(on: boolean) {
   if (on && !view$.pdf) view$.pdf = true;
   alone = on;
   document.body.classList.toggle('alone', on);
+  // Meanwhile the editor was moved under the cursor on the page (`under` in pageedit.ts).
+  canvas.style.transform = '';
   aloneBtn.lastElementChild!.textContent = on ? 'Back to the editor' : 'Edit on this page';
   aloneBtn.classList.toggle('on', on);
   if (on && !pageZoom) pageZoom = Math.min(1, Math.round((980 / Math.max(300, innerWidth - 60)) * 20) / 20);

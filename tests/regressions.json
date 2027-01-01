@@ -258,5 +258,6 @@
 {"id": "BK8", "what": "A footnote in a biography counts as one of the last chapter of a book", "by": "test", "test": "tests/regress-book.mjs"},
 {"id": "BK9", "what": "A picture of a book shrinks to nothing when it does not fit above the footnotes of its page", "by": "test", "test": "tests/regress-book.mjs"},
 {"id": "BK10", "what": "A jump into a chapter of a book with many footnotes shows another place", "by": "test", "test": "tests/regress-book.mjs"},
-{"id": "BK11", "what": "A long footnote that goes to the next page leaves a big gap behind", "by": "test", "test": "tests/regress-book.mjs"}
+{"id": "BK11", "what": "A long footnote that goes to the next page leaves a big gap behind", "by": "test", "test": "tests/regress-book.mjs"},
+{"id": "NM1", "what": "A new paper from the menu of Windows, under the name of an earlier one that was renamed while open, shows the words of the earlier one and is overwritten by it", "by": "code", "test": "desktop/test.mjs"}
 ]

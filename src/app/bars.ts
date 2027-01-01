@@ -152,7 +152,7 @@ export const top = h(
   quick('Word', I.FileText, 'Export to Word (.docx)', () => void exportWord()),
   quick('PDF', I.FileDown, 'Export to PDF', () => void exportPdf()),
   h('span', { class: 'grow' }),
-  nameBox,
+  h('span', { class: 'namebox' }, nameBox),
   saved,
   h('span', { class: 'grow' }),
   newVersion,

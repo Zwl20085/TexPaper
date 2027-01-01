@@ -125,13 +125,21 @@ body:is(.filing, :has(.popup, dialog[open])) .top {
 .top :focus-visible {
   outline-color: #fff;
 }
+/* The name is only as wide as its words, so that the rest of its place moves the window. */
+.namebox {
+  display: flex;
+  justify-content: flex-end;
+  width: 260px;
+}
 .name {
+  field-sizing: content;
+  min-width: 40px;
+  max-width: 100%;
   background: transparent;
   border: 1px solid transparent;
   color: #fff;
   text-align: right;
   font-weight: 600;
-  width: 260px;
   padding: 3px 6px;
   border-radius: 4px;
 }
@@ -2461,7 +2469,7 @@ pre.raw.brk::before {
   margin-left: 6px;
 }
 @media (max-width: 1100px) {
-  .name {
+  .namebox {
     width: 150px;
   }
   .saved {

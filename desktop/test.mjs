@@ -163,7 +163,8 @@ await step('[w13] the blue line moves the window like the title bar, and its but
     bar = await at('.titlebar'),
     blue = await at('.top'),
     gap = await at('.top .grow'),
-    name = await at('.name', 0.9),
+    name = await at('.name'),
+    beside = await at('.namebox', 0.1),
     undo = await at('.top button[title^="Undo"]');
   assert.equal(await w.evaluate(() => document.querySelector('.titlebar').offsetHeight), 32);
   assert.deepEqual(
@@ -187,7 +188,7 @@ await step('[w13] the blue line moves the window like the title bar, and its but
           px: all.map((p) => screen.dipToScreenPoint({ x: Math.round(o.x + p.x), y: Math.round(o.y + p.y) })),
         };
       },
-      [bar, gap, name, undo].map(({ x, y }) => ({ x, y })),
+      [bar, gap, beside, name, undo].map(({ x, y }) => ({ x, y })),
     ),
     asks = px.map(
       (p) => `[U.W]::SendMessage([IntPtr]${hwnd}, 0x84, [IntPtr]0, [IntPtr]${(p.y << 16) | (p.x & 0xffff)})`,
@@ -201,7 +202,7 @@ await step('[w13] the blue line moves the window like the title bar, and its but
       ],
       { encoding: 'utf8' },
     );
-  assert.deepEqual(r.stdout.trim().split(/\s+/), ['2', '2', '1', '1'], r.stderr);
+  assert.deepEqual(r.stdout.trim().split(/\s+/), ['2', '2', '2', '1', '1'], r.stderr);
 });
 await step('an export says where it went, or that it failed', async () => {
   const said = (re) =>

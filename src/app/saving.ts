@@ -3,6 +3,17 @@ import { freshen } from '../editor/voice';
 import { makeName } from '../files/academic';
 import { agreed, catchUp, desk, exportTo, PAPER, sumOf } from '../files/desktop';
 import { setSetting, toZip } from '../files/storage';
+import {
+  askPlace,
+  canPlace,
+  changedSince,
+  dropEmpty,
+  fileFor,
+  keepFile,
+  mayWrite,
+  whyNot,
+  writeTo,
+} from '../files/webfile';
 import { toLatex } from '../latex/export';
 import { isBook } from '../model/book';
 import { layoutOf } from '../model/layout';
@@ -10,10 +21,10 @@ import * as T from '../model/track';
 import { Engine, texError } from '../pages/engine';
 import { rawPictures } from '../pages/rawpics';
 import { confirmDialog, listDialog } from '../ui/dialogs';
-import { h, toast } from '../ui/dom';
+import { h, modal, plain, primary, toast } from '../ui/dom';
 import { type Format } from '../ui/filescreen';
 import { nameBox } from './bars';
-import { compileAll, skipped } from './building';
+import { build, compileAll, skipped } from './building';
 import { saved } from './frame';
 import { paperNo } from './papers';
 import { app, assets, view } from './state';
@@ -95,70 +106,118 @@ const rename = (n: string) => {
   }
 };
 
-/** True when the paper was handed over to a file. */
-export async function save(as = false, name?: string): Promise<boolean> {
+/** True when the paper was handed over to a file. `as` asks for another place first. */
+export function save(as = false, name?: string): Promise<boolean> {
   if (desk) return saveDesk(as, name);
-  await voice.finish();
-  const blob = await zipped();
-  type SFP = (o: object) => Promise<FileSystemFileHandle>;
-  const picker = (window as unknown as { showSaveFilePicker?: SFP }).showSaveFilePicker;
-  const copy = () => {
-    const n = fileName(PAPER, name);
-    download(blob, n);
-    handed(blob, n, 'Paper');
-  };
-  if (!picker) {
-    copy();
-    return true;
+  // A box of ours or of the browser is open for this already.
+  if (asking) return Promise.resolve(false);
+  const r = saves.then(() => saveWeb(as, name));
+  saves = r.catch(() => {});
+  return r;
+}
+let asking = false;
+const during = async <T>(p: Promise<T>): Promise<T> => {
+  asking = true;
+  try {
+    return await p;
+  } finally {
+    asking = false;
   }
-  let to = as ? null : app.handle;
-  if (!to)
-    try {
-      to = await picker({
-        suggestedName: fileName(PAPER, name),
-        ...(app.handle ? { startIn: app.handle } : {}),
-        types: [{ description: 'Paper', accept: { 'application/zip': [`.${PAPER}`] } }],
-      });
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return false;
-      copy();
+};
+const PAPER_TYPE = 'application/zip';
+
+/** On the website: back into the file the paper came from, and for a paper without one the person chooses. */
+async function saveWeb(as: boolean, name?: string): Promise<boolean> {
+  const id = app.paperId;
+  const own = app.file ?? (await fileFor(id)) ?? null;
+  if (id !== app.paperId) return false;
+  app.file = own;
+  let fresh: FileSystemFileHandle | null = null;
+  if (as || !app.file) {
+    // Before the paper is packed, which can take longer than the browser waits after a click.
+    const to = await during(askPlace(fileName(PAPER, name), 'Paper', PAPER_TYPE, app.file?.handle));
+    if (!to) return false;
+    if (to === 'none') {
+      await downloadPaper(name);
       return true;
     }
-  // The file stays the paper's file when it cannot be written just now: the next save tries it again.
-  const id = app.paperId,
-    write = async (to: FileSystemFileHandle): Promise<boolean> => {
-      if (id !== app.paperId) return false;
-      const blob = await zipped();
-      try {
-        const w = await to.createWritable();
-        await w.write(blob);
-        await w.close();
-        app.handle = to;
-        toast(`Saved to ${to.name}`);
-        return true;
-      } catch (e) {
-        const n = (e as Error).name,
-          why =
-            n === 'NoModificationAllowedError' || n === 'InvalidStateError'
-              ? 'Another program is using it'
-              : n === 'NotAllowedError'
-                ? 'The browser was not allowed to write to it'
-                : n === 'NotFoundError'
-                  ? 'It is no longer in its folder'
-                  : n === 'QuotaExceededError'
-                    ? 'The disk is full'
-                    : 'It could not be written';
-        toast(
-          `Not saved: ${to.name} still holds the older version. ${why}.`,
-          60000,
-          ['Try again', () => void write(to)],
-          ['Save as…', () => void save(true)],
-          ['Download a copy', copy],
-        );
-        return false;
-      }
+    fresh = to;
+  }
+  await voice.finish();
+  return putPaper(id, fresh, name);
+}
+
+async function downloadPaper(name?: string) {
+  await voice.finish();
+  const blob = await zipped(),
+    n = fileName(PAPER, name);
+  download(blob, n);
+  handed(blob, n, 'Paper');
+}
+
+/** Writes the paper into the file that was just chosen, or into its own. That stays its file when it cannot be written just now: the next save tries it again. */
+async function putPaper(id: string, fresh: FileSystemFileHandle | null, name?: string): Promise<boolean> {
+  if (id !== app.paperId) {
+    if (fresh) await dropEmpty(fresh);
+    return false;
+  }
+  const own = app.file,
+    to = fresh ?? own!.handle;
+  try {
+    if (!(await during(mayWrite(to)))) throw new DOMException('', 'NotAllowedError');
+    if (!fresh && own && (await changedSince(own))) {
+      const act = await during(askClash(to.name));
+      if (act === 'as') return saveWeb(true, name);
+      if (act !== 'replace') return false;
+    }
+    if (id !== app.paperId) return false;
+    const kept = await writeTo(to, await zipped());
+    await keepFile(id, kept);
+    if (id !== app.paperId) return true;
+    app.file = kept;
+    if (fresh) rename(to.name.replace(/\.(texpaper|zip)$/i, ''));
+    toast(`Saved to ${to.name}`);
+    return true;
+  } catch (e) {
+    toast(
+      `Not saved: ${fresh ? to.name : `${to.name} still holds the older version`}. ${whyNot(e)}.`,
+      60000,
+      ['Try again', () => void queued(() => putPaper(id, fresh, name))],
+      ['Save as…', () => void save(true)],
+      ['Download a copy', () => void downloadPaper(name)],
+    );
+    return false;
+  }
+}
+const queued = (f: () => Promise<boolean>) => {
+  const r = saves.then(f);
+  saves = r.catch(() => {});
+  return r;
+};
+
+async function askClash(file: string): Promise<'as' | 'replace' | ''> {
+  let act: 'as' | 'replace' | '' = '';
+  await modal(`${file} was changed outside this window`, (close) => {
+    const go = (a: typeof act) => () => {
+      act = a;
+      close();
     };
-  return write(to);
+    return {
+      body: [
+        h(
+          'p',
+          {},
+          'Another person, program or window wrote the file since it was last opened or saved here. Saving here replaces those changes.',
+        ),
+      ],
+      actions: [
+        plain('Cancel', close),
+        plain('Replace the file', go('replace')),
+        primary('Save as a new file…', go('as')),
+      ],
+    };
+  });
+  return act;
 }
 
 export const INITIALS = 'initials';
@@ -176,11 +235,11 @@ export async function academicSave(title: string, v: number, who: string, elsewh
     put(now);
     let ok = false;
     try {
-      ok = desk ? await writeDesk(elsewhere || 'beside', false, name) : await save(true, name);
+      ok = desk ? await writeDesk(elsewhere || 'beside', false, name) : await saveWeb(true, name);
     } finally {
       if (id === app.paperId) {
         if (!ok && layoutOf(view.state.doc).named === now) put(was);
-        else if (ok && !desk) rename(name);
+        else if (ok && !desk && !canPlace()) rename(name);
       }
     }
   });
@@ -189,38 +248,39 @@ export async function academicSave(title: string, v: number, who: string, elsewh
   view.focus();
 }
 
-type Saver = (o: object) => Promise<FileSystemFileHandle>;
-
 /** Says where a file went, and offers another place for it. */
 function handed(b: Blob, name: string, what: string, note = '') {
   if (desk) return; // It asks where to save, and reports by itself.
-  const pickFile = (window as unknown as { showSaveFilePicker?: Saver }).showSaveFilePicker,
-    ext = name.slice(name.lastIndexOf('.'));
-  const as = async () => {
-    try {
-      const f = await pickFile!({ suggestedName: name, types: [{ description: what, accept: { [b.type]: [ext] } }] });
-      const w = await f.createWritable();
-      await w.write(b);
-      await w.close();
-      toast(`Saved to ${f.name}`);
-    } catch (e) {
-      const n = (e as Error).name;
-      if (n !== 'AbortError')
-        toast(
-          n === 'NoModificationAllowedError' || n === 'InvalidStateError'
-            ? 'That file is open in another program. Close it there, or choose another name.'
-            : `Could not write the file: ${(e as Error).message}`,
-          9000,
-          ['Save as…', () => void as()],
-        );
-    }
-  };
   toast(
     `${what} saved: “${name}” is in your downloads folder. If one was there already, the new one has a number after its name.${note}`,
     12000,
     ['Save again', () => download(b, name)],
-    ...(pickFile ? [['Save as…', () => void as()] as [string, () => void]] : []),
+    ...(canPlace() ? [['Save as…', () => void elsewhere(b, name, what, note)] as [string, () => void]] : []),
   );
+}
+async function elsewhere(b: Blob, name: string, what: string, note: string) {
+  const to = await askPlace(name, what, b.type);
+  if (to) await deliver(b, name, what, note, to);
+}
+/** Where an export goes: a file chosen before, or the downloads folder, or what the installed app asks. */
+type Target = FileSystemFileHandle | 'none';
+async function deliver(b: Blob, name: string, what: string, note: string, to: Target) {
+  if (to === 'none') {
+    download(b, name);
+    return handed(b, name, what, note);
+  }
+  try {
+    if (!(await mayWrite(to))) throw new DOMException('', 'NotAllowedError');
+    await writeTo(to, b);
+    toast(`Saved to ${to.name}${note && `.${note}`}`, note ? 12000 : undefined);
+  } catch (e) {
+    toast(
+      `Not saved: ${to.name}. ${whyNot(e)}.`,
+      60000,
+      ['Try again', () => void deliver(b, name, what, note, to)],
+      ['Save as…', () => void elsewhere(b, name, what, note)],
+    );
+  }
 }
 
 let stale = false;
@@ -258,9 +318,11 @@ export async function failed(what: string, e: unknown) {
     await reloadApp();
 }
 
-export async function exportWord(as?: string) {
-  if (exporting) return;
+const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export async function exportWord(as?: string, to: Target = 'none') {
+  if (exporting) return void (to !== 'none' && dropEmpty(to));
   exporting = true;
+  let given = false;
   toast('Making the Word file…', 120000);
   // One state of the paper for all of it, also when the author types on.
   const doc = view.state.doc,
@@ -273,18 +335,15 @@ export async function exportWord(as?: string) {
       toast('No Word file was saved, because another paper was opened meanwhile.', 9000);
       return;
     }
-    const b = new Blob([r.blob as BlobPart], {
-        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      }),
-      name = fileName('docx', as);
-    download(b, name);
-    handed(
-      b,
-      name,
+    given = true;
+    await deliver(
+      new Blob([r.blob as BlobPart], { type: WORD }),
+      fileName('docx', as),
       'Word file',
       isBook(doc)
         ? ' In Word, press Ctrl+A and then F9 once to fill in the page numbers of the contents and the index.'
         : '',
+      to,
     );
     if (r.warnings.length)
       await listDialog(
@@ -298,23 +357,22 @@ export async function exportWord(as?: string) {
     await failed('The Word export', e);
   } finally {
     exporting = false;
+    if (!given && to !== 'none') await dropEmpty(to);
   }
 }
 
-export async function exportPdf(as?: string) {
+export async function exportPdf(as?: string, to: Target = 'none') {
   toast('Making the PDF…', 120000);
   const mine = paperNo,
     made = await compileAll();
+  if (to !== 'none' && (mine !== paperNo || !made?.pdf || texError(made.log))) await dropEmpty(to);
   if (mine !== paperNo) {
     toast('No PDF was saved, because another paper was opened meanwhile.', 9000);
     return;
   }
   if (made?.pdf && !texError(made.log)) {
     const boxes = [...skipped].map(([n, m]) => `${n.textContent.slice(0, 70) || n.type.name.replace('_', ' ')}: ${m}`);
-    const b = new Blob([made.pdf as BlobPart], { type: 'application/pdf' }),
-      name = fileName('pdf', as);
-    download(b, name);
-    handed(b, name, 'PDF');
+    await deliver(new Blob([made.pdf as BlobPart], { type: 'application/pdf' }), fileName('pdf', as), 'PDF', '', to);
     if (boxes.length)
       await listDialog(
         'PDF saved, with parts left out',
@@ -330,18 +388,28 @@ export async function exportPdf(as?: string) {
 /** The paper as it goes into its file. */
 export const zipped = () => toZip(freshen(view.state), assets);
 
-/** Another place, name or type for the open paper. */
+const TYPES: Record<Exclude<Format, 'texpaper'>, [string, string]> = {
+  docx: ['Word file', WORD],
+  pdf: ['PDF', 'application/pdf'],
+  zip: ['LaTeX project', 'application/zip'],
+  tex: ['LaTeX text', 'text/x-tex'],
+};
+/** Another place, name or type for the open paper. The place is asked first, and the file is made while nobody waits for a question. */
 export async function saveAs(f: Format, name: string): Promise<void> {
   if (f === 'texpaper') return void (await save(true, name));
-  if (f === 'docx') return exportWord(name);
-  if (f === 'pdf') return exportPdf(name);
   const n = fileName(f, name),
-    b =
-      f === 'zip'
-        ? await toZip(view.state.doc, assets, false)
-        : new Blob([toLatex(view.state.doc).tex], { type: 'text/x-tex' });
-  download(b, n);
-  handed(b, n, f === 'zip' ? 'LaTeX project' : 'LaTeX text');
+    [what, mime] = TYPES[f],
+    // Choosing an old file empties it at once, so a PDF that cannot be made now does not cost the last good one.
+    broken = f === 'pdf' && !!build && !!texError(build.log),
+    to = desk || broken ? 'none' : await askPlace(n, what, mime);
+  if (!to) return;
+  if (f === 'docx') return exportWord(name, to);
+  if (f === 'pdf') return exportPdf(name, to);
+  const b =
+    f === 'zip'
+      ? await toZip(view.state.doc, assets, false)
+      : new Blob([toLatex(view.state.doc).tex], { type: 'text/x-tex' });
+  await deliver(b, n, what, '', to);
 }
 
 /** In the installed app: whether the file has the newest words too. Until that is known, it does not say "Saved". */

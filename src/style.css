@@ -3014,6 +3014,7 @@ body:has(.recbar) .toast {
   text-align: left;
 }
 .fnav {
+  user-select: none;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3331,6 +3332,7 @@ body:has(.recbar) .toast {
   align-content: start;
 }
 .fkind {
+  user-select: none;
   display: flex;
   align-items: center;
   gap: 14px;

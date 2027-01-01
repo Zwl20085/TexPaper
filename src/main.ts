@@ -20,6 +20,7 @@ import { Engine } from './pages/engine';
 import { rawLog, rawPictures } from './pages/rawpics';
 import { loadMathlive } from './ui/dialogs';
 import { h, toast, unfinished } from './ui/dom';
+import { closeFileScreen } from './ui/filescreen';
 import { fitKeyboard, narrow, noPane, pinch } from './ui/phone';
 import { helper } from './app/assist';
 import { backInfo, buildInfo, checkBtn, hiddenInfo, newVersion, pdfPane, titleBar, top, trackInfo } from './app/bars';
@@ -28,7 +29,7 @@ import { mount, newState } from './app/editor';
 import { openFind } from './app/find';
 import { canvas, findBar, outline, pdfHost, splitter, updInfo, words, zoomLab } from './app/frame';
 import { insertMenu, refMenu } from './app/keymenus';
-import { openPaper, restore, setPaper, storedSum, swap } from './app/papers';
+import { newPaper, openDropped, openPaper, restore, setPaper, storedSum, swap } from './app/papers';
 import { makeRibbon, ribbon } from './app/ribbon';
 import { failed, fileInfo, missingPart, save, saveDesk, zipped } from './app/saving';
 import { app, assets, desktop, view } from './app/state';
@@ -120,7 +121,8 @@ addEventListener(
     ) {
       e.preventDefault();
       e.stopPropagation();
-      if (!unfinished('Not saved. This is not in the paper yet: finish the box first, then save.')) void save();
+      if (!unfinished('Not saved. This is not in the paper yet: finish the box first, then save.'))
+        void save(e.shiftKey);
     }
   },
   true,
@@ -130,7 +132,7 @@ addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
     if (k === 's') {
       e.preventDefault();
-      void save();
+      void save(e.shiftKey);
     } else if (k === 'f') {
       e.preventDefault();
       openFind();
@@ -151,6 +153,31 @@ addEventListener('keydown', (e) => {
       }
     }
   }
+});
+/** Only in the installed app: a browser has its own use for these keys. */
+if (desk)
+  addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.repeat || document.querySelector('dialog[open]')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === 'F12' && !mod && !e.altKey) {
+      e.preventDefault();
+      closeFileScreen();
+      void save(true);
+    } else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      closeFileScreen();
+      void newPaper();
+    }
+  });
+/** A paper can be dropped anywhere. Without this the browser would leave the page and show the file. */
+const withFiles = (e: DragEvent) => !e.defaultPrevented && !!e.dataTransfer?.types.includes('Files');
+addEventListener('dragover', (e) => {
+  if (withFiles(e)) e.preventDefault();
+});
+addEventListener('drop', (e) => {
+  if (!withFiles(e)) return;
+  e.preventDefault();
+  if (!document.querySelector('dialog[open]')) openDropped(e);
 });
 addEventListener('visibilitychange', () => {
   if (document.hidden) {

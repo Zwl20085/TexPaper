@@ -283,6 +283,7 @@ await page.evaluate(() => {
     picks++;
     return {
       name: 'mine.texpaper',
+      getFile: async () => ({ lastModified: 0 }),
       createWritable: async () => {
         if (++tries === 2) throw new DOMException('locked', 'NoModificationAllowedError');
         return { write: async () => {}, close: async () => {} };

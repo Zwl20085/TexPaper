@@ -21,7 +21,6 @@ import { readHtml, reflow } from '../editor/paste';
 import { breakMarks, decimals, find, gapText, jump, numbering, placeholders } from '../editor/plugins';
 import * as S from '../editor/spell';
 import { voicePlugin } from '../editor/voice';
-import { desk, isPaperFile, take } from '../files/desktop';
 import { katexMacros } from '../latex/parse';
 import { setMacros } from '../model/math';
 import * as Y from '../model/nomen';
@@ -39,7 +38,7 @@ import { openFind } from './find';
 import { canvas, page } from './frame';
 import { insertMenu, refMenu } from './keymenus';
 import { sheets } from './pagesetup';
-import { makeRoom, openPaper } from './papers';
+import { openDropped, openPaper } from './papers';
 import { dropped, inner, isField, oneLine, oneLiner, paste } from './pasting';
 import { places } from './places';
 import { addRefs, refOf, xref } from './references';
@@ -61,6 +60,7 @@ export function newState(doc: PMNode) {
     inlineMath: () => void equation(false),
     equation: () => void equation(true),
     save: () => void save(),
+    saveAs: () => void save(true),
     open: () => void openPaper(),
     find: () => openFind(),
     cite: refMenu,
@@ -213,16 +213,7 @@ export function mount() {
       handleDrop(v, e, slice, moved) {
         const all = [...(e.dataTransfer?.files ?? [])];
         if (v.dragging || !all.length) return dropped(v, e, !!moved, slice);
-        const p = all.find((x) => isPaperFile(x.name) || /\.(paperbackup|texhistory)$/i.test(x.name));
-        if (p) {
-          void (async () => {
-            const g = desk && (await desk.dropped(p));
-            if (g) {
-              if (g.error || (await makeRoom(g.id))) await take(g);
-            } else await openPaper(p);
-          })();
-          return true;
-        }
+        if (openDropped(e)) return true;
         const f = imageFiles(e.dataTransfer?.files);
         if (!f.length) return false;
         const at = v.posAtCoords({ left: e.clientX, top: e.clientY });

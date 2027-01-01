@@ -295,6 +295,22 @@ const leaf = (ext: string) =>
     h('i', {}, ext === 'texpaper' ? 'T' : ext.toUpperCase()),
   );
 
+/** Who double-clicks a paper here opens it with the first click. The second must not hit what lies below. */
+let heed = () => {};
+function swallow() {
+  heed();
+  const kinds = ['mousedown', 'mouseup', 'click', 'dblclick'],
+    no = (e: Event) => {
+      if ((e as MouseEvent).detail < 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+  for (const k of kinds) addEventListener(k, no, true);
+  heed = () => {
+    for (const k of kinds) removeEventListener(k, no, true);
+  };
+  setTimeout(heed, 600);
+}
 let shut: (() => void) | null = null;
 export const closeFileScreen = () => shut?.();
 /** The full window behind the File tab: what to do on the left, and on the right what belongs to it. */
@@ -333,6 +349,7 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
     document.body.classList.remove('filing');
     app.inert = false;
     removeEventListener('keydown', key, true);
+    swallow();
   };
   const go = (f: () => void) => () => {
       done();
@@ -714,10 +731,21 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
         'div',
         { class: 'fkinds', role: 'radiogroup', 'aria-label': 'File type' },
         ...KINDS.map((k, i) => {
-          const r = h('input', { type: 'radio', name: 'filekind', value: k.id, checked: !i, onchange: () => pick(k) });
+          const r = h('input', {
+            type: 'radio',
+            name: 'filekind',
+            value: k.id,
+            checked: !i,
+            onchange: () => pick(k),
+            onkeydown: (e: KeyboardEvent) => {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              save.click();
+            },
+          });
           return h(
             'label',
-            { class: 'fkind' },
+            { class: 'fkind', ondblclick: () => save.click() },
             r,
             leaf(k.id),
             h('span', {}, h('b', {}, k.name), h('small', {}, k.line)),
@@ -732,11 +760,9 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
         h(
           'p',
           { class: 'hint' },
-          a.desk
-            ? 'You choose the folder next.'
-            : can
-              ? 'You choose the folder for a TexPaper paper. The other types go to your downloads folder.'
-              : 'The file goes to your downloads folder.',
+          a.desk || can
+            ? 'Press Save, or double-click a type below, to choose the folder.'
+            : 'Press Save, or double-click a type below. The file goes to your downloads folder.',
         ),
         h('div', { class: 'fsplit' }, kinds, facts),
       );
@@ -784,6 +810,11 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
     tabs.set(id, b);
     return b;
   };
+  /** A double click goes straight to the window of the system that the place leads to. */
+  const twice = (b: HTMLElement, f: () => void) => {
+    b.addEventListener('dblclick', go(f));
+    return b;
+  };
   const to = (s: Section) => () => show(s),
     academicItem = item('academic', I.GraduationCap, 'Academic Save', to('academic'));
   academicItem.classList.add('acad');
@@ -803,7 +834,7 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
     ),
     item('home', I.House, 'Home', to('home')),
     item('new', I.FilePlus, 'New', to('new')),
-    item('open', I.FolderOpen, 'Open', to('open')),
+    twice(item('open', I.FolderOpen, 'Open', to('open')), () => a.browse()),
     h('hr'),
     item('info', I.FileText, 'Info', to('info')),
     academicItem,
@@ -814,7 +845,7 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
       go(() => a.save()),
       keys('Ctrl+S'),
     ),
-    item('saveas', I.SaveAll, 'Save As', to('saveas')),
+    twice(item('saveas', I.SaveAll, 'Save As', to('saveas')), () => a.saveAs('texpaper', a.name())),
     h('span', { class: 'grow' }),
     item('about', I.Info, 'About', to('about')),
   );
@@ -842,6 +873,7 @@ export function fileScreen(a: FileActions, app: HTMLElement, back: () => void) {
     }
   };
   shut = done;
+  heed();
   app.inert = true;
   document.body.classList.add('filing');
   document.body.append(dom);

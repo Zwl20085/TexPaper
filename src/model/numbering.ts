@@ -23,7 +23,7 @@ export interface Numbering {
   /** In a book, each chapter has its own list: where it starts, the works it cites in order, and their numbers there. */
   refs?: { from: number; ids: string[]; targets: Map<string, Target> }[];
   /** In a book, the footnotes of each chapter, which starts at `chapter`. */
-  notes?: { chapter: number; pos: number; num: number; text: string }[];
+  notes?: { chapter: number; pos: number; num: number; text: string; gone: boolean }[];
   sig: string;
 }
 

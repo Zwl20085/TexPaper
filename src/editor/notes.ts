@@ -19,7 +19,7 @@ const RULE = 9,
 /** The notes of the chapter on screen, when it is shown in pages. */
 function onScreen(s: EditorState): Note[] {
   const at = isBook(s.doc) && !isWhole(s) && !inFlow(s) ? nowAt(s) : undefined;
-  if (!at || (at.kind !== 'chapter' && at.kind !== 'part')) return [];
+  if (!at || at.kind === 'front') return [];
   return numberingKey
     .getState(s)!
     .num.notes!.map((n, i) => ({ ...n, i }))
@@ -30,6 +30,9 @@ class Notes {
   private layer = document.createElement('div');
   /** Points kept free at the foot of each page. */
   private kept: number[] = [];
+  /** Pages where no room can be made, since what holds the mark would go away from it for ever, such as a table longer than a page. Their notes stand in the margin below the text. */
+  private tight = new Set<number>();
+  private typed = true;
   private high = new Map<string, number>();
   private frame = 0;
   private later = 0;
@@ -66,6 +69,7 @@ class Notes {
   update(_v: EditorView, old: EditorState) {
     const s = this.view.state;
     if (old.doc === s.doc && chapterKey.getState(old) === chapterKey.getState(s)) return;
+    this.typed = true;
     this.soon();
   }
   private soon() {
@@ -84,7 +88,10 @@ class Notes {
     if (!notes.length || !box || !width) {
       if (this.drawn) this.layer.replaceChildren();
       this.drawn = '';
-      if (!notes.length) this.kept = [];
+      if (!notes.length) {
+        this.kept = [];
+        this.tight.clear();
+      }
       return;
     }
     const l = PAPER[layoutOf(s.doc).paper],
@@ -109,6 +116,7 @@ class Notes {
       return { at, base, gap: base * step + end - b };
     };
     const need = (at: number[], p: number) => {
+      if (this.tight.has(p)) return 0;
       const h = notes.reduce((x, n, i) => (at[i] === p ? x + this.high.get(`${n.num} ${n.text}`)! : x), 0);
       // A page full of notes still has to hold some text.
       return h ? Math.min(h + RULE, BOOK.text - 60) : 0;
@@ -140,7 +148,10 @@ class Notes {
         if (Math.abs(need(now.at, p) - (this.kept[p] ?? 0)) > 0.05) return p;
       return -1;
     };
-    const from = bad();
+    let from = bad();
+    // What was too long for its page may have become shorter.
+    if (this.typed && this.tight.size) from = Math.min(...this.tight, from < 0 ? Infinity : from);
+    this.typed = false;
     this.draw(notes, now.at, step, end);
     if (from < 0) return;
     // While somebody types, the notes only follow their marks. The room for them is made in the next pause.
@@ -150,14 +161,31 @@ class Notes {
       this.kept.length = Math.min(this.kept.length, from);
       room(now);
       now = look();
+      for (const p of [...this.tight]) if (p >= from) this.tight.delete(p);
+      /** The page that a mark was pushed away from. */
+      const pushed = new Map<number, number>();
       const last = () => Math.max(...now.at);
-      for (let p = Math.max(from, now.base); p <= last() && p < 400; p++) {
+      let rounds = 0;
+      for (let p = Math.max(from, now.base); p <= last() && rounds < 200; p++) {
         // Making room can push the last marks to the next page. Their notes go along, and the room stays, or they would come back.
-        const h = need(now.at, p);
+        const h = need(now.at, p),
+          was = now.at;
         if (!h) continue;
+        rounds++;
         this.kept[p] = h;
         room(now);
         now = look();
+        const gone = was.flatMap((q, i) => (q === p && now.at[i] > p ? [i] : [])),
+          back = Math.min(...gone.map((i) => pushed.get(i) ?? Infinity));
+        for (const i of gone) pushed.set(i, pushed.get(i) ?? p);
+        if (back === Infinity) continue;
+        // Pushed a second time: it cannot stand above its note on any page, so it goes back to where it was.
+        this.tight.add(back);
+        this.kept.length = back;
+        for (const [i, q] of pushed) if (q >= back) pushed.delete(i);
+        room(now);
+        now = look();
+        p = back;
       }
       if (scroll && scroll.scrollTop !== y) scroll.scrollTop = y!;
       this.draw(notes, now.at, step, end);
@@ -177,13 +205,13 @@ class Notes {
     e.remove();
   }
   private draw(notes: Note[], at: number[], step: number, end: number) {
-    const sig = JSON.stringify([step, notes.map((n, i) => [n.i, n.num, n.text, at[i]])]);
+    const sig = JSON.stringify([step, [...this.tight], notes.map((n, i) => [n.i, n.num, n.text, n.gone, at[i]])]);
     if (sig === this.drawn) return;
     this.drawn = sig;
     this.layer.replaceChildren(
       ...[...new Set(at)].map((p) => {
         const e = drawNotes(notes.filter((_, i) => at[i] === p));
-        e.className = 'pn-page';
+        e.className = this.tight.has(p) ? 'pn-page below' : 'pn-page';
         e.style.top = `${p * step + end}pt`;
         return e;
       }),

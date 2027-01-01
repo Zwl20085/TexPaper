@@ -773,6 +773,7 @@ button:disabled {
   --ms: 120pt;
 }
 .page[data-look='book'][data-paper='a4'] {
+  --h: 576pt;
   --mt: 132.945pt;
   --ms: 111.64pt;
 }
@@ -1192,6 +1193,10 @@ button:disabled {
   width: 100%;
   box-sizing: border-box;
 }
+/* A table longer than a page goes on at the next one, between two rows. */
+.page[data-look='book']:not(.web) .doc:not(.flow) :is(.tableWrapper, table) {
+  overflow: visible;
+}
 /* The footnotes of a book; notes.ts keeps their place free. */
 .pn-room {
   height: 0;
@@ -1222,6 +1227,12 @@ button:disabled {
   padding-top: 9pt;
   background: #fff;
   pointer-events: auto;
+}
+.pn-page.below {
+  transform: none;
+}
+.pnote.gone {
+  text-decoration: line-through;
 }
 .pn-page::before {
   content: '';

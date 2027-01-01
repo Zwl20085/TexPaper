@@ -71,6 +71,9 @@ function build(doc: PMNode, num: Numbering, st: ReturnType<typeof structure>): D
       case 'equation':
         node(pos, n, { 'data-num': n.attrs.numbered ? `(${num.targets.get(n.attrs.id)?.num ?? '?'})` : '' });
         return false;
+      case 'bibliography':
+        if (book) fn = 0;
+        return true;
       case 'bibitem':
         node(pos, n, { 'data-num': `[${num.targets.get(n.attrs.id)?.num ?? '?'}]` });
         return true;

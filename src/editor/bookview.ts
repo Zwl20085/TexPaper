@@ -6,13 +6,13 @@ import type { Numbering } from '../model/numbering';
 import { renderMath } from '../model/math';
 
 /** Footnotes as they stand below the text. `data-i` is the place of a note in the list of the whole book. */
-export function drawNotes(notes: { i: number; num: number; text: string }[]): HTMLElement {
+export function drawNotes(notes: { i: number; num: number; text: string; gone?: boolean }[]): HTMLElement {
   const box = document.createElement('div');
   box.contentEditable = 'false';
   for (const n of notes) {
     const d = document.createElement('div'),
       no = document.createElement('sup');
-    d.className = 'pnote';
+    d.className = n.gone ? 'pnote gone' : 'pnote';
     d.dataset.i = String(n.i);
     d.title = 'Click to change this footnote';
     no.textContent = String(n.num);
@@ -38,8 +38,16 @@ export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
       n.forEach((b) => items.set(b.attrs.id, b));
     }
   });
-  return num.refs!.flatMap((r, i) => {
-    const notes = num.notes!.map((n, i) => ({ ...n, i })).filter((n) => r.from && n.chapter === r.from);
+  const all = num.notes!.map((n, i) => ({ ...n, i })),
+    listed = (notes: typeof all, at: number) =>
+      Decoration.widget(at, () => Object.assign(drawNotes(notes), { className: 'chnotes' }), {
+        key: `notes${notes.map((n) => `${n.i} ${n.num} ${n.gone} ${n.text}`).join('|')}`,
+        side: -2,
+        ignoreSelection: true,
+      }),
+    last = all.filter((n) => n.chapter === end);
+  const lists = num.refs!.flatMap((r, i) => {
+    const notes = all.filter((n) => r.from && n.chapter === r.from);
     if (!r.ids.length && !notes.length) return [];
     const next = num.refs![i + 1]?.from ?? end;
     let at = next;
@@ -50,15 +58,7 @@ export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
       $p = doc.resolve(at)
     )
       at -= $p.nodeBefore.nodeSize;
-    const under = notes.length
-      ? [
-          Decoration.widget(at, () => Object.assign(drawNotes(notes), { className: 'chnotes' }), {
-            key: `notes${r.from}|${notes.map((n) => `${n.i} ${n.num} ${n.text}`).join('|')}`,
-            side: -2,
-            ignoreSelection: true,
-          }),
-        ]
-      : [];
+    const under = notes.length ? [listed(notes, at)] : [];
     if (!r.ids.length) return under;
     const key = `refs${r.from}|${r.ids.map((id) => items.get(id)?.textContent).join('|')}`;
     return [
@@ -93,6 +93,7 @@ export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
       ),
     ];
   });
+  return last.length ? [...lists, listed(last, doc.content.size)] : lists;
 }
 
 /** One chapter at a time: the others stay in the document but are not laid out, so a long book types like a short one. */

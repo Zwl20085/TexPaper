@@ -252,5 +252,8 @@
 {"id": "BK2", "what": "The footnotes of a book are nowhere to be seen while typing, only their numbers", "by": "user", "test": "tests/regress-book.mjs"},
 {"id": "BK3", "what": "The title of a book is missing in the pane Navigation", "by": "user", "test": "tests/regress-book.mjs"},
 {"id": "BK4", "what": "In a book the tab Home offers the heading styles of a paper", "by": "code", "test": "tests/regress-book.mjs"},
-{"id": "BK5", "what": "With the whole book on screen its footnotes are not shown", "by": "code", "test": "tests/regress-book.mjs"}
+{"id": "BK5", "what": "With the whole book on screen its footnotes are not shown", "by": "code", "test": "tests/regress-book.mjs"},
+{"id": "BK6", "what": "A footnote in a table of a book that is longer than a page stops the app and makes hundreds of empty pages", "by": "test", "test": "tests/regress-book.mjs"},
+{"id": "BK7", "what": "The A4 pages of a book are higher than a sheet of A4", "by": "test", "test": "tests/regress-book.mjs"},
+{"id": "BK8", "what": "A footnote in a biography counts as one of the last chapter of a book", "by": "test", "test": "tests/regress-book.mjs"}
 ]

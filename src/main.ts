@@ -34,7 +34,7 @@ import { failed, fileInfo, missingPart, save, saveDesk, zipped } from './app/sav
 import { app, assets, desktop, view } from './app/state';
 import { edits, flush, rescue } from './app/storing';
 import { backupUi, recorder } from './app/versions';
-import { alone, applyView, pages, pdf, second, zoom, zoomPages } from './app/views';
+import { alone, applyView, pages, pdf, second, wheelZoom, zoom, zoomPages } from './app/views';
 import { voice } from './app/voice';
 
 makeRibbon();
@@ -53,6 +53,7 @@ pinch(
   () => pdf?.zoom || 1,
   zoomPages,
 );
+canvas.addEventListener('wheel', wheelZoom, { passive: false });
 document
   .getElementById('app')!
   .append(

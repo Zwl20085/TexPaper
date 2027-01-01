@@ -420,6 +420,9 @@ button:disabled {
 .outline button:hover {
   background: var(--hover);
 }
+.outline .olt {
+  font-weight: 700;
+}
 .outline .ol2 {
   padding-left: 18px;
 }
@@ -723,7 +726,7 @@ button:disabled {
 }
 
 /* A book: one column, Wiley's text block, chapters on new pages. */
-.page[data-look='book'] .doc .hd + p {
+.page[data-look='book'] .doc :is(.hd + p, .hd + .pn-room + p) {
   text-indent: 0;
 }
 .group[hidden] {
@@ -741,11 +744,15 @@ button:disabled {
   column-count: auto;
   height: auto;
 }
-.allch > * {
+/* The title page is measured (firstpage.ts), and its floats have to reach the text beside them. */
+.allch > :not(.pf, .fp) {
   content-visibility: auto;
   contain-intrinsic-size: auto 60pt;
 }
-.allch > .hd1 {
+.allch > .fp > .fp-foot {
+  margin-bottom: 60pt;
+}
+.page[data-look='book'] .allch > .hd1 {
   margin-top: 60pt;
 }
 .ixm::after {
@@ -1126,10 +1133,10 @@ button:disabled {
   float: right;
   clear: none;
 }
-.page:not(.foot) .fp {
+.page:not(.foot, .bfoot) .fp {
   display: none;
 }
-.page.foot .pf-thanks {
+.page:is(.foot, .bfoot) .pf-thanks {
   position: absolute;
   left: var(--ms);
   top: calc(var(--mt) + var(--h));
@@ -1141,7 +1148,7 @@ button:disabled {
   padding: 11.5pt 0 0;
   line-height: 9.2pt;
 }
-.page.foot .pf-thanks::before {
+.page:is(.foot, .bfoot) .pf-thanks::before {
   content: '';
   position: absolute;
   top: 6.6pt;
@@ -1149,11 +1156,11 @@ button:disabled {
   width: 144pt;
   border-top: 0.5pt solid #000;
 }
-.page.foot.nofoot .pf-thanks {
+.page:is(.foot, .bfoot).nofoot .pf-thanks {
   transform: none;
   padding: 0;
 }
-.page.foot.nofoot .pf-thanks::before {
+.page:is(.foot, .bfoot).nofoot .pf-thanks::before {
   content: 'First-page footnote: dates, funding and affiliations';
   top: 0;
   border: 0;
@@ -1166,8 +1173,105 @@ button:disabled {
   color: #9aa3b0;
   pointer-events: none;
 }
+/* A book has one column, and its class sets no line above this note. */
+.page[data-look='book'].bfoot .pf-thanks {
+  width: calc(var(--w) - 2 * var(--ms));
+}
+.page[data-look='book'].bfoot:not(.nofoot) .pf-thanks::before {
+  content: none;
+}
+.page[data-look='book'].bfoot.nofoot .pf-thanks::before {
+  content: 'Affiliations, at the foot of the title page';
+}
+/* In the whole book the title page keeps its full height, and the next chapter starts below it. */
+.page[data-look='book'].bfoot .doc.flow > .hd1 {
+  clear: both;
+}
+/* Boxes that stand beside a float would shrink into the space beside it. */
+.page[data-look='book']:not(.web) .doc:not(.flow) > :is(.fig, .tb, .eq, .raw, .bio) {
+  width: 100%;
+  box-sizing: border-box;
+}
+/* The footnotes of a book; notes.ts keeps their place free. */
+.pn-room {
+  height: 0;
+}
+.pn-room > * {
+  float: left;
+  clear: left;
+  width: 0;
+  pointer-events: none;
+}
+.pn-room > .pn-foot {
+  width: 100%;
+  break-inside: avoid;
+}
+.pnotes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pn-page {
+  position: absolute;
+  left: var(--ms);
+  right: var(--ms);
+  transform: translateY(-100%);
+  box-sizing: border-box;
+  max-height: calc(var(--h) - 60pt);
+  overflow: auto;
+  padding-top: 9pt;
+  background: #fff;
+  pointer-events: auto;
+}
+.pn-page::before {
+  content: '';
+  position: absolute;
+  top: 5pt;
+  left: 0;
+  width: 40%;
+  border-top: 0.5pt solid #000;
+}
+.pnote {
+  font:
+    8pt/9.5pt 'Times New Roman',
+    'Liberation Serif',
+    Times,
+    serif;
+  color: #000;
+  text-align: justify;
+  text-indent: 1em;
+  hyphens: auto;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+.pnote sup {
+  font-size: 0.7em;
+  line-height: 0;
+}
+.pnote:hover {
+  background: #eaf2fc;
+  border-radius: 2px;
+}
+/* Without pages on screen the notes of a chapter stand at its end. */
+.chnotes {
+  display: none;
+  margin-top: 14pt;
+  padding-top: 4pt;
+  border-top: 0.5pt solid #000;
+}
+.page.web .chnotes,
+.doc.flow .chnotes {
+  display: block;
+}
+.page.web .pnote {
+  font-size: 10pt;
+  line-height: 1.4;
+}
+.page.web .pnotes {
+  display: none;
+}
 /* It lies over the text: a list that goes on in the next column would otherwise lie over it and take its clicks. */
-.page:is(.foot, .footend) .pf-thanks {
+.page:is(.foot, .bfoot, .footend) .pf-thanks {
   z-index: 1;
 }
 /* In one column, which is all that a browser without column-wrap can show, there are no pages, so it stands below the end of the text. */

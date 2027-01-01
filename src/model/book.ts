@@ -52,6 +52,7 @@ export function bookNumbering(doc: PMNode, final = false): Numbering {
     order: string[] = [],
     sig: string[] = ['book'],
     cited = new Set<string>();
+  const notes: NonNullable<Numbering['notes']> = [];
   const refs: NonNullable<Numbering['refs']> = [{ from: 0, ids: [], targets: new Map() }];
   let part = 0,
     chap = 0,
@@ -59,7 +60,8 @@ export function bookNumbering(doc: PMNode, final = false): Numbering {
     fig = 0,
     tab = 0,
     eq = 0,
-    alg = 0;
+    alg = 0,
+    fn = 0;
   const h = [0, 0, 0, 0],
     path = ['', '', '', ''];
   const put = (id: string, t: Target) => {
@@ -79,6 +81,7 @@ export function bookNumbering(doc: PMNode, final = false): Numbering {
       case 'heading': {
         const { level, id, style } = n.attrs;
         if (level === 1) refs.push({ from: pos, ids: [], targets: new Map() });
+        if (level === 1 && style !== 'part') fn = 0;
         if (style === 'part') {
           const num = roman(++part);
           headings.set(pos, `Part ${num}`);
@@ -160,7 +163,8 @@ export function bookNumbering(doc: PMNode, final = false): Numbering {
         sig.push('r' + n.attrs.target + n.attrs.bare);
         return false;
       case 'footnote':
-        sig.push('f');
+        notes.push({ chapter: refs.at(-1)!.from, pos, num: ++fn, text: n.attrs.text });
+        sig.push('f' + n.attrs.text);
         return false;
     }
     return true;
@@ -171,7 +175,7 @@ export function bookNumbering(doc: PMNode, final = false): Numbering {
     r.ids = r.ids.filter((id) => targets.has(id));
     for (const id of r.ids) r.targets.set(id, { ...targets.get(id)!, num: String(++k) });
   }
-  return { targets, headings, order, refs, sig: sig.join('|') };
+  return { targets, headings, order, refs, notes, sig: sig.join('|') };
 }
 
 const N = schema.nodes,

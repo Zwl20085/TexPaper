@@ -247,5 +247,10 @@
 {"id": "LR11", "what": "Figures that a command of the preamble makes land above the abstract", "by": "test", "test": "tests/regress-order.mjs"},
 {"id": "LR12", "what": "A figure inside a box of LaTeX code makes LaTeX run until its memory is full", "by": "test", "test": "tests/regress-order.mjs"},
 {"id": "LR13", "what": "Figures across the page stand elsewhere in the Word file than while typing", "by": "test", "test": "tests/regress-order.mjs"},
-{"id": "LR14", "what": "In the Word file of a book, LaTeX code for a figure across the page stands at the end or in a part with two columns", "by": "code", "test": "tests/regress-order.mjs"}
+{"id": "LR14", "what": "In the Word file of a book, LaTeX code for a figure across the page stands at the end or in a part with two columns", "by": "code", "test": "tests/regress-order.mjs"},
+{"id": "BK1", "what": "The affiliations of a book stand in the middle of its title page, not at the foot", "by": "user", "test": "tests/regress-book.mjs"},
+{"id": "BK2", "what": "The footnotes of a book are nowhere to be seen while typing, only their numbers", "by": "user", "test": "tests/regress-book.mjs"},
+{"id": "BK3", "what": "The title of a book is missing in the pane Navigation", "by": "user", "test": "tests/regress-book.mjs"},
+{"id": "BK4", "what": "In a book the tab Home offers the heading styles of a paper", "by": "code", "test": "tests/regress-book.mjs"},
+{"id": "BK5", "what": "With the whole book on screen its footnotes are not shown", "by": "code", "test": "tests/regress-book.mjs"}
 ]

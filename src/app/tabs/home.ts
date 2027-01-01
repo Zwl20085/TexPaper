@@ -1,4 +1,6 @@
 /** The Home tab of the ribbon. */
+import { isBook } from '../../model/layout';
+import { bookStyles } from '../../ui/booktab';
 import * as I from 'lucide';
 import { EditorState } from 'prosemirror-state';
 import * as C from '../../editor/commands';
@@ -110,6 +112,19 @@ export const homeTab = (): Tab => ({
     },
     {
       name: 'Styles',
+      when: (s) => isBook(s.doc),
+      rank: 2,
+      items: [
+        {
+          gallery: [bookStyles.at(-1)!, ...bookStyles.slice(1, -1)],
+          value: C.currentStyle,
+          run: (v: string) => run(C.setStyle(v as C.StyleName)),
+        },
+      ],
+    },
+    {
+      name: 'Styles',
+      when: (s) => !isBook(s.doc),
       items: [
         {
           gallery: [

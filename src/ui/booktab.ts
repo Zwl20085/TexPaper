@@ -20,6 +20,17 @@ export const bookCites = (num: Numbering, pos: number): Numbering =>
   num.refs ? { ...num, targets: new Map([...num.targets, ...citesAt(num, pos)]) } : num;
 
 const style = (id: string, label: string) => ({ id, label, cls: `b-${id}` });
+/** The styles of a book, for its own tab and for Home. */
+export const bookStyles = [
+  style('part', 'Part'),
+  style('h1', 'Chapter'),
+  style('h2', 'Section'),
+  style('h3', 'Subsection'),
+  style('h4', 'Sub-sub'),
+  style('star', 'Preface etc.'),
+  style('appendix', 'Appendix'),
+  style('body', 'Body text'),
+];
 export function bookTab(o: Host): Tab {
   const at = (s: EditorState) => chapterKey.getState(s)!,
     go = (i: number) => {
@@ -47,16 +58,7 @@ export function bookTab(o: Host): Tab {
         name: 'Heading styles',
         items: [
           {
-            gallery: [
-              style('part', 'Part'),
-              style('h1', 'Chapter'),
-              style('h2', 'Section'),
-              style('h3', 'Subsection'),
-              style('h4', 'Sub-sub'),
-              style('star', 'Preface etc.'),
-              style('appendix', 'Appendix'),
-              style('body', 'Body text'),
-            ],
+            gallery: bookStyles,
             value: C.currentStyle,
             run: (v: string) => o.run(C.setStyle(v as C.StyleName)),
           },

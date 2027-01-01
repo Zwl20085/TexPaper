@@ -3,6 +3,30 @@ import { AllSelection, Plugin, PluginKey, Selection, TextSelection, type EditorS
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { isBook, sectionAt, sections, type Section } from '../model/book';
 import type { Numbering } from '../model/numbering';
+import { renderMath } from '../model/math';
+
+/** Footnotes as they stand below the text. `data-i` is the place of a note in the list of the whole book. */
+export function drawNotes(notes: { i: number; num: number; text: string }[]): HTMLElement {
+  const box = document.createElement('div');
+  box.contentEditable = 'false';
+  for (const n of notes) {
+    const d = document.createElement('div'),
+      no = document.createElement('sup');
+    d.className = 'pnote';
+    d.dataset.i = String(n.i);
+    d.title = 'Click to change this footnote';
+    no.textContent = String(n.num);
+    d.append(no);
+    for (const t of n.text.split(/(\$[^$]+\$)/))
+      if (/^\$.+\$$/.test(t)) {
+        const m = document.createElement('span');
+        m.innerHTML = renderMath(t.slice(1, -1), false);
+        d.append(m);
+      } else d.append(t);
+    box.append(d);
+  }
+  return box;
+}
 
 /** The references of each chapter, shown at its end. A click on one opens its box. */
 export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
@@ -15,7 +39,8 @@ export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
     }
   });
   return num.refs!.flatMap((r, i) => {
-    if (!r.ids.length) return [];
+    const notes = num.notes!.map((n, i) => ({ ...n, i })).filter((n) => r.from && n.chapter === r.from);
+    if (!r.ids.length && !notes.length) return [];
     const next = num.refs![i + 1]?.from ?? end;
     let at = next;
     // A part heading stands between two chapters; the list goes in front of it.
@@ -25,8 +50,19 @@ export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
       $p = doc.resolve(at)
     )
       at -= $p.nodeBefore.nodeSize;
+    const under = notes.length
+      ? [
+          Decoration.widget(at, () => Object.assign(drawNotes(notes), { className: 'chnotes' }), {
+            key: `notes${r.from}|${notes.map((n) => `${n.i} ${n.num} ${n.text}`).join('|')}`,
+            side: -2,
+            ignoreSelection: true,
+          }),
+        ]
+      : [];
+    if (!r.ids.length) return under;
     const key = `refs${r.from}|${r.ids.map((id) => items.get(id)?.textContent).join('|')}`;
     return [
+      ...under,
       Decoration.widget(
         at,
         () => {

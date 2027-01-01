@@ -2,7 +2,8 @@ import type { Node as PMNode, ResolvedPos } from 'prosemirror-model';
 import { Plugin, PluginKey, TextSelection, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { WIDE } from '../latex/here';
-import { isBook } from '../model/layout';
+import { BOOK, isBook } from '../model/layout';
+import { chapterKey, isWhole, nowAt } from './bookview';
 
 /**
  * Word sets the first-page footnote at the foot of the left column. Here it is laid over that place, and two floats keep the
@@ -50,7 +51,14 @@ class Foot {
     clearTimeout(this.timer);
   }
   update(_v: EditorView, old?: EditorState) {
-    if (old && old.doc === this.view.state.doc && key.getState(old) === key.getState(this.view.state)) return;
+    const s = this.view.state;
+    if (
+      old &&
+      old.doc === s.doc &&
+      key.getState(old) === key.getState(s) &&
+      chapterKey.getState(old) === chapterKey.getState(s)
+    )
+      return;
     const k = this.view.dom.children,
       now = [...k].filter((e) => e.matches('.pf-title, .pf-authors, .pf-thanks'));
     if (now.some((e, i) => e !== this.seen[i])) {
@@ -59,13 +67,14 @@ class Foot {
       this.seen = now;
     }
     this.fit();
+    if (isBook(this.view.state.doc)) return;
     if (this.view.state.doc.children.some(isWide) || key.getState(this.view.state)! > THANKS) {
       clearTimeout(this.timer);
       this.timer = window.setTimeout(() => this.place(), 200);
     }
   }
   private get on() {
-    return !this.page.classList.contains('web') && !isBook(this.view.state.doc);
+    return !this.page.classList.contains('web');
   }
   /** Points on the first sheet, whatever the zoom: where the text block ends, and how to measure from the top of the sheet. */
   private sheet() {
@@ -77,14 +86,18 @@ class Foot {
   }
   /** Gives the floats their heights. */
   private fit() {
-    const end = this.page.classList.contains('web') && !isBook(this.view.state.doc);
-    this.page.classList.toggle('foot', this.on);
+    const s0 = this.view.state,
+      book = isBook(s0.doc),
+      end = this.page.classList.contains('web') && (!book || (!isWhole(s0) && nowAt(s0)?.kind === 'front'));
+    this.page.classList.toggle('foot', this.on && !book);
+    this.page.classList.toggle('bfoot', this.on && book);
     this.page.classList.toggle('footend', end);
     if (end) this.below();
     if (!this.on) return;
     const box = this.view.dom.querySelector<HTMLElement>(':scope > .fp'),
       foot = this.view.dom.querySelector<HTMLElement>(':scope > .pf-thanks');
-    if (!box || !foot) return;
+    // Another chapter of a book is on screen, and the title page is out of sight.
+    if (!box || !foot || (book && !isWhole(s0) && nowAt(s0)?.kind !== 'front')) return;
     const s = this.sheet();
     if (!(s.k > 0)) return;
     this.symbols(s.k);
@@ -121,7 +134,7 @@ class Foot {
   }
   /** Finds the last two-column block that the first page has room for above the footnote. */
   private place() {
-    if (!this.on) return;
+    if (!this.on || isBook(this.view.state.doc)) return;
     const doc = this.view.state.doc,
       box = this.view.dom.querySelector<HTMLElement>(':scope > .fp'),
       foot = this.view.dom.querySelector<HTMLElement>(':scope > .pf-thanks');
@@ -155,7 +168,7 @@ function arrows(view: EditorView, e: KeyboardEvent): boolean {
     e.metaKey ||
     e.altKey ||
     e.isComposing ||
-    !view.dom.parentElement?.matches('.foot, .footend')
+    !view.dom.parentElement?.matches('.foot, .bfoot, .footend')
   )
     return false;
   const { state } = view,
@@ -183,7 +196,7 @@ function arrows(view: EditorView, e: KeyboardEvent): boolean {
 let held: { x: number; y: number } | null = null;
 const inFoot = ($p: ResolvedPos) => $p.depth > 0 && $p.index(0) === THANKS;
 const footOf = (view: EditorView) =>
-  view.dom.parentElement?.matches('.foot, .footend')
+  view.dom.parentElement?.matches('.foot, .bfoot, .footend')
     ? view.dom.querySelector<HTMLElement>(':scope > .pf-thanks')
     : null;
 /** The place in the footnote that is nearest to a point. */
@@ -215,8 +228,8 @@ function press(view: EditorView, e: MouseEvent): boolean {
   let from: number | null = null;
   if (foot && !e.shiftKey && e.detail < 2 && (e.target === view.dom || e.target === foot)) {
     const r = foot.getBoundingClientRect(),
-      pages = view.dom.parentElement!.matches('.foot'),
-      k = r.width / 252,
+      pages = view.dom.parentElement!.matches('.foot, .bfoot'),
+      k = r.width / (isBook(view.state.doc) ? BOOK.w : 252),
       $p =
         e.clientY >= r.top && (!pages || (e.clientX <= r.right + 7 * k && e.clientY <= r.bottom + 48 * k))
           ? nearest(view, foot, e.clientX, e.clientY)
@@ -270,15 +283,13 @@ export const firstPage = new Plugin<number>({
     createSelectionBetween: within,
     handleDOMEvents: { mousedown: press },
     decorations: (s) =>
-      isBook(s.doc)
-        ? null
-        : DecorationSet.create(s.doc, [
-            Decoration.widget(posOf(s.doc, Math.min(key.getState(s)!, s.doc.childCount)), make, {
-              side: -1,
-              key: 'fp',
-              ignoreSelection: true,
-            }),
-          ]),
+      DecorationSet.create(s.doc, [
+        Decoration.widget(posOf(s.doc, isBook(s.doc) ? THANKS : Math.min(key.getState(s)!, s.doc.childCount)), make, {
+          side: -1,
+          key: 'fp',
+          ignoreSelection: true,
+        }),
+      ]),
   },
   view: (v) => new Foot(v),
 });

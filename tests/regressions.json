@@ -160,6 +160,7 @@
 {"id": "KK5", "what": "In Word, the drop capital is gone after everything was deleted with Track Changes and Word rejects it", "by": "windows", "test": "manual", "look": "Track Changes, select all, Delete, export to Word, Reject All Changes: the first paragraph has its large letter", "open": true},
 {"id": "MM1", "what": "A passage copied into Word arrives without equations, pictures and numbers, and nothing says so", "by": "windows", "test": "tests/regress-clipboard.mjs"},
 {"id": "w12", "what": "The footnote of the first page cannot be clicked: a list that goes on in the next column lies over it unseen", "by": "user", "test": "tests/regress-clicks.mjs"},
+{"id": "w13", "what": "The window of the app could only be moved by its title bar, and the blue line under it, which the mouse meets first, did nothing", "by": "user", "test": "desktop/test.mjs"},
 {"id": "NN1", "what": "Below 80 % size, a click on a table caption or a small header cell selects cells", "by": "test", "test": "tests/regress-clicks.mjs"},
 {"id": "OO1", "what": "A heading and its text cut before an equation: the next paste or letter replaces the equation", "by": "test", "test": "tests/regress-clipboard.mjs"},
 {"id": "PP1", "what": "In Word, updating the contents of a book turns every reference to a chapter or section into an error", "by": "windows", "test": "tests/regress-word.test.ts", "step": "[PP1]"},

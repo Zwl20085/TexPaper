@@ -163,6 +163,7 @@ export class Ribbon {
     this.shut?.();
     const r = el.getBoundingClientRect();
     el.classList.add('drop');
+    document.body.classList.add('dropped');
     inner.style.top = `${r.bottom}px`;
     inner.style.left = `${Math.max(4, Math.min(r.left, innerWidth - inner.offsetWidth - 4))}px`;
     const off = (e: Event) => {
@@ -174,6 +175,7 @@ export class Ribbon {
     this.shut = () => {
       this.shut = null;
       el.classList.remove('drop');
+      document.body.classList.remove('dropped');
       inner.removeEventListener('click', pick);
       removeEventListener('pointerdown', off, true);
       removeEventListener('keydown', off, true);

@@ -125,7 +125,7 @@ export const layoutTab = (): Tab => ({
         {
           select: [
             ['here', 'Figures and tables in place'],
-            ['top', 'Figures and tables at column tops'],
+            ['top', 'Figures and tables at the top'],
           ],
           label: 'Where figures and tables stand on the finished page',
           value: (s: EditorState) => layoutOf(s.doc).floats,
@@ -133,11 +133,11 @@ export const layoutTab = (): Tab => ({
         },
         {
           label: 'Large first letter',
+          when: (s) => !isBook(s.doc),
           big: true,
           icon: I.CaseUpper,
           tip: 'The large letter that starts the first section',
-          enabled: (s) => !isBook(s.doc),
-          active: (s) => layoutOf(s.doc).dropCap && !isBook(s.doc),
+          active: (s) => layoutOf(s.doc).dropCap,
           run: () => setPage({ dropCap: !layoutOf(view.state.doc).dropCap }),
         },
       ],

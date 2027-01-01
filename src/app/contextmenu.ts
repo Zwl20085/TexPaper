@@ -1,4 +1,5 @@
 /** The menu of the right mouse button. */
+import { isBook } from '../model/layout';
 import * as I from 'lucide';
 import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
 import { type Command, NodeSelection, TextSelection } from 'prosemirror-state';
@@ -288,7 +289,7 @@ export function menuFor(): MenuItem[] {
             run: () => void copyRef(),
           },
           tab && { label: 'Turn into nomenclature', icon: I.BookA, run: nomenclature },
-          {
+          !isBook(s.doc) && {
             label: 'Span two columns',
             checked: !!(tab ?? fig)!.node.attrs.wide,
             run: toggleAttr('wide', N.table_block, N.figure),

@@ -1,4 +1,5 @@
 /** Character and paragraph format, letter case, symbols, tables from the ribbon. */
+import { isBook } from '../model/layout';
 import * as I from 'lucide';
 import { toggleMark } from 'prosemirror-commands';
 import { type MarkType } from 'prosemirror-model';
@@ -50,7 +51,7 @@ export async function symbols() {
 export async function paragraph() {
   const p = C.paraOf(view.state);
   if (!p) return void toast('Put the cursor in a body paragraph first.');
-  const r = await paraDialog(p);
+  const r = await paraDialog(p, isBook(view.state.doc) ? 'book' : 'journal');
   view.focus();
   if (r) run(C.setPara(r));
 }

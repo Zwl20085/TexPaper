@@ -1,5 +1,6 @@
 /** The View tab of the ribbon. */
 import * as I from 'lucide';
+import { isBook } from '../../model/layout';
 import { logDialog } from '../../ui/dialogs';
 import { narrow, noPane } from '../../ui/phone';
 import { type Tab } from '../../ui/ribbon';
@@ -21,6 +22,19 @@ export const viewTab = (): Tab => ({
           big: true,
           icon: I.Columns2,
           enabled: () => CSS.supports('column-wrap', 'wrap') && !narrow.matches,
+          when: (s) => !isBook(s.doc),
+          active: () => !oneColumn(),
+          run: () => {
+            view$.web = false;
+            applyView();
+          },
+        },
+        {
+          label: 'Pages',
+          big: true,
+          icon: I.File,
+          enabled: () => CSS.supports('column-wrap', 'wrap') && !narrow.matches,
+          when: (s) => isBook(s.doc),
           active: () => !oneColumn(),
           run: () => {
             view$.web = false;

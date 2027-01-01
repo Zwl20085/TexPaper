@@ -1,4 +1,5 @@
 /** The Insert tab of the ribbon. */
+import { isBook } from '../../model/layout';
 import * as I from 'lucide';
 import * as C from '../../editor/commands';
 import { type Tab } from '../../ui/ribbon';
@@ -26,6 +27,7 @@ export const insertTab = (): Tab => ({
         },
         {
           label: 'Column break',
+          when: (s) => !isBook(s.doc),
           text: 'Column break',
           icon: I.Columns2,
           tip: 'Column break (Ctrl+Shift+Enter)',

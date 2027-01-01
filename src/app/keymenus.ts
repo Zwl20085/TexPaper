@@ -4,6 +4,7 @@ import { type Node as PMNode } from 'prosemirror-model';
 import { NodeSelection, TextSelection } from 'prosemirror-state';
 import * as C from '../editor/commands';
 import { letters, visible } from '../model/fields';
+import { isBook } from '../model/layout';
 import { letter } from '../model/figures';
 import { renderMath } from '../model/math';
 import { refText } from '../model/numbering';
@@ -110,6 +111,7 @@ export function refMenu() {
 
 /** The menu for putting in something new. */
 export function insertMenu() {
+  const book = isBook(view.state.doc);
   const head = (no: string, text: string, k: C.StyleName, find = ''): Row => ({
     no,
     text,
@@ -133,13 +135,24 @@ export function insertMenu() {
         label: 'Heading',
         icon: I.Heading,
         hot: 'h',
-        rows: () => [
-          head('I.', 'Section', 'h1', '1'),
-          head('A.', 'Subsection', 'h2', '2'),
-          head('1)', 'Sub-subsection', 'h3', '3'),
-          head('', 'Section without number', 'star'),
-          head('', 'Appendix', 'appendix'),
-        ],
+        rows: () =>
+          book
+            ? [
+                head('1', 'Chapter', 'h1', '1'),
+                head('1.1', 'Section', 'h2', '2'),
+                head('1.1.1', 'Subsection', 'h3', '3'),
+                head('', 'Sub-subsection', 'h4', '4'),
+                head('', 'Chapter without number, such as a preface', 'star'),
+                head('', 'Appendix', 'appendix'),
+                head('', 'Part', 'part'),
+              ]
+            : [
+                head('I.', 'Section', 'h1', '1'),
+                head('A.', 'Subsection', 'h2', '2'),
+                head('1)', 'Sub-subsection', 'h3', '3'),
+                head('', 'Section without number', 'star'),
+                head('', 'Appendix', 'appendix'),
+              ],
       },
       { label: 'Reference to…', icon: I.Link, hot: 'r', key: 'Ctrl+Shift+C', run: refMenu },
       { label: 'Footnote…', icon: I.Superscript, hot: 'n', run: footnote },
@@ -152,13 +165,17 @@ export function insertMenu() {
         key: 'Ctrl+Enter',
         run: () => run(C.breakHere('\\clearpage')),
       },
-      {
-        label: 'Column break',
-        icon: I.Columns2,
-        hot: 'b',
-        key: 'Ctrl+Shift+Enter',
-        run: () => run(C.breakHere('\\newpage')),
-      },
+      ...(book
+        ? []
+        : [
+            {
+              label: 'Column break',
+              icon: I.Columns2,
+              hot: 'b',
+              key: 'Ctrl+Shift+Enter',
+              run: () => run(C.breakHere('\\newpage')),
+            },
+          ]),
       { label: 'LaTeX code…', icon: I.Code, hot: 'l', run: latexCode },
       {
         label: 'All shortcuts…',

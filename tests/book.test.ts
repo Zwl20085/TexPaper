@@ -3,6 +3,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { parseLatex } from '../src/latex/parse';
 import { toLatex } from '../src/latex/export';
 import { computeNumbering, refText, citesAt, citeText } from '../src/model/numbering';
+import { lengths, links } from '../src/editor/assist';
 import { indexLines, splitTerm, sections, blankBook } from '../src/model/book';
 
 export const SRC = String.raw`\documentclass{book}
@@ -184,5 +185,22 @@ describe('books', () => {
     const t = toLatex(open('\\title{T}\\author{A}\\maketitle\nFor my parents.\n\n\\chapter{One}\nA.')).tex;
     expect(t.indexOf('For my parents.')).toBeLessThan(t.indexOf('\\tableofcontents'));
     expect(t.indexOf('\\tableofcontents')).toBeLessThan(t.indexOf('\\chapter{One}'));
+  });
+
+  it('[BK41] the reports read a book as a book', () => {
+    const d = parseLatex(
+      String.raw`\documentclass{book}\begin{document}\title{T}\author{A}\maketitle\part{Basics}Words here.\chapter{One}See Chapter 2, Table A.1 and Appendix B, as in a part of it.\appendix\chapter{More}Text.\begin{thebibliography}{9}\bibitem{a} Work.\end{thebibliography}\end{document}`,
+    );
+    expect(lengths(d).parts.map((p) => p.name)).toEqual([
+      'Title',
+      'Part I: Basics',
+      '1  One',
+      'Appendix A: More',
+      'References (1)',
+    ]);
+    const r = links(d);
+    expect(r.hits.some((h) => h.note === 'This reference is never cited')).toBe(true);
+    const typed = r.hits.filter((h) => /^Typed/.test(h.note!)).map((h) => d.textBetween(h.from, h.to));
+    expect(typed).toEqual(['Chapter 2', 'Table A.1', 'Appendix B']);
   });
 });

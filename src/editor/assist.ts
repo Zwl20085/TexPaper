@@ -1,4 +1,5 @@
 import type { Node as PMNode } from 'prosemirror-model';
+import { isBook } from '../model/layout';
 import { computeNumbering, refText } from '../model/numbering';
 
 /** Optional helpers. Each one only reads the paper and points at places; nothing is changed by itself. */
@@ -54,6 +55,7 @@ export function lengths(doc: PMNode): { parts: Part[]; total: number } {
   let cur: Part | null = null;
   doc.forEach((n, p, i) => {
     if (i === 0) return void parts.push({ name: 'Title', words: count(text(n)), pos: p });
+    if (i === 3 && isBook(doc)) return; // a book prints no abstract
     if (i === 3) return void parts.push({ name: 'Abstract', words: count(text(n)), pos: p });
     if (i < FRONT) return;
     if (n.type.name === 'bibliography' || n.type.name === 'biography') {
@@ -66,7 +68,11 @@ export function lengths(doc: PMNode): { parts: Part[]; total: number } {
       return;
     }
     if (n.type.name === 'heading' && n.attrs.level === 1) {
-      cur = { name: `${num.headings.get(p) ?? ''}${n.textContent}`, words: 0, pos: p };
+      cur = {
+        name: `${(num.headings.get(p) ?? '').replace(/^((Part|Appendix) \w+)\s*$/, '$1: ')}${n.textContent}`,
+        words: 0,
+        pos: p,
+      };
       parts.push(cur);
       return;
     }
@@ -250,7 +256,12 @@ export function links(doc: PMNode): Report {
     const to = t.pos + n.nodeSize;
     if (t.kind === 'cite') {
       if (!cited.has(id))
-        hits.push({ from: t.pos, to, text: t.text.slice(0, 80) || '(empty)', note: `[${t.num}] is never cited` });
+        hits.push({
+          from: t.pos,
+          to,
+          text: t.text.slice(0, 80) || '(empty)',
+          note: t.num ? `[${t.num}] is never cited` : 'This reference is never cited',
+        });
     } else if ((t.kind === 'fig' || t.kind === 'tab') && !used.has(id))
       hits.push({
         from: t.pos,
@@ -259,11 +270,14 @@ export function links(doc: PMNode): Report {
         note: `${refText(t, false)} is never mentioned in the text`,
       });
   }
+  const book = isBook(doc);
   // Numbers typed by hand do not follow when something is inserted before them.
   blocks(doc, (t, s, n) => {
     if (n.type.name !== 'caption')
       for (const m of t.matchAll(
-        /(?:Figs?\.|Figure|Table|Eqs?\.|Equation|Section)[ \u00a0]*\(?(?:\d+|[IVX]+)\)?|\[\d+\]/g,
+        book
+          ? /(?:Figs?\.|Figures?|Tables?|Eqs?\.|Equations?|Sections?|Chapters?|Appendix|Part)[ \u00a0]*\(?(?:(?:\d+|[A-Z])(?:\.\d+)+|\d+|[IVX]+\b|[A-H]\b)\)?|\[\d+\]/g
+          : /(?:Figs?\.|Figure|Table|Eqs?\.|Equation|Section)[ \u00a0]*\(?(?:\d+|[IVX]+)\)?|\[\d+\]/g,
       ))
         hits.push({
           from: s + m.index!,
@@ -274,7 +288,9 @@ export function links(doc: PMNode): Report {
   });
   return {
     title: 'References and mentions',
-    intro: 'IEEE asks that every reference is cited and every figure and table is mentioned in the text.',
+    intro: book
+      ? 'Every reference should be cited, and every figure and table mentioned in the text.'
+      : 'IEEE asks that every reference is cited and every figure and table is mentioned in the text.',
     hits,
     none: 'Everything is mentioned, and every number is live.',
   };

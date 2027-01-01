@@ -1,4 +1,5 @@
 /** The Table tab of the ribbon. */
+import { isBook } from '../../model/layout';
 import * as I from 'lucide';
 import { EditorState } from 'prosemirror-state';
 import { deleteColumn, deleteRow, isInTable, mergeCells, splitCell, toggleHeaderRow } from 'prosemirror-tables';
@@ -113,6 +114,7 @@ export const tableTab = (): Tab => ({
       items: [
         {
           label: 'Span two columns',
+          when: (s: EditorState) => !isBook(s.doc),
           big: true,
           icon: I.StretchHorizontal,
           active: attrOf('wide', N.table_block),

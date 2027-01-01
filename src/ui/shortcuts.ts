@@ -18,7 +18,7 @@ const LIST: [string, [string, string][]][] = [
   [
     'Headings and paragraphs',
     [
-      ['Ctrl+Alt+1', 'Section heading (2 and 3 for the levels below)'],
+      ['Ctrl+Alt+1', 'Section heading, in a book a chapter (2 and 3 for the levels below)'],
       ['Ctrl+Alt+0', 'Body text'],
       ['Ctrl+Shift+L', 'Bullets'],
       ['Ctrl+L', 'Align left (E centre, R right, J justify)'],

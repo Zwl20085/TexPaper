@@ -11,6 +11,7 @@ export interface Item {
   run: (el: HTMLElement) => void;
   active?: (s: EditorState) => boolean;
   enabled?: (s: EditorState) => boolean;
+  /** Left out where it makes no sense, as columns in a book. */ when?: (s: EditorState) => boolean;
   cls?: string;
 }
 export type Entry =
@@ -267,7 +268,7 @@ export class Ribbon {
         it.icon && icon(it.icon, it.big ? 26 : 17),
         it.text ? h('span', { class: 'tx' }, it.text) : it.big && h('span', {}, it.label),
       );
-      if (it.active || it.enabled)
+      if (it.active || it.enabled || it.when)
         this.upd.push({
           tab,
           f: (st) => {
@@ -277,6 +278,7 @@ export class Ribbon {
               b.setAttribute('aria-pressed', String(a));
             }
             if (it.enabled) b.disabled = !it.enabled(st);
+            if (it.when) b.hidden = !it.when(st);
           },
         });
       if (it.big) {

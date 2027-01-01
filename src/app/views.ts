@@ -14,7 +14,7 @@ import { clickOnPage, openOnPage } from './boxes';
 import { build, schedule, showProblem } from './building';
 import { menuFor, setPicAtMenu } from './contextmenu';
 import { picNow } from './figures';
-import { page, pdfHost, zoomLab } from './frame';
+import { canvas, page, pdfHost, zoomLab } from './frame';
 import { locate, seek } from './locating';
 import { ribbon } from './ribbon';
 import { save } from './saving';
@@ -144,16 +144,20 @@ function menuOnPage(x: number, y: number) {
   else contextMenu(x, y, menuFor(), () => view.focus());
 }
 
+function drawZoom() {
+  page.style.setProperty('zoom', String(view$.zoom));
+  zoomLab.textContent = `${Math.round(view$.zoom * 100)}%`;
+  localStorage.setItem('zoom', String(view$.zoom));
+}
+
 export function applyView() {
   if (alone && !inPane()) setAlone(false);
   document.body.classList.toggle('nopdf', !inPane());
   document.body.classList.toggle('nonav', !view$.nav);
   page.classList.toggle('web', oneColumn() || alone);
   /* out of sight, the cheaper view will do */ page.classList.toggle('marks', view$.marks);
-  page.style.setProperty('zoom', String(view$.zoom));
-  zoomLab.textContent = `${Math.round(view$.zoom * 100)}%`;
+  drawZoom();
   for (const k of ['pdf', 'nav', 'web', 'marks'] as const) localStorage.setItem(k, view$[k] ? '1' : '0');
-  localStorage.setItem('zoom', String(view$.zoom));
   if (view$.nav) drawOutline();
   schedule(0);
   if (view) ribbon.update(view.state);
@@ -170,11 +174,35 @@ export function zoomPages(z: number) {
   zoomLab.textContent = `${Math.round(z * 100)}%`;
 }
 
+const nextZoom = (d: number) => Math.min(2, Math.max(0.5, Math.round((view$.zoom + d) * 10) / 10));
 export const zoom = (d: number) => {
   if (alone && pdf) return zoomPages(Math.min(3, Math.max(0.3, Math.round(((pdf.zoom || 1) + d) * 20) / 20)));
-  view$.zoom = Math.min(2, Math.max(0.5, Math.round((view$.zoom + d) * 10) / 10));
+  view$.zoom = nextZoom(d);
   applyView();
 };
+
+/** Ctrl and the wheel over the text make it larger or smaller, and what is under the mouse stays there. Two fingers on a touchpad arrive the same way, in many small turns. */
+let turned = 0;
+export function wheelZoom(e: WheelEvent) {
+  if (!e.ctrlKey) return;
+  e.preventDefault(); // Also at the largest and smallest size, or the browser would zoom the whole window.
+  const d = e.deltaY * (e.deltaMode ? 40 : 1);
+  turned = turned * d < 0 ? d : turned + d;
+  if (Math.abs(turned) < 40) return;
+  const z = nextZoom(turned < 0 ? 0.1 : -0.1);
+  turned = 0;
+  if (z === view$.zoom) return;
+  let at: Element = page;
+  for (let x = e.target as Element | null; x && x !== page; x = x.parentElement)
+    if (x.parentElement === view.dom) at = x;
+  const was = at.getBoundingClientRect();
+  view$.zoom = z;
+  drawZoom();
+  const now = at.getBoundingClientRect(),
+    part = (from: number, size: number, p: number) => (size ? (p - from) / size : 0);
+  canvas.scrollTop += now.top + part(was.top, was.height, e.clientY) * now.height - e.clientY;
+  canvas.scrollLeft += now.left + part(was.left, was.width, e.clientX) * now.width - e.clientX;
+}
 export const onPage = {
   label: 'Edit final page',
   big: true,

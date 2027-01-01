@@ -28,7 +28,7 @@ const book = async () => {
   },
   style = async (s) => {
     await tab('Book');
-    await page.click(`.sty.b-${s}`);
+    await page.click(`.pane:not([hidden]) .sty.b-${s}`);
     await W(100);
   },
   whole = async () => {

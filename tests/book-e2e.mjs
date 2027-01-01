@@ -107,7 +107,7 @@ try {
   await page.keyboard.press('Enter');
   await page.keyboard.type('New Chapter');
   await page.click('.tab:has-text("Book")');
-  await page.click('.sty.b-h1');
+  await page.click('.pane:not([hidden]) .sty.b-h1');
   await page.waitForTimeout(400);
   ok(
     'a paragraph becomes chapter 3',

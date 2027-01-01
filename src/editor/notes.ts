@@ -33,6 +33,7 @@ class Notes {
   /** Pages where no room can be made, since what holds the mark would go away from it for ever, such as a table longer than a page. Their notes stand in the margin below the text. */
   private tight = new Set<number>();
   private typed = true;
+  private turned = true;
   private high = new Map<string, number>();
   private frame = 0;
   private later = 0;
@@ -69,6 +70,8 @@ class Notes {
   update(_v: EditorView, old: EditorState) {
     const s = this.view.state;
     if (old.doc === s.doc && chapterKey.getState(old) === chapterKey.getState(s)) return;
+    // Another chapter: its room is made before it is seen, so that the place somebody jumped to stays in sight.
+    if (nowAt(old)?.from !== nowAt(s)?.from && old.doc === s.doc) this.turned = true;
     this.typed = true;
     this.soon();
   }
@@ -155,9 +158,8 @@ class Notes {
     this.draw(notes, now.at, step, end);
     if (from < 0) return;
     // While somebody types, the notes only follow their marks. The room for them is made in the next pause.
-    this.later = window.setTimeout(() => {
-      const scroll = this.page.parentElement,
-        y = scroll?.scrollTop;
+    const solve = () => {
+      const hold = this.holdStill();
       this.kept.length = Math.min(this.kept.length, from);
       room(now);
       now = look();
@@ -178,7 +180,25 @@ class Notes {
         const gone = was.flatMap((q, i) => (q === p && now.at[i] > p ? [i] : [])),
           back = Math.min(...gone.map((i) => pushed.get(i) ?? Infinity));
         for (const i of gone) pushed.set(i, pushed.get(i) ?? p);
-        if (back === Infinity) continue;
+        if (back === Infinity) {
+          // No more room than it takes to keep those marks away, so that the page fills up again as far as it goes.
+          let low = need(now.at, p),
+            high = h;
+          const set = (x: number) => {
+            this.kept[p] = x;
+            room(now);
+            now = look();
+          };
+          if (!gone.length || high - low < 20) continue;
+          while (high - low > 6) {
+            const mid = (low + high) / 2;
+            set(mid);
+            if (gone.some((i) => now.at[i] <= p) || need(now.at, p) > mid) low = mid;
+            else high = mid;
+          }
+          set(high);
+          continue;
+        }
         // Pushed a second time: it cannot stand above its note on any page, so it goes back to where it was.
         this.tight.add(back);
         this.kept.length = back;
@@ -187,9 +207,41 @@ class Notes {
         now = look();
         p = back;
       }
-      if (scroll && scroll.scrollTop !== y) scroll.scrollTop = y!;
+      hold();
       this.draw(notes, now.at, step, end);
-    }, 120);
+    };
+    if (this.turned) solve();
+    else this.later = window.setTimeout(solve, 120);
+    this.turned = false;
+  }
+  /** Keeps what is in sight where it is: the line of the cursor, or else the block at the top. */
+  private holdStill(): () => void {
+    const scroll = this.page.parentElement;
+    if (!scroll) return () => {};
+    const box = scroll.getBoundingClientRect(),
+      seen = (r: DOMRect) => r.height > 0 && r.bottom > box.top && r.top < box.bottom,
+      head = this.view.state.selection.head,
+      top = () => {
+        try {
+          const c = this.view.coordsAtPos(head);
+          return new DOMRect(c.left, c.top, 1, c.bottom - c.top);
+        } catch {
+          return new DOMRect();
+        }
+      },
+      block = seen(top()) ? null : [...this.view.dom.children].find((e) => seen(e.getBoundingClientRect())),
+      at = () => (block ? block.getBoundingClientRect().top : top().top),
+      // A block that began above the window says nothing about what is in sight after it went to another page.
+      was = at(),
+      y = scroll.scrollTop;
+    return () => {
+      if (block && was < box.top) {
+        if (scroll.scrollTop !== y) scroll.scrollTop = y;
+        return;
+      }
+      const d = at() - was;
+      if (Math.abs(d) > 0.5) scroll.scrollTop += d;
+    };
   }
   /** Measures the notes that were not measured yet, each on its own. */
   private heights(notes: Note[], k: number) {

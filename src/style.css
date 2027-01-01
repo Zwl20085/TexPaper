@@ -1193,6 +1193,10 @@ button:disabled {
   width: 100%;
   box-sizing: border-box;
 }
+/* A picture would shrink to nothing beside the room for a footnote. */
+.page[data-look='book']:not(.web) .doc:not(.flow) > :is(.fig, .tb) {
+  display: flow-root;
+}
 /* A table longer than a page goes on at the next one, between two rows. */
 .page[data-look='book']:not(.web) .doc:not(.flow) :is(.tableWrapper, table) {
   overflow: visible;

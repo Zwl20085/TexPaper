@@ -21,6 +21,7 @@ import {
   fn,
   h,
   table,
+  fig,
 } from './regress-lib.mjs';
 const { page } = await start();
 const book = async () => {
@@ -457,6 +458,62 @@ await step('[BK8] a footnote in a biography stands on the page of the authors', 
   await W(500);
   assert.equal(await now(), '1About the author.');
 });
+await step('[BK9] a picture above the footnotes of a book keeps its size', async () => {
+  const name = await picture('plot.png', 400, 190);
+  for (let n = 10; n < 34; n += 3) {
+    await put([p(WORDS.repeat(n), fn('A note of this page.')), fig('fig:a', 'A picture', [name]), ...chapter(2)], LOOK);
+    await W(350);
+    const r = await ev(() => {
+      const r = document.querySelector('.doc .fig img').getBoundingClientRect();
+      return [r.width, r.height];
+    });
+    assert.ok(r[0] > 150 && r[1] > 60, `${n} sentences: ${r}`);
+    assert.equal((await places()).over, '');
+  }
+});
+await step('[BK10] a jump into a chapter with many footnotes shows the place', async () => {
+  await put([...chapter(30), h('Far Section', 'sec:f', 2), ...chapter(4), h('Second', 'sec:2'), p('Text.')], LOOK);
+  await ev(() => document.body.classList.remove('nonav'));
+  await caret('Text.');
+  await W(300);
+  await ev(() => {
+    const v = __app.view;
+    let q = 0;
+    v.state.doc.descendants((n, o) => {
+      if (n.textContent === 'Far Section' && n.type.name === 'heading') q = o;
+    });
+    v.dispatch(v.state.tr.setSelection(window.TS.create(v.state.doc, q + 1)));
+    v.nodeDOM(q).scrollIntoView({ block: 'center' });
+    v.focus();
+  });
+  for (const ms of [60, 400]) {
+    await W(ms);
+    const y = await ev(() => {
+      const c = document.querySelector('.canvas').getBoundingClientRect(),
+        r = [...document.querySelectorAll('.hd2')].find((e) => e.textContent === 'Far Section').getBoundingClientRect();
+      return (r.top - c.top) / c.height;
+    });
+    assert.ok(y > 0.05 && y < 0.9, `after ${ms} ms the heading stands at ${y} of the window`);
+  }
+});
+await step('[BK11] a long footnote that goes to the next page leaves no big gap behind', async () => {
+  await put([p(WORDS.repeat(34)), p(WORDS.repeat(4), fn('Long words. '.repeat(260))), p(WORDS.repeat(20))], LOOK);
+  await W(600);
+  const x = await places();
+  assert.deepEqual(x.notes, x.marks);
+  assert.equal(x.over, '');
+  for (let n = 26; n < 36; n += 3) {
+    await put([p(WORDS.repeat(n)), p(WORDS.repeat(4), fn('Long words. '.repeat(160))), p(WORDS.repeat(20))], LOOK);
+    await W(500);
+    // The mark is then in the first lines of its page: all lines before it stayed.
+    const y = await ev(() => {
+      const d = document.querySelector('.doc').getBoundingClientRect(),
+        m = document.querySelector('.doc .fn').getBoundingClientRect();
+      return ((m.top - d.top) / d.width) * 612;
+    });
+    assert.ok(y < 800 || y < 808 + 108 + 40, `${n}: the mark stands at ${y - 808} of page 2`);
+  }
+});
 await step('[BK3] the pane Navigation shows the title of a book and goes to it', async () => {
   await book();
   const first = page.locator('.outline button').first();
@@ -464,6 +521,9 @@ await step('[BK3] the pane Navigation shows the title of a book and goes to it',
   await type('Made-up Machines');
   await W(700);
   assert.equal(await first.textContent(), 'Made-up Machines');
+  await type(' $x^2$');
+  await W(700);
+  assert.ok(await first.locator('.katex').count());
   await page.click('.outline button:has-text("Second Chapter")');
   await W(200);
   await first.click();

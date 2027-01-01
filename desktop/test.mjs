@@ -146,6 +146,63 @@ await step('the page on the right and the name for Track Changes work', async ()
   await w.keyboard.press('Control+z');
   await w.keyboard.press('Control+Alt+t');
 });
+await step('[w13] the blue line moves the window like the title bar, and its buttons and the name do not', async () => {
+  const at = (s, k = 0.5) =>
+      w.evaluate(
+        ([q, f]) => {
+          const e = document.querySelector(q),
+            r = e.getBoundingClientRect();
+          return {
+            x: r.left + r.width * f,
+            y: r.top + r.height / 2,
+            drags: getComputedStyle(e).getPropertyValue('app-region'),
+          };
+        },
+        [s, k],
+      ),
+    bar = await at('.titlebar'),
+    blue = await at('.top'),
+    gap = await at('.top .grow'),
+    name = await at('.name', 0.9),
+    undo = await at('.top button[title^="Undo"]');
+  assert.equal(await w.evaluate(() => document.querySelector('.titlebar').offsetHeight), 32);
+  assert.deepEqual(
+    [bar, blue, name, undo].map((p) => p.drags),
+    ['drag', 'drag', 'no-drag', 'no-drag'],
+  );
+  await w.click('.tab:has-text("File")');
+  await w.waitForSelector('.fs');
+  assert.equal((await at('.top')).drags, 'no-drag');
+  assert.equal(await w.evaluate(() => document.querySelector('.fs').getBoundingClientRect().top), 32);
+  await w.keyboard.press('Escape');
+  await w.waitForSelector('.fs', { state: 'detached' });
+  if (process.platform !== 'win32') return;
+  // What Windows itself takes each place for: 2 is the title bar, 1 the page.
+  const { hwnd, px } = await app.evaluate(
+      ({ BrowserWindow, screen }, all) => {
+        const b = BrowserWindow.getAllWindows()[0],
+          o = b.getContentBounds();
+        return {
+          hwnd: String(b.getNativeWindowHandle().readBigUInt64LE()),
+          px: all.map((p) => screen.dipToScreenPoint({ x: Math.round(o.x + p.x), y: Math.round(o.y + p.y) })),
+        };
+      },
+      [bar, gap, name, undo].map(({ x, y }) => ({ x, y })),
+    ),
+    asks = px.map(
+      (p) => `[U.W]::SendMessage([IntPtr]${hwnd}, 0x84, [IntPtr]0, [IntPtr]${(p.y << 16) | (p.x & 0xffff)})`,
+    ),
+    r = spawnSync(
+      'powershell',
+      [
+        '-NoProfile',
+        '-Command',
+        `Add-Type -Namespace U -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'; ${asks.join('; ')}`,
+      ],
+      { encoding: 'utf8' },
+    );
+  assert.deepEqual(r.stdout.trim().split(/\s+/), ['2', '2', '1', '1'], r.stderr);
+});
 await step('an export says where it went, or that it failed', async () => {
   const said = (re) =>
       w.waitForFunction((r) => new RegExp(r).test(document.querySelector('.toast')?.textContent ?? ''), re, {

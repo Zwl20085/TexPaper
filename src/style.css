@@ -67,6 +67,43 @@ button:disabled {
 .err {
   color: #b42318;
 }
+/* The title bar of the installed app, in the colours of Windows (titleBar in desktop/main.js). The system draws its buttons over the end. */
+.titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: env(titlebar-area-height, 0px);
+  padding-left: calc(env(titlebar-area-x, 0px) + 10px);
+  overflow: hidden;
+  font-size: 12px;
+  color: #1b1b1b;
+  background: #f3f3f3;
+  user-select: none;
+  app-region: drag;
+}
+.titlebar img {
+  width: 16px;
+  height: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  .titlebar {
+    color: #fff;
+    background: #202020;
+  }
+}
+/* The blue line moves the window too. What can be clicked does not, nor what lies over it. */
+.top {
+  app-region: drag;
+  user-select: none;
+}
+.top :is(button, input),
+.popup,
+.modal,
+.toast,
+body:is(.filing, :has(.popup, dialog[open])) .top {
+  app-region: no-drag;
+}
 .top {
   display: flex;
   align-items: center;
@@ -1638,7 +1675,7 @@ pre.raw {
   border-radius: 8px;
   padding: 0;
   width: min(640px, 94vw);
-  max-height: 90vh;
+  max-height: min(90vh, 100vh - 2 * env(titlebar-area-height, 0px) - 16px);
   box-shadow: 0 12px 40px #0005;
 }
 .modal[open] {
@@ -2905,7 +2942,7 @@ body:has(.recbar) .toast {
   --fb: #3b6fd4;
   --fg: #5cc3ea;
   position: fixed;
-  inset: 0;
+  inset: env(titlebar-area-height, 0px) 0 0;
   z-index: 24;
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);

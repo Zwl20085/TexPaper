@@ -136,6 +136,13 @@ export const flip = h(
   icon(I.BookOpenCheck, 15),
   h('span', {}, 'Pages'),
 );
+/** The title bar of the installed app; it has no height in a browser. */
+export const titleBar = h(
+  'div',
+  { class: 'titlebar', 'aria-hidden': 'true' },
+  h('img', { src: './icons/icon.svg', alt: '' }),
+  'TexPaper',
+);
 export const top = h(
   'div',
   { class: 'top' },

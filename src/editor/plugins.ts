@@ -13,12 +13,14 @@ import {
   refText,
   type Numbering,
 } from '../model/numbering';
+import { isFinal, leftOut } from '../model/final';
 import { COPY, schema, newId } from '../model/schema';
 import { chapterLists } from './bookview';
 import { decimalPads, layoutTable } from '../latex/tableLayout';
 
 interface NumState {
   num: Numbering;
+  /** With the deleted parts counted too, whatever the view. Ids and the order of references go by this one. */ all: Numbering;
   deco: DecorationSet;
   struct: string;
 }
@@ -29,7 +31,7 @@ function structure(doc: PMNode): { sig: string; drop: number; cont: number[] } {
   const cont: number[] = [];
   let prev: PMNode | null = null;
   const sig: string[] = [];
-  const drop = dropCapPos(doc);
+  const drop = dropCapPos(doc, isFinal(doc));
   doc.forEach((n, pos, i) => {
     if (i >= 5 && n.type.name === 'paragraph' && isContinuation(prev, n)) {
       cont.push(pos);
@@ -49,8 +51,10 @@ function build(doc: PMNode, num: Numbering, st: ReturnType<typeof structure>): D
     d.push(Decoration.node(pos, pos + n.nodeSize, attrs));
   let fig = 0,
     fn = 0;
-  const book = !!num.refs;
+  const book = !!num.refs,
+    out = leftOut(doc);
   doc.descendants((n, pos) => {
+    if (out(n)) return false;
     switch (n.type.name) {
       case 'text':
         return false;
@@ -100,13 +104,15 @@ export const numbering = new Plugin<NumState>({
   key: numberingKey,
   state: {
     init: (_c, s) => {
-      const num = computeNumbering(s.doc),
+      const all = computeNumbering(s.doc),
+        num = isFinal(s.doc) ? computeNumbering(s.doc, true) : all,
         st = structure(s.doc);
-      return { num, struct: st.sig, deco: build(s.doc, num, st) };
+      return { num, all, struct: st.sig, deco: build(s.doc, num, st) };
     },
     apply(tr, old) {
       if (!tr.docChanged) return old;
-      const num = computeNumbering(tr.doc),
+      const all = computeNumbering(tr.doc),
+        num = isFinal(tr.doc) ? computeNumbering(tr.doc, true) : all,
         st = structure(tr.doc);
       // Plain typing changes no numbers, so existing decorations are just shifted.
       // A block that was put in again with the same number has lost its decoration, and then all are built anew.
@@ -117,16 +123,16 @@ export const numbering = new Plugin<NumState>({
             lost = true;
           },
         });
-        if (!lost) return { num, struct: old.struct, deco };
+        if (!lost) return { num, all, struct: old.struct, deco };
       }
-      return { num, struct: st.sig, deco: build(tr.doc, num, st) };
+      return { num, all, struct: st.sig, deco: build(tr.doc, num, st) };
     },
   },
   props: { decorations: (s) => numberingKey.getState(s)!.deco },
   appendTransaction(trs, old, state) {
     if (!trs.some((t) => t.docChanged)) return null;
-    const a = numberingKey.getState(old)!.num,
-      b = numberingKey.getState(state)!.num;
+    const a = numberingKey.getState(old)!.all,
+      b = numberingKey.getState(state)!.all;
     const empty = leftover(trs, old, state);
     if (a.sig === b.sig && empty < 0) return null;
     const at = new Map<string, number>();

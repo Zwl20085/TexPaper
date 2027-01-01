@@ -9,7 +9,7 @@ import { checkList } from './pagesetup';
 import { exportPdf, exportWord, reloadApp, save } from './saving';
 import { app, run } from './state';
 import { dirty } from './storing';
-import { toggleTracking } from './tracking';
+import { showMarkup, toggleTracking } from './tracking';
 import { backupClick, recorder } from './versions';
 import { alone, setAlone, twoScreens } from './views';
 import { voice } from './voice';
@@ -32,6 +32,17 @@ export const trackInfo = h('button', {
   title: 'Turn Track Changes on or off',
   onclick: () => toggleTracking(),
 });
+export const hiddenInfo = h(
+  'button',
+  {
+    class: 'build',
+    type: 'button',
+    hidden: true,
+    title: 'The view is “Final, no markup”. Click to see what was deleted, struck through; then you can reject it',
+    onclick: () => showMarkup(),
+  },
+  'Deleted text is hidden. Show it',
+);
 export const backInfo = h('button', { class: 'build', type: 'button', onclick: () => void backupClick() });
 export const checkBtn = h('button', {
   class: 'build',

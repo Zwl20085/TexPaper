@@ -1,6 +1,8 @@
 import type { Node as PMNode } from 'prosemirror-model';
+import { keptText, leftOut, oldNames } from './final';
 import { isBook } from './layout';
 import { bookNumbering } from './book';
+import { COPY } from './schema';
 
 export type RefKind = 'fig' | 'tab' | 'eq' | 'sec' | 'cite' | 'alg';
 export interface Target {
@@ -65,9 +67,11 @@ export function rawFloats(src: string): { kind: 'fig' | 'tab' | 'alg'; labels: s
   });
 }
 
-/** Numbers everything the way IEEEtran does. Shared by the editor and the Word export. */
-export function computeNumbering(doc: PMNode): Numbering {
-  if (isBook(doc)) return bookNumbering(doc);
+/** Numbers everything the way IEEEtran does. Shared by the editor and the Word export. With `final`, deleted parts are not counted. */
+export function computeNumbering(doc: PMNode, final = false): Numbering {
+  if (isBook(doc)) return bookNumbering(doc, final);
+  const out = leftOut(doc, final),
+    lost = new Set<string>();
   const targets = new Map<string, Target>();
   const headings = new Map<number, string>();
   const order: string[] = [];
@@ -87,6 +91,10 @@ export function computeNumbering(doc: PMNode): Numbering {
     if (id && !targets.has(id)) targets.set(id, t);
   };
   doc.descendants((n, pos) => {
+    if (out(n)) {
+      if (n.attrs.id) lost.add(n.attrs.id);
+      return false;
+    }
     switch (n.type.name) {
       case 'text':
         return false;
@@ -127,7 +135,7 @@ export function computeNumbering(doc: PMNode): Numbering {
         headings.set(pos, label);
         sig.push(label);
         path[level - 1] = id;
-        put(id, { kind: 'sec', num, pos, text: n.textContent, app: app > 0, path: path.slice(0, level) });
+        put(id, { kind: 'sec', num, pos, text: keptText(n, out), app: app > 0, path: path.slice(0, level) });
         return true;
       }
       case 'figure':
@@ -167,6 +175,7 @@ export function computeNumbering(doc: PMNode): Numbering {
     }
     return true;
   });
+  oldNames(lost, targets, COPY);
   return { targets, headings, order, sig: sig.join('|') };
 }
 
@@ -242,17 +251,18 @@ export function dropCapOf(p: PMNode): { letter: string; rest: string; upper: boo
   };
 }
 /** Position of the paragraph that opens the paper, or -1. */
-export function dropCapPos(doc: PMNode): number {
+export function dropCapPos(doc: PMNode, final = false): number {
   if (doc.attrs.layout?.dropCap === false || isBook(doc)) return -1;
+  const out = leftOut(doc, final);
   let seen = false,
     at = -1,
     done = false,
     num = false;
   doc.forEach((n) => {
-    if (n.type.name === 'heading' && n.attrs.style === 'num') num = true;
+    if (n.type.name === 'heading' && n.attrs.style === 'num' && !out(n)) num = true;
   });
   doc.forEach((n, pos, i) => {
-    if (i < 5 || done) return;
+    if (i < 5 || done || out(n)) return;
     if (n.type.name === 'heading') {
       if (!num || n.attrs.style === 'num') seen = true;
     } else if (seen && n.type.name === 'paragraph' && n.content.size) {
@@ -262,10 +272,12 @@ export function dropCapPos(doc: PMNode): number {
   });
   return at;
 }
-/** Cross-references and citations whose target is gone. */
-export function dangling(doc: PMNode, targets: Map<string, Target>): number[] {
-  const out: number[] = [];
+/** Cross-references and citations whose target is gone. With `final`, those in deleted text do not count. */
+export function dangling(doc: PMNode, targets: Map<string, Target>, final = false): number[] {
+  const out: number[] = [],
+    off = leftOut(doc, final);
   doc.descendants((n, pos) => {
+    if (off(n)) return false;
     if (
       (n.type.name === 'crossref' && !targets.has(n.attrs.target)) ||
       (n.type.name === 'citation' && n.attrs.ids.some((i: string) => !targets.has(i)))

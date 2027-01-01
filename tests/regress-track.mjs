@@ -22,6 +22,10 @@ import {
   btn,
   tex,
   paste,
+  eq,
+  ref,
+  build,
+  choose,
   picture,
   reopen,
   track,
@@ -236,5 +240,101 @@ await step('[a144] an equation on a new line leaves the paragraph before it alon
   await track(false);
   if (n.length !== 1 || n[0].content[0].marks?.length)
     throw new Error(`the paragraph is there ${n.length} times: ${n.map((x) => x.attrs.tc?.kind).join(' and ')}`);
+});
+/** A heading, an equation, a list and a figure, struck from "Gone one" to the last point; text and a second section stay. */
+const struckPaper = async () => {
+  await put(
+    [
+      p('Opening words.'),
+      h('Gone one', 'sec:gone'),
+      p('Gone text.'),
+      eq('a=b', 'eq:gone'),
+      p('Gone after it.'),
+      ul('Gone point', 'Gone last'),
+      h('Stays', 'sec:stays'),
+      p('See ', ref('eq:gone'), ' and ', ref('eq:kept'), '.'),
+      eq('c=d', 'eq:kept'),
+    ],
+    {},
+  );
+  await track();
+  await select('Gone one', 'Gone last');
+  await K('Delete');
+  // The ends of the last point and of the list go as well, as when the selection runs on into the next section.
+  await ev(() => {
+    const v = __app.view,
+      tr = v.state.tr.setMeta('untracked', true);
+    let tc = null;
+    v.state.doc.descendants((n) => {
+      if (n.attrs.tc) tc = n.attrs.tc;
+    });
+    v.state.doc.descendants((n, q) => {
+      if (n.type.name === 'paragraph' && n.textContent === 'Gone last') tr.setNodeAttribute(q, 'tc', tc);
+    });
+    v.dispatch(tr);
+  });
+  await track(false);
+  await caret('Opening');
+};
+const look = () =>
+  ev(() => {
+    const seen = (e) => !!e.offsetParent,
+      num = (q) => [...document.querySelectorAll(q)].filter(seen).map((e) => e.dataset.num.trim());
+    return {
+      heads: num('.doc .hd'),
+      eqs: num('.doc .eq'),
+      refs: num('.doc .ref'),
+      points: [...document.querySelectorAll('.doc li')].filter(seen).length,
+      nav: [...document.querySelectorAll('.outline button')].map((b) => b.textContent),
+    };
+  });
+await step('[FV1] deleted headings, points and equations leave nothing behind in “Final, no markup”', async () => {
+  await struckPaper();
+  const was = await now();
+  await choose('Markup shown', 'final');
+  const a = await look();
+  assert.deepEqual(a.heads, ['I.', 'II.']);
+  assert.deepEqual(a.eqs, ['(1)']);
+  assert.deepEqual(a.refs, ['??', '(1)']);
+  assert.equal(a.points, 0);
+  if (a.nav.length) assert.deepEqual(a.nav, ['I. Introduction', 'II. Stays']);
+  const t = await ev(() => __app.toLatex(__app.view.state.doc, { final: true }).tex);
+  assert.ok(!/\\item|section\{\}|itemize/.test(t.slice(t.indexOf('\\maketitle'))), t.slice(t.indexOf('\\maketitle')));
+  await choose('Markup shown', 'show');
+  assert.equal(await now(), was);
+  assert.deepEqual((await look()).heads, ['I.', 'II.', 'III.']);
+});
+await step(
+  '[FV2] a reference to a deleted equation is named as such and can be clicked, not called LaTeX code',
+  async () => {
+    await struckPaper();
+    await choose('Markup shown', 'final');
+    const { status } = await build(null);
+    assert.match(status, /^1 reference points at something that was deleted/);
+    await page.click('.status .build');
+    assert.equal(await ev(() => __app.view.state.selection.node?.attrs.target), 'eq:gone');
+  },
+);
+await step('[FV3] the status line says that deleted text is hidden, and shows it on a click', async () => {
+  await struckPaper();
+  const b = '.status .build:has-text("Deleted text is hidden")';
+  assert.ok(!(await page.isVisible(b)));
+  await choose('Markup shown', 'final');
+  await page.click(b);
+  await W(100);
+  assert.ok(!(await page.isVisible(b)));
+  assert.ok(await page.isVisible('.doc del:has-text("Gone text.")'));
+});
+await step('[FV4] what is typed right after a deletion in “Final, no markup” is in sight', async () => {
+  await put([p('First.'), p('Second.'), p('Third.'), p('Fourth.')]);
+  await track();
+  await choose('Markup shown', 'final');
+  await select('Second.', 'Third.');
+  await K('Delete');
+  await type('New');
+  await W(100);
+  assert.ok(await page.isVisible('.doc ins:has-text("New")'));
+  await all(true);
+  assert.deepEqual(await body(), ['paragraph: First.', 'paragraph: New', 'paragraph: Fourth.']);
 });
 await done();

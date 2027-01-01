@@ -217,5 +217,6 @@
 {"id": "WN5", "what": "A window stays out of reach when its screen goes or gets another size, for example the made-up screen of a remote desktop program", "by": "user", "test": "desktop/test.mjs"},
 {"id": "WN6", "what": "The pane of LaTeX pages loses its place when the window got another width while the pages were on the second screen", "by": "code", "test": "tests/second.mjs"},
 {"id": "WZ1", "what": "Ctrl and the mouse wheel over the text do not zoom it", "by": "user", "test": "tests/regress-clicks.mjs"},
-{"id": "WN7", "what": "The left side of a book page that is wider than the editor is cut off and cannot be scrolled to", "by": "user", "test": "tests/second.mjs"}
+{"id": "WN7", "what": "The left side of a book page that is wider than the editor is cut off and cannot be scrolled to", "by": "user", "test": "tests/second.mjs"},
+{"id": "WN8", "what": "A book opened in a narrow window shows its empty margin instead of whole lines, and Edit on this page loses how far it was scrolled to the side", "by": "code", "test": "tests/second.mjs"}
 ]

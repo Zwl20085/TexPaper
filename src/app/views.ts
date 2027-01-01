@@ -99,6 +99,7 @@ let pageZoom = Number(localStorage.getItem('pageZoom')) || 0;
 
 export function setAlone(on: boolean) {
   if (on === alone) return;
+  if (on) aside = [canvas.scrollLeft, widths()];
   if (on && second.open) second.close();
   if (on && !view$.pdf) view$.pdf = true;
   alone = on;
@@ -110,6 +111,8 @@ export function setAlone(on: boolean) {
   if (on && !pageZoom) pageZoom = Math.min(1, Math.round((980 / Math.max(300, innerWidth - 60)) * 20) / 20);
   if (pdf) pdf.zoom = on ? pageZoom : 0;
   applyView();
+  // Out of sight the text has one column and nothing to scroll to, which loses the place.
+  if (!on && widths() === aside[1]) canvas.scrollLeft = aside[0];
   if (!pdf?.count) void showPages();
   flip.lastElementChild!.textContent = on ? 'Text' : 'Pages';
   if (!touch.matches) view.focus();
@@ -147,6 +150,8 @@ function menuOnPage(x: number, y: number) {
 }
 
 let fitted = '';
+/** How far the text was scrolled to the side, and its widths, before the finished page took its place. */
+let aside: [number, string] = [0, ''];
 const widths = () => `${canvas.clientWidth} ${page.offsetWidth} ${view$.zoom} ${page.dataset.look}`;
 /** In a narrow window the wide empty margins of a book go out of sight first, so that whole lines stay in view. They can be scrolled to. Where somebody scrolled to stays until a width changes. */
 export function centre(always = false) {
@@ -164,6 +169,8 @@ export function centre(always = false) {
 }
 const sizes = new ResizeObserver(() => centre());
 for (const e of [canvas, page]) sizes.observe(e);
+// A book that is opened has the look of one only after its page is there.
+new MutationObserver(() => centre()).observe(page, { attributes: true, attributeFilter: ['data-look', 'data-paper'] });
 
 function drawZoom() {
   page.style.setProperty('zoom', String(view$.zoom));

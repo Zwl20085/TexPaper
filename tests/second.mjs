@@ -363,6 +363,8 @@ await W(300);
 ok('closing it brings the pane back with the newest pages', (await page.locator('.pdfpane .pdfpage').count()) === 1);
 {
   // A book page wider than its room: the empty margin is out of sight first, and all of the page can be scrolled to.
+  await page.setViewportSize({ width: 1150, height: 950 });
+  await W(400);
   await page.evaluate(() => {
     const S = __app.schema,
       N = S.nodes;
@@ -393,6 +395,20 @@ ok('closing it brings the pane back with the newest pages', (await page.locator(
       }),
     to = (x) => page.evaluate((v) => (document.querySelector('.canvas').scrollLeft = v), x),
     bad = [];
+  await W(300);
+  const opened = await look();
+  await to(opened.at - 30);
+  await page.click('.ph button:has-text("Edit on this page")');
+  await W(500);
+  await page.click('.ph button:has-text("Back to the editor")');
+  await W(500);
+  const back = await look();
+  ok(
+    '[WN8] a book that is opened shows its text, and Edit on this page leaves it where it was',
+    opened.more > 0 && opened.at > 30 && Math.abs(back.at - opened.at + 30) < 2,
+    [opened, back],
+  );
+  await to(opened.at);
   for (const [width, zooms] of [
     [1150, 0],
     [1500, 4],

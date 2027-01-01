@@ -361,6 +361,60 @@ await p.close();
 await page.waitForSelector('.pdfpane .pdfpage canvas');
 await W(300);
 ok('closing it brings the pane back with the newest pages', (await page.locator('.pdfpane .pdfpage').count()) === 1);
+{
+  // A book page wider than its room: the empty margin is out of sight first, and all of the page can be scrolled to.
+  await page.evaluate(() => {
+    const S = __app.schema,
+      N = S.nodes;
+    return __app.setDoc(
+      N.doc.create({ layout: { look: 'book' } }, [
+        N.title.create(null, S.text('Book')),
+        N.authors.create(),
+        N.thanks.create(),
+        N.abstract.create(),
+        N.keywords.create(),
+        N.heading.create({ id: 'c1', level: 1 }, S.text('First')),
+        N.paragraph.create(null, S.text('Words of the opening chapter. '.repeat(20))),
+        N.bibliography.create(),
+      ]),
+    );
+  });
+  const look = () =>
+      page.evaluate(() => {
+        const c = document.querySelector('.canvas'),
+          l = c.getBoundingClientRect().left,
+          p = document.querySelector('.pf-title');
+        return {
+          page: document.querySelector('.page').getBoundingClientRect().left - l,
+          text: p.getBoundingClientRect().left - l,
+          at: c.scrollLeft,
+          more: c.scrollWidth - c.clientWidth,
+        };
+      }),
+    to = (x) => page.evaluate((v) => (document.querySelector('.canvas').scrollLeft = v), x),
+    bad = [];
+  for (const [width, zooms] of [
+    [1150, 0],
+    [1500, 4],
+    [1150, 0],
+  ]) {
+    await page.setViewportSize({ width, height: 950 });
+    for (let i = 0; i < zooms; i++) await page.click('.status button[aria-label="Zoom in"]');
+    await W(400);
+    const a = await look();
+    await to(0);
+    const b = await look();
+    await type('x');
+    await W(300);
+    const c = await look();
+    if (!(a.more > 0 && a.text >= 19 && (Math.abs(a.at - a.more / 2) < 2 || a.text < 22) && b.page >= 0 && c.at === 0))
+      bad.push([width, a, b, c]);
+  }
+  ok('[WN7] a wide book page starts with its text in view, and its left side can be scrolled to', !bad.length, bad);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  for (let i = 0; i < 4; i++) await page.click('.status button[aria-label="Zoom out"]');
+  await W(300);
+}
 await page.click('.tab:text-is("View")');
 await page.click('.pane:not([hidden]) button[aria-label="LaTeX page"]');
 ok('the pane can be off', !(await page.isVisible('.pdfpane')));

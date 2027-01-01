@@ -146,16 +146,40 @@ function menuOnPage(x: number, y: number) {
   else contextMenu(x, y, menuFor(), () => view.focus());
 }
 
+let fitted = '';
+const widths = () => `${canvas.clientWidth} ${page.offsetWidth} ${view$.zoom} ${page.dataset.look}`;
+/** In a narrow window the wide empty margins of a book go out of sight first, so that whole lines stay in view. They can be scrolled to. Where somebody scrolled to stays until a width changes. */
+export function centre(always = false) {
+  if (alone || (!always && widths() === fitted)) return;
+  fitted = widths();
+  if (page.dataset.look !== 'book' || oneColumn()) return;
+  const doc = page.querySelector('.doc');
+  if (!doc) return;
+  const text =
+    doc.getBoundingClientRect().left -
+    canvas.getBoundingClientRect().left +
+    canvas.scrollLeft +
+    parseFloat(getComputedStyle(doc).paddingLeft) * view$.zoom;
+  canvas.scrollLeft = Math.min((canvas.scrollWidth - canvas.clientWidth) / 2, text - 20);
+}
+const sizes = new ResizeObserver(() => centre());
+for (const e of [canvas, page]) sizes.observe(e);
+
+function drawZoom() {
+  page.style.setProperty('zoom', String(view$.zoom));
+  zoomLab.textContent = `${Math.round(view$.zoom * 100)}%`;
+  localStorage.setItem('zoom', String(view$.zoom));
+}
+
 export function applyView() {
   if (alone && !inPane()) setAlone(false);
   document.body.classList.toggle('nopdf', !inPane());
   document.body.classList.toggle('nonav', !view$.nav);
   page.classList.toggle('web', oneColumn() || alone);
   /* out of sight, the cheaper view will do */ page.classList.toggle('marks', view$.marks);
-  page.style.setProperty('zoom', String(view$.zoom));
-  zoomLab.textContent = `${Math.round(view$.zoom * 100)}%`;
+  drawZoom();
+  centre(); // The size that an observer sees does not change with the zoom.
   for (const k of ['pdf', 'nav', 'web', 'marks'] as const) localStorage.setItem(k, view$[k] ? '1' : '0');
-  localStorage.setItem('zoom', String(view$.zoom));
   if (view$.nav) drawOutline();
   schedule(0);
   if (view) ribbon.update(view.state);
@@ -172,11 +196,37 @@ export function zoomPages(z: number) {
   zoomLab.textContent = `${Math.round(z * 100)}%`;
 }
 
+const nextZoom = (d: number) => Math.min(2, Math.max(0.5, Math.round((view$.zoom + d) * 10) / 10));
 export const zoom = (d: number) => {
   if (alone && pdf) return zoomPages(Math.min(3, Math.max(0.3, Math.round(((pdf.zoom || 1) + d) * 20) / 20)));
-  view$.zoom = Math.min(2, Math.max(0.5, Math.round((view$.zoom + d) * 10) / 10));
+  view$.zoom = nextZoom(d);
   applyView();
 };
+
+/** Ctrl and the wheel over the text make it larger or smaller, and what is under the mouse stays there. Two fingers on a touchpad arrive the same way, in many small turns. */
+let turned = 0;
+export function wheelZoom(e: WheelEvent) {
+  if (!e.ctrlKey) return;
+  e.preventDefault(); // Also at the largest and smallest size, or the browser would zoom the whole window.
+  const d = e.deltaY * (e.deltaMode ? 40 : 1);
+  turned = turned * d < 0 ? d : turned + d;
+  // Chromium reports a pinch as 100 · ln(scale), so 10 is one step of 10 %. A notch of a mouse wheel is far more, and is one step too.
+  if (Math.abs(turned) < 10) return;
+  const z = nextZoom(turned < 0 ? 0.1 : -0.1);
+  turned %= 10;
+  if (z === view$.zoom) return;
+  let at: Element = page;
+  for (let x = e.target as Element | null; x && x !== page; x = x.parentElement)
+    if (x.parentElement === view.dom) at = x;
+  const was = at.getBoundingClientRect();
+  view$.zoom = z;
+  drawZoom();
+  const now = at.getBoundingClientRect(),
+    part = (from: number, size: number, p: number) => (size ? (p - from) / size : 0);
+  canvas.scrollTop += now.top + part(was.top, was.height, e.clientY) * now.height - e.clientY;
+  canvas.scrollLeft += now.left + part(was.left, was.width, e.clientX) * now.width - e.clientX;
+  fitted = widths();
+}
 export const onPage = {
   label: 'Edit final page',
   big: true,

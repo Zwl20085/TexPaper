@@ -95,6 +95,7 @@ The online version is served by GitHub Pages from the `gh-pages` branch. `npm ru
 | `Ctrl+click` on a citation | Jump to the reference |
 | `F7` | Next misspelled word |
 | `Ctrl+Shift+8` | Show or hide spaces and paragraph marks |
+| `Ctrl` + mouse wheel over the text | Zoom in or out |
 | `Ctrl+S` | Save (`.texpaper`) |
 
 **File names with versions.** File > Academic Save names each version as many research groups do by hand: `261229-PMSM loss model-v3-ZWT`, which is the date, a short title, the version and the initials of the person who saved it. The title and the version go with the paper, so a co-author who opens it only gives their own initials, once. Every Academic Save makes a new file and raises the version by one. It counts by itself and cannot be typed; another short title starts again at `v0`. The initials are kept on your computer, and nothing about the computer is written into the paper.

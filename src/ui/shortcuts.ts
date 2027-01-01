@@ -47,6 +47,7 @@ const LIST: [string, [string, string][]][] = [
       ['Ctrl+Alt+T', 'Track Changes'],
       ['Ctrl+Alt+P', 'Edit on the finished page'],
       ['Ctrl+Shift+8', 'Show spaces and paragraph marks'],
+      ['Ctrl+wheel', 'Make the text larger or smaller'],
       ['F7', 'Next misspelled word'],
     ],
   ],

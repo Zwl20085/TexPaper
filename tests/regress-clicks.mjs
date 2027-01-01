@@ -124,6 +124,63 @@ await run({
     await zoom(h, 'out', 3);
     return wrong(h);
   },
+  '[WZ1] Ctrl and the wheel zoom the text around the mouse, the wheel alone scrolls': async (h) => {
+    const p = h.page,
+      bad = [],
+      state = () =>
+        p.evaluate(() => ({
+          zoom: document.querySelector('.page').style.zoom,
+          kept: localStorage.getItem('zoom'),
+          label: document.querySelector('.status .zl').textContent,
+          top: document.querySelector('.canvas').scrollTop,
+        })),
+      turn = async (d, n = 1) => {
+        for (let i = 0; i < n; i++) await p.mouse.wheel(0, d);
+        await h.wait(200);
+      },
+      want = (what, v, x) => {
+        if (!v) bad.push([what, x]);
+      };
+    const c = await p.locator('.canvas').boundingBox();
+    await p.mouse.move(c.x + c.width * 0.3, c.y + c.height * 0.6);
+    await turn(700);
+    const a = await state();
+    want('the wheel alone scrolls', a.zoom === '1' && a.top > 300, a);
+    // A word near the middle of the window, with the mouse on it.
+    const pos = await p.evaluate(
+        ([x, y]) => __app.view.posAtCoords({ left: x, top: y }).pos,
+        [c.x + c.width * 0.3, c.y + c.height * 0.6],
+      ),
+      at = () =>
+        p.evaluate((q) => {
+          const r = __app.view.coordsAtPos(q);
+          return [r.left, (r.top + r.bottom) / 2];
+        }, pos),
+      w0 = await at();
+    await p.mouse.move(...w0);
+    await p.evaluate(() => {
+      window.stopped = [];
+      addEventListener('wheel', (e) => window.stopped.push(e.defaultPrevented));
+    });
+    await p.keyboard.down('Control');
+    await turn(-100, 5);
+    const b = await state(),
+      w1 = await at();
+    want('larger', b.zoom === '1.5' && b.kept === '1.5' && b.label === '150%', b);
+    const stopped = await p.evaluate(() => window.stopped);
+    want('the browser does not zoom the window', stopped.length === 5 && stopped.every(Boolean), stopped);
+    want('the word stays under the mouse', Math.hypot(w1[0] - w0[0], w1[1] - w0[1]) < 12, [w0, w1]);
+    await turn(-3, 3);
+    want('a small turn waits', (await state()).zoom === '1.5', await state());
+    await turn(-3);
+    want('small turns add up', (await state()).zoom === '1.6', await state());
+    await turn(100, 20);
+    want('not below 50 %', (await state()).zoom === '0.5', await state());
+    await turn(-100, 20);
+    want('not above 200 %', (await state()).zoom === '2', await state());
+    await p.keyboard.up('Control');
+    return !bad.length || bad;
+  },
   '[w12] back into the footnote after typing elsewhere': async (h) => {
     const at = (t) =>
       h.page.evaluate((t) => {

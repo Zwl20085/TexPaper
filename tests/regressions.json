@@ -209,5 +209,6 @@
 {"id": "BP1", "what": "“Build all pages” shows the whole book, and one chapter takes its place at once when the page numbers were still being counted", "by": "test", "test": "tests/regress-build.mjs"},
 {"id": "BP2", "what": "The PDF of a book holds one chapter only, without a word, when the author types on while it is made", "by": "test", "test": "tests/regress-build.mjs"},
 {"id": "BP3", "what": "The PDF of a paper misses the last words when the author types on while it is made", "by": "code", "test": "tests/regress-build.mjs"},
-{"id": "BP4", "what": "A Word file misses a picture of LaTeX code when the author types on while it is made", "by": "code", "test": "tests/regress-build.mjs"}
+{"id": "BP4", "what": "A Word file misses a picture of LaTeX code when the author types on while it is made", "by": "code", "test": "tests/regress-build.mjs"},
+{"id": "WZ1", "what": "Ctrl and the mouse wheel over the text do not zoom it", "by": "user", "test": "tests/regress-clicks.mjs"}
 ]

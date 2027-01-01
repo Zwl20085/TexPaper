@@ -1,5 +1,7 @@
-- **PDF and Word files are complete, also when you go on typing during the export**. A book's PDF could hold only one chapter, a paper's PDF could miss the last words, and a Word file could miss a picture made of LaTeX code.
-- **Books: footnotes keep their own text**. A footnote in a title or a caption could come back with the text of another chapter's footnote after saving and opening.
-- A formula typed between $$ and $$ is no longer lost.
-- Track Changes: an equation or a table on a new line leaves the paragraph before it alone, and a reference that was pasted with its citation goes when that is rejected. A corrected reference is not added a second time.
-- Text copied into Word keeps the size of captions, and a whole paragraph stays a paragraph.
+- **Edit on this page**: the page no longer stands far to the right and over the status bar after you leave without clicking on it, or open the second screen.
+- **Second screen**: the LaTeX page keeps its place when the finished pages come back or the window changes its width. It is drawn again, sharp, on a screen with another scale. A window left outside the screens, for example after a screen is unplugged or a remote desktop ends, comes back into view.
+- The left side of a page that is wider than the window can be scrolled to.
+- **Ctrl and the mouse wheel** zoom the text, from 50 % to 200 %. What is under the mouse stays there.
+- **The blue bar moves the window**, as the title bar does, and a double click on it maximizes.
+- **Track Changes, "Final, no markup"**: deleted headings, list points and paragraphs no longer leave numbers, bullets or entries in the Navigation pane. The status line says that deleted text is hidden, and a click shows it again.
+- TexPaper has a new address: github.com/Zwl20085/TexPaper. Installed copies find it by themselves.

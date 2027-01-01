@@ -1,6 +1,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { GLYPHS } from './chars';
 import { pageText, slim, type Layout } from '../model/layout';
+import { FLOATS, HERE } from './here';
 import { bookClass, BOOK_PRELUDE } from './book';
 
 const R = String.raw;
@@ -278,6 +279,7 @@ export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) =
       ? `% paper-editor: ${JSON.stringify(extra).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n`
       : '') +
     (pre ? `% --- custom preamble ---\n${pre}\n% --- end custom preamble ---\n` : '') +
+    (l.floats === 'here' && FLOATS.test(body + pre) ? HERE + '\n' : '') +
     '% Fixed metadata, so equal sources give byte-identical PDFs.\n\\pdfinfoomitdate=1\n\\pdfsuppressptexinfo=-1\n\\pdftrailerid{}\n\\setcounter{topnumber}{4}\n\\setcounter{totalnumber}{6}\n\\setcounter{dbltopnumber}{3}\n'
   );
 }

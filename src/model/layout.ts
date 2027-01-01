@@ -12,6 +12,8 @@ export interface Layout {
   pageNum: 'header' | 'footer' | 'none';
   dropCap: boolean;
   line: number;
+  /** Where figures and tables stand on the finished page: where they stand in the text, or at the top of a column. */
+  floats: 'here' | 'top';
   markup: 'show' | 'final';
   /** Track changes is on for this paper. */ track: boolean;
   /** The last name from Academic Save, without the initials; see academic.ts. */ named: string;
@@ -31,6 +33,7 @@ export const DEFAULT_LAYOUT: Layout = {
   pageNum: 'header',
   dropCap: true,
   line: 1,
+  floats: 'here',
   markup: 'show',
   track: false,
   named: '',

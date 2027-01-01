@@ -62,6 +62,17 @@ export function toggleFirst() {
   if (on) toast('The first page has its own header now. Double-click it to edit.');
 }
 
+/** Where LaTeX puts figures and tables. */
+export function floatsAt(v: string) {
+  setPage({ floats: v as Layout['floats'] });
+  toast(
+    v === 'top'
+      ? 'On the LaTeX page, figures and tables now go to the top of a column, as IEEE prints them. They stand elsewhere than on the page where you type.'
+      : 'Figures and tables now stand in the same order on both pages. A column ends early when the next figure does not fit.',
+    9000,
+  );
+}
+
 export function useJournal(id: string) {
   const d = view.state.doc,
     l = layoutOf(d),

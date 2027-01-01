@@ -12,6 +12,7 @@ import {
   BOOK_NAME,
   checkList,
   firstOwn,
+  floatsAt,
   oddEven,
   setPage,
   sheets,
@@ -120,6 +121,15 @@ export const layoutTab = (): Tab => ({
           label: 'Line spacing of the whole paper',
           value: (s: EditorState) => String(layoutOf(s.doc).line),
           run: (v: string) => setPage({ line: Number(v) }),
+        },
+        {
+          select: [
+            ['here', 'Figures and tables in place'],
+            ['top', 'Figures and tables at column tops'],
+          ],
+          label: 'Where figures and tables stand on the finished page',
+          value: (s: EditorState) => layoutOf(s.doc).floats,
+          run: floatsAt,
         },
         {
           label: 'Large first letter',

@@ -223,5 +223,18 @@
 {"id": "WN5", "what": "A window stays out of reach when its screen goes or gets another size, for example the made-up screen of a remote desktop program", "by": "user", "test": "desktop/test.mjs"},
 {"id": "WN6", "what": "The pane of LaTeX pages loses its place when the window got another width while the pages were on the second screen", "by": "code", "test": "tests/second.mjs"},
 {"id": "WN7", "what": "The left side of a book page that is wider than the editor is cut off and cannot be scrolled to", "by": "user", "test": "tests/second.mjs"},
-{"id": "WN8", "what": "A book opened in a narrow window shows its empty margin instead of whole lines, and Edit on this page loses how far it was scrolled to the side", "by": "code", "test": "tests/second.mjs"}
+{"id": "WN8", "what": "A book opened in a narrow window shows its empty margin instead of whole lines, and Edit on this page loses how far it was scrolled to the side", "by": "code", "test": "tests/second.mjs"},
+{"id": "FO1", "what": "Figures and tables stand elsewhere on the LaTeX page than on the page for typing, so the order of the two differs", "by": "user", "test": "tests/regress-order.mjs"},
+{"id": "FO2", "what": "Text behind a figure that does not fit comes before it on the LaTeX page", "by": "user", "test": "tests/regress-order.mjs"},
+{"id": "FO3", "what": "Figures and tables as wide as the page go to the next page in the PDF and stand between the text while typing", "by": "code", "test": "tests/regress-order.mjs"},
+{"id": "FO4", "what": "Algorithms, figures and tables typed as LaTeX code stand elsewhere on the LaTeX page than where they are typed", "by": "code", "test": "tests/regress-order.mjs"},
+{"id": "FO5", "what": "The first-page footnote moves or is lost when a figure across the page parts the columns", "by": "code", "test": "tests/regress-order.mjs"},
+{"id": "FO6", "what": "The choice between figures in place and figures at the top of a column does not reach the PDF", "by": "code", "test": "tests/regress-order.mjs"},
+{"id": "FO7", "what": "The paragraph mark of a heading without text takes a second line, so the page for typing is longer than the PDF", "by": "user", "test": "tests/regress-order.mjs"},
+{"id": "FO8", "what": "Some mixture of text, figures, tables and lists reads differently on the two pages", "by": "code", "test": "tests/regress-order.mjs"},
+{"id": "FO9", "what": "A heading right above a figure across the page stays alone at the foot of the page before", "by": "test", "test": "tests/regress-order.mjs"},
+{"id": "FO10", "what": "A long footnote in a short column below figures across the page runs off the paper", "by": "test", "test": "tests/regress-order.mjs"},
+{"id": "FO11", "what": "Figures that a command of the preamble makes land above the abstract", "by": "test", "test": "tests/regress-order.mjs"},
+{"id": "FO12", "what": "A figure inside a box of LaTeX code makes LaTeX run until its memory is full", "by": "test", "test": "tests/regress-order.mjs"},
+{"id": "FO13", "what": "Figures across the page stand elsewhere in the Word file than while typing", "by": "test", "test": "tests/regress-order.mjs"}
 ]

@@ -932,7 +932,7 @@ button:disabled {
   padding: var(--mt) var(--ms);
   background: repeating-linear-gradient(#fff 0 var(--sheet), var(--desk) 0 calc(var(--sheet) + 16pt));
 }
-.page:not(.web) .doc > :is(.pf-title, .pf-authors, .fig.wide, .tb[data-wide='true']) {
+.page:not(.web) .doc > :is(.pf-title, .pf-authors, .fig.wide, .raw.wide, .tb[data-wide='true']) {
   column-span: all;
 }
 .page.web {
@@ -2036,8 +2036,14 @@ math-field::part(virtual-keyboard-toggle) {
   content: '¤';
   font-size: 6pt;
 }
-.marks .doc p:has(> br.ProseMirror-trailingBreak:only-child) {
+.marks .doc :is(p, .hd):has(> br.ProseMirror-trailingBreak:only-child) {
   position: relative;
+}
+/* Behind the number of a heading without text, the mark would start a second line. */
+.marks .doc .hd:has(> br.ProseMirror-trailingBreak:only-child):not(:has(> .pil))::after {
+  position: absolute;
+  bottom: 5.5pt;
+  margin-left: 5pt;
 }
 .marks .doc p:has(> br.ProseMirror-trailingBreak:only-child):not(:has(> .pil))::after {
   position: absolute;

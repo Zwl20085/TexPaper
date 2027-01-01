@@ -54,7 +54,7 @@ ok(
   ['Heading3', 'Heading4'].every((n) => /<w:jc w:val="both"\/>/.test(style(n))),
   style('Heading3'),
 );
-// Wide floats: never on page 1, numbers right although they moved.
+// With figures at the top of a column, wide floats are never on page 1, and their numbers are right although they moved.
 const word = async (t) => {
   await page.evaluate((t) => {
     void __app.open(new File([t], 'w.tex'));
@@ -81,7 +81,7 @@ const T = (id, s = '') =>
       '\n\n',
     ) + '\n\n',
   D = (b) =>
-    `\\documentclass[journal]{IEEEtran}\n\\begin{document}\n\\title{T}\n\\author{A}\n\\maketitle\n\\section{One}\n${b}\\end{document}`;
+    `\\documentclass[journal]{IEEEtran}\n% paper-editor: {"floats":"top"}\n\\begin{document}\n\\title{T}\n\\author{A}\n\\maketitle\n\\section{One}\n${b}\\end{document}`;
 let r = await word(D(para(3) + T('WIDE', '*') + para(3) + T('SLIM') + para(30)));
 const pw = r.x.indexOf('WIDE</w:t>'),
   ps = r.x.indexOf('SLIM</w:t>'),

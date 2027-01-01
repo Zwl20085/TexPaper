@@ -426,7 +426,7 @@ await step('[a68] wide figures and tables do not share a place in Word', async (
             ),
       );
   }
-  await put(body);
+  await put(body, { attrs: { layout: { floats: 'top' } } });
   await build();
   const { xml } = await word(),
     last = {},

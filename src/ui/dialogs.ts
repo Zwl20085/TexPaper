@@ -782,7 +782,7 @@ export async function symbolDialog(put: (c: string) => void, ok: (c: string) => 
 }
 export const aboutText = (build: string, web: boolean, version = ''): HTMLElement[] => {
   const a = (t: string, u: string) => h('a', { href: u, target: '_blank', rel: 'noopener' }, t);
-  const src = 'https://github.com/Zwl20085/ieee-paper-editor';
+  const src = 'https://github.com/Zwl20085/TexPaper';
   return [
     h('p', {}, 'Editor for IEEE Transactions papers. ', `Version ${version ? `${version} (${build})` : build}`, '.'),
     h('p', {}, 'Your papers stay on this computer. Nothing you write is sent anywhere.'),

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prints the text of a release: whats-new.md, how to install, and the checksum of out/TexPaper-Setup.exe.
-cd "$(dirname "$0")"; repo=https://github.com/Zwl20085/ieee-paper-editor
+cd "$(dirname "$0")"; repo=https://github.com/Zwl20085/TexPaper
 cat whats-new.md
 cat <<T
 

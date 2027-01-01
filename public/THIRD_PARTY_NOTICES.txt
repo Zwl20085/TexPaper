@@ -2,7 +2,7 @@ Third-party notices
 
 This app contains the software below. Each part keeps its own licence. THIRD_PARTY.md
 in the source repository lists the LaTeX engine, the TeX files and the fonts:
-https://github.com/Zwl20085/ieee-paper-editor/blob/main/THIRD_PARTY.md
+https://github.com/Zwl20085/TexPaper/blob/main/THIRD_PARTY.md
 
 ==============================================================================
 @babel/runtime 7.29.20

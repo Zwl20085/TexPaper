@@ -33,7 +33,7 @@ const head = `Third-party notices
 
 This app contains the software below. Each part keeps its own licence. THIRD_PARTY.md
 in the source repository lists the LaTeX engine, the TeX files and the fonts:
-https://github.com/Zwl20085/ieee-paper-editor/blob/main/THIRD_PARTY.md`;
+https://github.com/Zwl20085/TexPaper/blob/main/THIRD_PARTY.md`;
 writeFileSync(
   path.join(root, app ? 'licences/npm-packages.txt' : 'public/THIRD_PARTY_NOTICES.txt'),
   [head, ...parts.map(([n, t]) => `${line}\n${n}\n${line}\n\n${t}`)].join('\n\n') + '\n',

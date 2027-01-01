@@ -172,8 +172,8 @@ await step('[w13] the blue line moves the window like the title bar, and its but
     ['drag', 'drag', 'no-drag', 'no-drag'],
   );
   // A click on the line closes an open menu, so the page has to get it.
-  await w.click('.tab:has-text("Home")');
-  await w.locator('.ribbon button', { hasText: 'Styles' }).first().click();
+  await w.evaluate(() => window.__app.view.focus());
+  await w.keyboard.press('Control+/');
   await w.waitForSelector('.popup');
   assert.equal((await at('.top')).drags, 'no-drag');
   await w.mouse.click(gap.x, gap.y);

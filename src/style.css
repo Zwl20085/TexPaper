@@ -102,7 +102,7 @@ button:disabled {
 .modal,
 .toast,
 .filing .top,
-#app:has(~ .popup, ~ dialog[open]) .top {
+#app:has(~ .popup, ~ .pmbox, ~ dialog[open]) .top {
   app-region: no-drag;
 }
 .top {

@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('desktop', {
         .catch(() => null)
         .then((v) => ipc.send('answer', n, v)),
     ),
+  onTitle: (f) => ipc.on('title', (_e, t) => f(t)),
   onChanged: (f) => ipc.on('changed', () => void f()),
   reread: (id) => ipc.invoke('reread', id),
   agent: () => ipc.invoke('agent'),

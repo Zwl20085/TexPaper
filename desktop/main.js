@@ -1,5 +1,5 @@
 // The installed app: a window around the same build that runs online, plus files, the author's name and updates.
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen, session, shell } from 'electron';
 import { readFile, stat } from 'node:fs/promises';
 import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -88,6 +88,24 @@ const focus = (w) => {
   w.focus();
 };
 
+/** The page draws the title bar itself (.titlebar in style.css, with the same colours), since Electron lets a page move the window only without the bar of the system. The buttons at its end stay those of the system. */
+const titleBar = () => ({
+  height: 32,
+  ...(nativeTheme.shouldUseDarkColors
+    ? { color: '#202020', symbolColor: '#ffffff' }
+    : { color: '#f3f3f3', symbolColor: '#000000' }),
+});
+nativeTheme.on('updated', () => {
+  if (process.platform !== 'darwin') for (const w of wins.keys()) if (real(w)) w.setTitleBarOverlay(titleBar());
+});
+
+/** For the taskbar, and for the bar that the page draws. */
+const entitle = (w, file) => {
+  const t = file ? `${path.basename(file)} - ${app.name}` : app.name;
+  w.setTitle(t);
+  w.webContents.send('title', t);
+};
+
 async function openWindow(file, paper = '') {
   if (file) {
     const p = path.resolve(file),
@@ -110,6 +128,8 @@ async function openWindow(file, paper = '') {
     backgroundColor: '#f3f4f6',
     title: app.name,
     icon: path.join(here, 'build', 'icon.png'),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: titleBar(),
     ...(real(other) && !size.max ? { x: other.getBounds().x + 28, y: other.getBounds().y + 28 } : {}),
     webPreferences: {
       preload: path.join(here, 'preload.cjs'),
@@ -417,7 +437,7 @@ handle('current', (w, id) => {
   const s = wins.get(w);
   if (s) s.id = id;
   const f = files.get(id);
-  w.setTitle(f ? `${path.basename(f.path)} - ${app.name}` : app.name);
+  entitle(w, f?.path);
   return f
     ? stat(f.path)
         .then(
@@ -586,7 +606,7 @@ async function save(w, id, data, sum, name, as) {
     saving.delete(id);
   }
   app.addRecentDocument(p);
-  w.setTitle(`${path.basename(p)} - ${app.name}`);
+  entitle(w, p);
   return { name: path.basename(p), folder: path.dirname(p), sum, fresh, again: there === '' && !whole };
 }
 // The page names a paper, never a folder: everything here happens beside the file of that paper.

@@ -214,5 +214,6 @@
 {"id": "WN2", "what": "The pane of LaTeX pages goes to another place when the window gets another width", "by": "test", "test": "tests/second.mjs"},
 {"id": "WN3", "what": "The LaTeX pages stay blurred after the window moved to a screen with more dots", "by": "code", "test": "tests/second.mjs"},
 {"id": "WN4", "what": "The paper stands far to the right and down, over the status bar, after “Edit on this page” was left without a click on the page", "by": "user", "test": "tests/second.mjs"},
-{"id": "WN5", "what": "A window stays out of reach when its screen goes or gets another size, for example the made-up screen of a remote desktop program", "by": "user", "test": "desktop/test.mjs"}
+{"id": "WN5", "what": "A window stays out of reach when its screen goes or gets another size, for example the made-up screen of a remote desktop program", "by": "user", "test": "desktop/test.mjs"},
+{"id": "WN6", "what": "The pane of LaTeX pages loses its place when the window got another width while the pages were on the second screen", "by": "code", "test": "tests/second.mjs"}
 ]

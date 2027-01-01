@@ -143,6 +143,8 @@ export class PdfView {
         }),
       );
     const commit = await this.ready?.(doc, seen.length ? seen : [0], tag, into);
+    // Another width that the timer has not seen yet: taken over while the old pages can still tell the place.
+    this.layout();
     const was = this.sheets.slice(at, at + gone),
       tail = this.sheets.slice(at + gone),
       docs = new Set(this.sheets.map((s) => s.doc));

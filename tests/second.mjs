@@ -79,6 +79,24 @@ const inPaneAt = () => page.evaluate(() => __app.pdf.place().reduce((a, b) => a 
   await page.setViewportSize({ width: 1500, height: 950 });
   await W(500);
   ok('[WN2] another width of the window keeps the place in the pane', Math.abs(narrow - was) < 0.03, [was, narrow]);
+  // The window gets another width while the pane is away: the pages come back with the new width, before or after the pane has noticed it.
+  const back = [];
+  for (const width of [1100, 1500, 1150, 1500]) {
+    await page.evaluate(() => __app.pdf.goTo([2, 0.5]));
+    await W(200);
+    const q = await openIt();
+    await page.setViewportSize({ width, height: 950 });
+    await W(300);
+    await q.close();
+    await page.waitForSelector('.pdfpane .pdfpage canvas');
+    await W(500);
+    back.push(await inPaneAt());
+  }
+  ok(
+    '[WN6] another width while the pane is away keeps its place',
+    back.every((x) => Math.abs(x - 2.5) < 0.03),
+    back,
+  );
   // A screen with more dots: the pages are drawn again, as sharp as it can show them. Only the height differs too: a made-up screen tells the page nothing else.
   const cdp = await page.context().newCDPSession(page),
     sharp = () =>

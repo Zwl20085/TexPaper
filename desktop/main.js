@@ -88,15 +88,15 @@ const focus = (w) => {
   w.focus();
 };
 
-/** A screen can go, or get another size or scale, at any time: a cable, a dock, or the made-up screen of a remote desktop program. A window whose buttons are then on no screen comes back onto the nearest one. */
-function keepInReach(w) {
+/** A screen can go, or get another size or scale, at any time: a cable, a dock, or the made-up screen of a remote desktop program. A window whose title bar cannot be taken hold of comes back onto the nearest one. A window that opens shows its buttons too. */
+function keepInReach(w, opens = false) {
   if (!real(w) || w.isMinimized() || w.isMaximized() || w.isFullScreen()) return;
   const b = w.getBounds(),
-    x = process.platform === 'darwin' ? b.x + 40 : b.x + b.width - 70,
     y = b.y + 15,
-    there = screen
-      .getAllDisplays()
-      .some(({ workArea: a }) => x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height);
+    row = screen.getAllDisplays().flatMap(({ workArea: a }) => (y >= a.y && y < a.y + a.height ? [a] : []));
+  const there = opens
+    ? [b.x + 40, b.x + b.width - 70].every((x) => row.some((a) => x >= a.x && x < a.x + a.width))
+    : row.some((a) => Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= 200);
   if (there) return;
   const a = screen.getDisplayMatching(b).workArea,
     width = Math.min(b.width, a.width),
@@ -118,6 +118,8 @@ function watchScreens() {
     }, 500);
   };
   for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, soon);
+  // Its screen may have gone while it was minimized.
+  app.on('browser-window-created', (_e, w) => w.on('restore', () => keepInReach(w)));
 }
 
 async function openWindow(file, paper = '') {
@@ -152,7 +154,7 @@ async function openWindow(file, paper = '') {
     },
   });
   if (size.max) w.maximize();
-  else keepInReach(w);
+  else keepInReach(w, true);
   wins.set(w, { id: '', first: file ? path.resolve(file) : '', paper, closing: false });
   w.once('ready-to-show', () => w.show());
   w.on('close', (e) => {
@@ -224,7 +226,7 @@ function previewPlace(w) {
 function previewWindow(w, p) {
   p.once('ready-to-show', () => {
     if (wins.get(w)?.fill) p.maximize();
-    else keepInReach(p);
+    else keepInReach(p, true);
     p.show();
   });
   p.on('close', () => {

@@ -366,6 +366,8 @@ await step('[WN5] windows of a screen that is gone come back, and the others sta
   assert(r.was.x > r.a.width && inside(r), JSON.stringify(r));
   r = await gone(-3000, -900, 5000, 4000);
   assert(inside(r), JSON.stringify(r));
+  r = await gone(r.a.width - 700, 100, 1440, 800);
+  assert.deepEqual(r.now, r.was, 'a window that can still be moved stays');
   // Wide enough for the pane in the next steps, which start with this size.
   r = await gone(40, 30, 1440, 900);
   assert.deepEqual(r.now, r.was);

@@ -27,6 +27,8 @@ win:
   icon: build/icon.ico
   extraFiles:
     - { from: bin/texpaper.cmd, to: bin/texpaper.cmd }
+    # Made by build-win.sh. installer.nsh names it as the file behind New > TexPaper paper.
+    - { from: build/new.texpaper, to: templates/new.texpaper }
     - { from: ../LICENSE, to: LICENSE.txt }
     - { from: ../THIRD_PARTY.md, to: THIRD_PARTY.md }
     - { from: ../public/THIRD_PARTY_NOTICES.txt, to: THIRD_PARTY_NOTICES.txt }

@@ -653,6 +653,24 @@ await step(
     await shut(app, w);
   },
 );
+await step('the empty paper behind New in the menu of Windows opens, and Save goes back to it', async () => {
+  const f = P('New TexPaper paper.texpaper'),
+    cli = path.join(import.meta.dirname, '..', 'dist-cli', 'texpaper.mjs');
+  assert.equal(spawnSync(process.execPath, [cli, 'new', f]).status, 0);
+  const empty = readFileSync(f);
+  ({ app, w } = await start(f));
+  assert.equal(await text(w), 'Introduction');
+  assert.equal(await w.evaluate(() => document.querySelector('.name').value), 'New TexPaper paper');
+  // Looking at it is no change, so closing asks nothing.
+  await shut(app, w);
+  assert(readFileSync(f).equals(empty));
+  ({ app, w } = await start(f));
+  await type(w, 'Fresh ');
+  await w.keyboard.press('Control+s');
+  await until(() => !readFileSync(f).equals(empty), 'not written');
+  assert.deepEqual(await asked(app), []);
+  await shut(app, w);
+});
 await step('a damaged file gives a message, and the last paper is still there', async () => {
   writeFileSync(P('bad.texpaper'), 'not a zip');
   ({ app, w } = await start(P('bad.texpaper')));

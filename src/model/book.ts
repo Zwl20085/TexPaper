@@ -1,6 +1,7 @@
 import type { Node as PMNode } from 'prosemirror-model';
 import { alpha, rawFloats, roman, type Numbering, type Target } from './numbering';
-import { newId, schema } from './schema';
+import { keptText, leftOut, oldNames } from './final';
+import { COPY, newId, schema } from './schema';
 import { DEFAULT_LAYOUT, isBook, slim } from './layout';
 
 /**
@@ -43,7 +44,9 @@ export const sectionAt = (list: Section[], pos: number) => {
 };
 
 /** Chapter numbers in front of everything, as the book class does it, and one reference list for each chapter. */
-export function bookNumbering(doc: PMNode): Numbering {
+export function bookNumbering(doc: PMNode, final = false): Numbering {
+  const out = leftOut(doc, final),
+    lost = new Set<string>();
   const targets = new Map<string, Target>(),
     headings = new Map<number, string>(),
     order: string[] = [],
@@ -66,6 +69,10 @@ export function bookNumbering(doc: PMNode): Numbering {
   const top = () => (app ? alpha(app) : String(chap)),
     of = (x: number) => (app || chap ? `${top()}.${x}` : String(x));
   doc.descendants((n, pos) => {
+    if (out(n)) {
+      if (n.attrs.id) lost.add(n.attrs.id);
+      return false;
+    }
     switch (n.type.name) {
       case 'text':
         return false;
@@ -101,7 +108,7 @@ export function bookNumbering(doc: PMNode): Numbering {
           kind: 'sec',
           num,
           pos,
-          text: n.textContent,
+          text: keptText(n, out),
           app: app > 0,
           word: level > 1 ? 'Section' : app ? 'Appendix' : 'Chapter',
           path: path.slice(0, level),
@@ -158,6 +165,7 @@ export function bookNumbering(doc: PMNode): Numbering {
     }
     return true;
   });
+  oldNames(lost, targets, COPY);
   for (const r of refs) {
     let k = 0;
     r.ids = r.ids.filter((id) => targets.has(id));

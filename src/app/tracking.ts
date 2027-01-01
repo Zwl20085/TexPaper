@@ -5,7 +5,7 @@ import { layoutOf } from '../model/layout';
 import * as T from '../model/track';
 import { confirmDialog, textDialog } from '../ui/dialogs';
 import { toast } from '../ui/dom';
-import { trackInfo, trackPill } from './bars';
+import { hiddenInfo, trackInfo, trackPill } from './bars';
 import { page } from './frame';
 import { run, view } from './state';
 
@@ -34,6 +34,12 @@ export function toggleTracking() {
         : 'Track Changes is off.',
     5000,
   );
+}
+
+/** Back from “Final, no markup” to all markup. */
+export function showMarkup() {
+  view.dispatch(T.setLayout(view.state, { markup: 'show' }));
+  view.focus();
 }
 
 export const tracker = {
@@ -66,5 +72,6 @@ export function trackUi() {
     b.classList.toggle('on', l.track);
     b.setAttribute('aria-pressed', String(l.track));
   }
+  hiddenInfo.hidden = !T.hidesText(view.state.doc);
   page.classList.toggle('final', l.markup === 'final');
 }

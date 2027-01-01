@@ -7,6 +7,7 @@ import { prelude, documentClass } from './prelude';
 import { BOOK, isBook, layoutOf } from '../model/layout';
 import { printIndex } from './book';
 import { isGroup, symbolLen } from '../model/nomen';
+import { leftOut } from '../model/final';
 import { COPY, type Change, type FigImage } from '../model/schema';
 
 /** Outermost first. Marks that must break across lines come last. */
@@ -52,7 +53,7 @@ export interface LatexOptions {
 
 export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   const bad = new Set<string>();
-  const num = opts.numbering ?? computeNumbering(doc),
+  const num = opts.numbering ?? computeNumbering(doc, opts.final),
     { targets } = num;
   const setup = layoutOf(doc);
   const book = isBook(doc),
@@ -71,10 +72,11 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   const key = (id: string) => (book ? `ch${refNo}@${citeKey(id)}` : citeKey(id));
   const esc = (s: string) => escapeText(s, bad);
   // With all changes taken over, a figure that was moved is the only one left, and it answers to its old name.
-  const gone = new Set<string>();
+  const off = leftOut(doc, !!opts.final),
+    gone = new Set<string>();
   if (opts.final)
     doc.descendants((n) => {
-      if (n.attrs.tc?.kind === 'del' && n.attrs.id) gone.add(n.attrs.id);
+      if (n.attrs.id && off(n)) gone.add(n.attrs.id);
       return !n.isTextblock;
     });
   const label = (id: string) => {
@@ -469,9 +471,11 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     const items = (l: PMNode): string[] => {
       const out: string[] = [];
       l.forEach((li) => {
+        if (off(li)) return;
         const parts: string[] = [],
           more: string[] = [];
         li.forEach((c) => {
+          if (off(c)) return;
           if (/_list$/.test(c.type.name)) {
             if (depth >= 4) more.push(...items(c));
             else parts.push(list(c, depth + 1));
@@ -517,14 +521,11 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     const star = n.attrs.style === 'star';
     return `${pre}\\${cmd}${star ? '*' : ''}{${inline(n)}}${star && !(Array.isArray(setup.parts) && setup.parts.includes(n.attrs.id)) ? '' : '\n' + label(n.attrs.id)}`;
   }
-  const capAt = dropCapPos(doc);
+  const capAt = dropCapPos(doc, opts.final);
   function paragraph(n: PMNode, pos = -1): string {
     let s = inline(n, false, true);
     const a = n.attrs;
-    if (!s) {
-      if (opts.final && a.tc?.kind === 'del') return '';
-      s = '\\emptyline';
-    }
+    if (!s) s = '\\emptyline';
     const cap = pos >= 0 && pos === capAt ? dropCapOf(n) : null;
     if (cap && n.firstChild!.marks.every((m) => m.type.name === 'size')) {
       const word = esc(n.firstChild!.text!.slice(0, 1 + cap.rest.length));
@@ -563,7 +564,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       return `\\begin{center}\\fbox{\\footnotesize LaTeX could not set this ${({ equation: 'equation', figure: 'figure', table_block: 'table', nomenclature: 'nomenclature' } as Record<string, string>)[n.type.name] ?? 'paragraph'}.}\\end{center}`;
     const c = n.attrs.tc as Change | null,
       whole = !!c && !['paragraph', 'heading'].includes(n.type.name);
-    if (whole && opts.final && c.kind === 'del') return '';
+    if (off(n)) return '';
     late = ['heading', 'figure', 'table_block', 'nomenclature'].includes(n.type.name) ? [] : null;
     ixLate = late && n.type.name !== 'nomenclature' ? [] : null;
     let s = '';
@@ -625,6 +626,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     out.push(s);
     line += s.split('\n').length;
   };
+  const filled = (n: PMNode) => n.children.some((c) => !off(c));
   const pos: number[] = [];
   doc.forEach((_n, o) => pos.push(o));
   if (book) return bookOut();
@@ -652,16 +654,15 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   push(
     `\\markboth{${esc(even)}}{${esc(doc.attrs.running)}}\n\\maketitle\n% Keep figures from landing above the abstract.\n\\suppressfloats[t]\n`,
   );
-  if (abstract.content.size) push(`\\begin{abstract}\n${inline(abstract)}\n\\end{abstract}\n`, pos[3]);
-  if (keywords.content.size) push(`\\begin{IEEEkeywords}\n${inline(keywords)}\n\\end{IEEEkeywords}\n`, pos[4]);
+  if (filled(abstract)) push(`\\begin{abstract}\n${inline(abstract)}\n\\end{abstract}\n`, pos[3]);
+  if (filled(keywords)) push(`\\begin{IEEEkeywords}\n${inline(keywords)}\n\\end{IEEEkeywords}\n`, pos[4]);
   doc.forEach((n, o, i) => {
     if (i < 5) return;
     if (n.type.name === 'bibliography') {
-      if (!n.childCount) return;
-      const items: string[] = [];
-      n.forEach((b) => items.push(`\\bibitem{${citeKey(b.attrs.id)}}\n${inline(b)}`));
+      const items = n.children.filter((b) => !off(b)).map((b) => `\\bibitem{${citeKey(b.attrs.id)}}\n${inline(b)}`);
+      if (!items.length) return;
       push(
-        `\\begin{thebibliography}{${'9'.repeat(String(n.childCount).length)}}\n${items.join('\n\n')}\n\\end{thebibliography}\n`,
+        `\\begin{thebibliography}{${'9'.repeat(String(items.length).length)}}\n${items.join('\n\n')}\n\\end{thebibliography}\n`,
         o,
       );
     } else if (n.type.name === 'biography') {
@@ -700,7 +701,10 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   function refList(i: number, final = false): string {
     const byId = new Map<string, PMNode>();
     doc.forEach((n) => {
-      if (n.type.name === 'bibliography') n.forEach((b) => byId.set(b.attrs.id, b));
+      if (n.type.name === 'bibliography')
+        n.forEach((b) => {
+          if (!off(b)) byId.set(b.attrs.id, b);
+        });
     });
     const was = refNo;
     refNo = i;
@@ -724,8 +728,8 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       push(`\\frontmatter\n\\title{${inline(f(0)) || '~'}}\n`, pos[0]);
       push(`\\author{${[inline(f(1), true), ...notes].join('%\n')}}\n\\date{}\n\\maketitle\n`, pos[1]);
       front = false;
-      if (f(3).content.size) push(`\\begin{abstract}\n${inline(f(3))}\n\\end{abstract}\n`, pos[3]);
-      if (f(4).content.size) push(`\\begin{IEEEkeywords}\n${inline(f(4))}\n\\end{IEEEkeywords}\n`, pos[4]);
+      if (filled(f(3))) push(`\\begin{abstract}\n${inline(f(3))}\n\\end{abstract}\n`, pos[3]);
+      if (filled(f(4))) push(`\\begin{IEEEkeywords}\n${inline(f(4))}\n\\end{IEEEkeywords}\n`, pos[4]);
       if (!part) push('\\tableofcontents\n');
     } else {
       // What the chapters before this one leave behind.
@@ -747,7 +751,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       // An unnumbered chapter goes on with the figure numbers of the chapter before it.
       if (first.type.name === 'heading' && ['star', 'part'].includes(first.attrs.style))
         doc.forEach((n, p) => {
-          if (p >= part!.from) return;
+          if (p >= part!.from || off(n)) return;
           if (n.type.name === 'heading' && n.attrs.level === 1 && !['star', 'part'].includes(n.attrs.style)) {
             lead.fig = lead.tab = lead.eq = 0;
           } else if (n.type.name === 'figure') lead.fig++;

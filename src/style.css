@@ -1619,7 +1619,8 @@ pre.raw {
 }
 .final .doc del,
 .final .pil,
-.final .doc .tc-del:is(.eq, .fig, .tb, .nom, .raw) {
+.final .doc .tc-del:is(.eq, .fig, .tb, .nom, .raw),
+.final .doc .tc-gone:not(.tc-here) {
   display: none;
 }
 .final .doc ins {

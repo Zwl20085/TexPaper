@@ -10,6 +10,7 @@ import {
 } from 'prosemirror-state';
 import { Mapping, ReplaceAroundStep, ReplaceStep, type Step, StepMap, Transform } from 'prosemirror-transform';
 import { Decoration, DecorationSet } from 'prosemirror-view';
+import { isFinal, leftOut } from './final';
 import { layoutOf, slim } from './layout';
 import { authorHue, COPY, newId, schema, type Change } from './schema';
 
@@ -1081,7 +1082,7 @@ export const trackView = new Plugin<DecorationSet>({
     init: (_c, s) => draw(s.doc),
     apply: (tr, old, _o, s) => (tr.docChanged ? (plain(tr) && !old.find().length ? old : draw(s.doc)) : old),
   },
-  props: { decorations: (s) => trackKey.getState(s) },
+  props: { decorations: (s) => here(s, trackKey.getState(s)!) },
 });
 const plain = (tr: Transaction) => {
   let hit = false;
@@ -1094,10 +1095,32 @@ const plain = (tr: Transaction) => {
   }
   return !hit;
 };
+/** In the final view a deleted paragraph is hidden, but not while the cursor stands in it: one cannot type out of sight. */
+function here(s: EditorState, set: DecorationSet): DecorationSet {
+  if (!isFinal(s.doc)) return set;
+  const { $head } = s.selection,
+    out = leftOut(s.doc),
+    d: Decoration[] = [];
+  for (let i = $head.depth; i > 0; i--)
+    if (out($head.node(i))) d.push(Decoration.node($head.before(i), $head.after(i), { class: 'tc-here' }));
+  return d.length ? set.add(s.doc, d) : set;
+}
+/** Something deleted is out of sight. */
+export function hidesText(doc: PMNode): boolean {
+  if (!isFinal(doc)) return false;
+  let hit = false;
+  doc.descendants((n) => {
+    hit ||= n.attrs.tc?.kind === 'del' || n.marks.some((m) => m.type === M.del);
+    return !hit;
+  });
+  return hit;
+}
 function draw(doc: PMNode): DecorationSet {
-  const d: Decoration[] = [];
+  const d: Decoration[] = [],
+    out = leftOut(doc, true);
   doc.descendants((n, p) => {
     if (n.isInline) return false;
+    if (!BLOCKS.has(n.type.name) && out(n)) d.push(Decoration.node(p, p + n.nodeSize, { class: 'tc-gone' }));
     const c = n.attrs.tc as Change | null | undefined;
     let hit = !!c;
     if (n.isTextblock && !hit)

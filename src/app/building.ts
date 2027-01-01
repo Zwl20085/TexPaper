@@ -7,6 +7,7 @@ import { usedAssets } from '../files/storage';
 import { toLatex } from '../latex/export';
 import { isBook, sections } from '../model/book';
 import { layoutOf } from '../model/layout';
+import { isFinal } from '../model/final';
 import { computeNumbering, dangling } from '../model/numbering';
 import { type BuildResult, Engine, texError, texLost, texOverfull, texPages, texTall } from '../pages/engine';
 import { type Made } from '../pages/pageedit';
@@ -60,7 +61,6 @@ async function compileChapter() {
     mine = paperNo,
     t = toLatex(doc, {
       only: { from: s.from, to: s.to, page: app.bookPages[at] },
-      numbering: computeNumbering(doc),
       final: scope.final,
       skip: new Set([...skipped.keys()].flatMap((n) => where.get(n) ?? [])),
     });
@@ -132,11 +132,7 @@ async function countPages() {
     return;
   }
   const r = await app.engine
-    .compile(
-      toLatex(doc, { trace: true, numbering: computeNumbering(doc), final: layoutOf(doc).markup === 'final' }).tex,
-      assets,
-      usedAssets(doc),
-    )
+    .compile(toLatex(doc, { trace: true, final: isFinal(doc) }).tex, assets, usedAssets(doc))
     .catch(() => null);
   if (!r || mine !== paperNo || app.bookPages.length) return;
   readPages(doc, r.log);
@@ -187,9 +183,8 @@ async function compile(all = false, calm = true): Promise<BuildResult | null> {
   const opts = () => ({
     only,
     trace: isBook(doc) && !only,
-    numbering: computeNumbering(doc),
     skip: new Set([...skipped.keys()].map((n) => at.get(n)!)),
-    final: layoutOf(doc).markup === 'final',
+    final: isFinal(doc),
   });
   const mine = paperNo;
   let t = toLatex(doc, opts());
@@ -252,7 +247,7 @@ async function compile(all = false, calm = true): Promise<BuildResult | null> {
       wide = err ? null : texOverfull(r.log),
       tall = err ? null : texTall(r.log),
       bad = [...skipped][0],
-      lost = dangling(doc, num().targets).length;
+      lost = dangling(doc, num().targets, isFinal(doc)).length;
     buildInfo.classList.toggle(
       'bad',
       !!err || !r.pdf || !!t.unsupported.length || !!wide || !!tall || !!gone.length || !!bad || !!lost,
@@ -308,7 +303,7 @@ export function showProblem() {
     });
     if (p >= 0) return goTo(view, p);
   }
-  const lost = dangling(view.state.doc, num().targets)[0];
+  const lost = dangling(view.state.doc, num().targets, isFinal(view.state.doc))[0];
   if (lost !== undefined && !texError(build?.log ?? '')) {
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, lost)).scrollIntoView());
     (view.nodeDOM(lost) as HTMLElement | null)?.scrollIntoView?.({ block: 'center' });

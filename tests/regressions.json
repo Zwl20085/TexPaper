@@ -209,5 +209,9 @@
 {"id": "BP1", "what": "“Build all pages” shows the whole book, and one chapter takes its place at once when the page numbers were still being counted", "by": "test", "test": "tests/regress-build.mjs"},
 {"id": "BP2", "what": "The PDF of a book holds one chapter only, without a word, when the author types on while it is made", "by": "test", "test": "tests/regress-build.mjs"},
 {"id": "BP3", "what": "The PDF of a paper misses the last words when the author types on while it is made", "by": "code", "test": "tests/regress-build.mjs"},
-{"id": "BP4", "what": "A Word file misses a picture of LaTeX code when the author types on while it is made", "by": "code", "test": "tests/regress-build.mjs"}
+{"id": "BP4", "what": "A Word file misses a picture of LaTeX code when the author types on while it is made", "by": "code", "test": "tests/regress-build.mjs"},
+{"id": "FV1", "what": "In “Final, no markup”, deleted headings and list points leave their numbers and bullets on the page, in the PDF and in the Navigation pane", "by": "user", "test": "tests/regress-track.mjs"},
+{"id": "FV2", "what": "A reference to an equation that was deleted with Track Changes is called LaTeX code in the status line, and a click does not go to it", "by": "user", "test": "tests/regress-track.mjs"},
+{"id": "FV3", "what": "Deleted text is hidden in “Final, no markup” and nothing on the page says so, as if it were lost", "by": "user", "test": "tests/regress-track.mjs"},
+{"id": "FV4", "what": "What is typed right after a deletion in “Final, no markup” stays in sight", "by": "code", "test": "tests/regress-track.mjs"}
 ]

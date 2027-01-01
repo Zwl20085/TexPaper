@@ -1,5 +1,13 @@
 import type { Node as PMNode } from 'prosemirror-model';
-import { AllSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState } from 'prosemirror-state';
+import {
+  AllSelection,
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { isBook, sectionAt, sections, type Section } from '../model/book';
 import type { Numbering } from '../model/numbering';
@@ -43,7 +51,8 @@ export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
     listed = (notes: typeof all, at: number) =>
       Decoration.widget(at, () => Object.assign(drawNotes(notes), { className: 'chnotes' }), {
         key: `notes${notes.map((n) => `${n.i} ${n.num} ${n.gone} ${n.text}`).join('|')}`,
-        side: -2,
+        // Kept behind a line that is added at the end of the chapter.
+        side: 1,
         ignoreSelection: true,
       }),
     last = all.filter((n) => n.chapter === end);
@@ -90,7 +99,7 @@ export function chapterLists(doc: PMNode, num: Numbering): Decoration[] {
           });
           return box;
         },
-        { key, side: -1, ignoreSelection: true },
+        { key, side: 2, ignoreSelection: true },
       ),
     ];
   });
@@ -136,14 +145,77 @@ function make(doc: PMNode, whole: boolean, at: number, list: Section[], old?: Vi
 }
 /** Blocks that no text can be typed into, or only into a part of them. */
 const SOLID = new Set(['equation', 'figure', 'table_block', 'raw_block', 'nomenclature']);
+/** An empty line behind an equation, a table or a figure at the end of a chapter. It is there only while the cursor is in it: no step of Ctrl+Z, and nothing to save. */
+const lineKey = new PluginKey<number | null>('spareLine');
+export const isSpareLine = (tr: Transaction) => tr.getMeta(lineKey) !== undefined;
+const addLine = (tr: Transaction, at: number) =>
+  tr
+    .insert(at, schema.nodes.paragraph.create())
+    .setMeta(lineKey, at)
+    .setMeta('untracked', true)
+    .setMeta('addToHistory', false);
+export const spareLine = () =>
+  new Plugin<number | null>({
+    key: lineKey,
+    state: {
+      init: () => null,
+      apply(tr, at) {
+        const m = tr.getMeta(lineKey) as number | null | undefined;
+        if (m !== undefined) return m;
+        if (at === null || !tr.docChanged) return at;
+        const r = tr.mapping.mapResult(at, 1);
+        return r.deletedAfter ? null : r.pos;
+      },
+    },
+    appendTransaction(_trs, _old, s) {
+      const at = lineKey.getState(s) ?? null;
+      if (at === null) return null;
+      const n = s.doc.nodeAt(at),
+        { from, to } = s.selection;
+      if (n?.type !== schema.nodes.paragraph || n.content.size) return s.tr.setMeta(lineKey, null);
+      if (from <= at + 1 && to >= at + 1) return null;
+      return s.tr
+        .delete(at, at + 2)
+        .setMeta(lineKey, null)
+        .setMeta('untracked', true)
+        .setMeta('addToHistory', false);
+    },
+  });
 /** The cursor goes to the end of the chapter on screen. Behind an equation, a table or a figure that takes a new paragraph. */
 function toEnd(view: EditorView, c: Section) {
   const { doc } = view.state,
     last = doc.resolve(c.to).nodeBefore,
     tr = view.state.tr;
-  if (last && SOLID.has(last.type.name)) tr.insert(c.to, schema.nodes.paragraph.create());
+  if (last && SOLID.has(last.type.name)) addLine(tr, c.to);
   const at = tr.doc.resolve(last && SOLID.has(last.type.name) ? c.to + 1 : c.to);
   view.dispatch(tr.setSelection(TextSelection.near(at, -1)).scrollIntoView());
+}
+/** The whole chapter was selected and deleted: its empty title stays, or what is typed next goes to the chapter before it. */
+function titled(trs: readonly Transaction[], old: EditorState, state: EditorState): Transaction | null {
+  const v = chapterKey.getState(old)!,
+    c = v.list[v.at],
+    { from, to } = old.selection;
+  if (v.whole || !c || (c.kind !== 'chapter' && c.kind !== 'part') || from > c.from + 1 || to < c.to - 1) return null;
+  if (!trs.some((t) => t.docChanged) || trs.some((t) => t.getMeta('history$') || t.getMeta('chapters'))) return null;
+  const at = trs.reduce((p, t) => t.mapping.map(p, -1), c.from),
+    was = old.doc.nodeAt(c.from)!,
+    now = state.doc.nodeAt(at);
+  let kept = -1;
+  state.doc.forEach((n, p) => {
+    if (n.attrs.id === was.attrs.id) kept = p;
+  });
+  // With Track Changes the chapter is still there, struck out.
+  if (kept >= 0 && state.selection.head <= kept)
+    return state.tr.setSelection(TextSelection.create(state.doc, kept + 1));
+  if (
+    now?.type === was.type &&
+    now.attrs.level === 1 &&
+    (now.attrs.id === was.attrs.id || now.attrs.id !== old.doc.nodeAt(c.to)?.attrs.id)
+  )
+    return null;
+  if (kept >= 0 || state.doc.resolve(at).depth) return null;
+  const tr = state.tr.insert(at, was.type.create({ ...was.attrs, tc: null }));
+  return tr.setSelection(TextSelection.create(tr.doc, at + 1)).setMeta('untracked', true);
 }
 /** An arrow key was pressed just now. */
 let arrow = '';
@@ -197,6 +269,8 @@ export const chapterView = (startWhole = false) =>
     },
     /** An arrow key that would leave the chapter on screen stays in it. */
     appendTransaction(trs, old, state) {
+      const again = titled(trs, old, state);
+      if (again) return again;
       const a = chapterKey.getState(old)!,
         b = chapterKey.getState(state)!,
         c = a.list[a.at];
@@ -205,7 +279,7 @@ export const chapterView = (startWhole = false) =>
       const last = state.doc.resolve(c.to).nodeBefore,
         tr = state.tr;
       if (last && SOLID.has(last.type.name)) {
-        tr.insert(c.to, schema.nodes.paragraph.create());
+        addLine(tr, c.to);
         return tr.setSelection(TextSelection.create(tr.doc, c.to + 1)).scrollIntoView();
       }
       return tr.setSelection(TextSelection.near(state.doc.resolve(c.to), -1));
@@ -230,11 +304,12 @@ export const chapterView = (startWhole = false) =>
             };
           if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') {
             // A selection of text begins and ends in text, so an equation or a table at the end gets a line behind it.
-            if (c.kind !== 'front' && c.kind !== 'end' && SOLID.has(doc.resolve(c.to).nodeBefore?.type.name ?? ''))
-              view.dispatch(view.state.tr.insert(c.to, schema.nodes.paragraph.create()).setMeta('untracked', true));
-            const d = view.state.doc,
-              now = chapterKey.getState(view.state)!.list[v.at];
-            view.dispatch(view.state.tr.setSelection(TextSelection.between(d.resolve(now.from), d.resolve(now.to))));
+            const tr = view.state.tr,
+              more = c.kind !== 'front' && c.kind !== 'end' && SOLID.has(doc.resolve(c.to).nodeBefore?.type.name ?? '');
+            if (more) addLine(tr, c.to);
+            view.dispatch(
+              tr.setSelection(TextSelection.between(tr.doc.resolve(c.from), tr.doc.resolve(c.to + (more ? 2 : 0)))),
+            );
             return stop();
           }
           // The browser looks for the end of the text in the chapters out of sight, so these keys are answered here.

@@ -616,7 +616,8 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
           if (put) asNew(out, (r as ReplaceStep).from, (r as ReplaceStep).from + s.slice.size);
         }
       } else {
-        let at = b;
+        let at = b,
+          ahead = false;
         if (b > a) {
           const n0 = out.steps.length,
             line = out.doc.nodeAt(a),
@@ -636,7 +637,10 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
           const mm = out.mapping.slice(n0);
           at = mm.map(b, 1);
           caret = back(sel, s) ? mm.map(a, -1) : at;
-          if (s.slice.size && !sameBlock(out.doc, mm.map(a, -1), at)) at = mm.map(a, -1);
+          if (s.slice.size && !sameBlock(out.doc, mm.map(a, -1), at)) {
+            at = mm.map(a, -1);
+            ahead = true;
+          }
         }
         const inItem =
           s.slice.openStart > 1 &&
@@ -662,7 +666,9 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
           const got = out.doc.content.size - size;
           if (out.steps.length === n1 + 1) mirror = n1;
           markNew(out, at, at + got);
-          caret = -1;
+          // New words that stand before the struck paragraphs: the next letter goes on behind them.
+          const typed = ahead && tr.selection.head === tr.mapping.slice(i + 1).map(s.from + s.slice.size);
+          caret = typed && out.doc.resolve(at).parent.isTextblock ? at + got : -1;
           splitMark(out, at, got, was);
         }
       }

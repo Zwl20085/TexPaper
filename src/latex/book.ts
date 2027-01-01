@@ -35,9 +35,11 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 {\clubpenalty\z@\widowpenalty\z@\interlinepenalty\z@\hbadness\@M\vbadness\@M\vfuzz\maxdimen\splittopskip\z@\setbox\z@\vbox{\hsize\dimexpr\textwidth-5.5em\relax\parindent\z@\raggedright\hyphenpenalty\@M\noindent#1\par}%
 \setbox\tw@\vsplit\z@ to\ht\strutbox\setbox\tw@\vbox{\unvbox\tw@\global\setbox\@ne\lastbox}}\unhbox\@ne\unskip\unpenalty\unskip\,\dots\else\unhbox\z@\fi}
 \AtBeginDocument{\edef\bk@depth{\the\c@secnumdepth}}
+% \pageno{x} writes the page of a place into the log, for the contents list of the Word file.
+\newcommand{\pageno}[1]{\write\@unused{TPAGE #1 \thepage}}\newcommand{\markpage}[1]{\@ifundefined{r@ix:#1}{}{\typeout{TPAGE ix:#1 \expandafter\expandafter\expandafter\@secondoftwo\csname r@ix:#1\endcsname}}}
 % Places for the bookmarks of the PDF: \pdfplace{n} names the heading that follows.
 \let\bk@place\@empty\newcommand{\pdfplace}[1]{\gdef\bk@place{#1}}
-\def\bk@dest{\ifx\bk@place\@empty\else\pdfdest name{at\bk@place} xyz\relax\global\let\bk@place\@empty\fi}
+\def\bk@dest{\ifx\bk@place\@empty\else\pdfdest name{at\bk@place} xyz\relax\edef\bk@x{\noexpand\pageno{\bk@place}}\bk@x\global\let\bk@place\@empty\fi}
 \begingroup\catcode${'`'}\|=0 \catcode${'`'}\\=12 |gdef|pdfbs{\}|endgroup
 \newcommand{\pdflabels}{\pdfcatalog{/PageLabels<</Nums[0<</S/r>>\ifnum\ReadonlyShipoutCounter>\z@\the\ReadonlyShipoutCounter<</S/D>>\fi]>>}}
 % Sections have numbers in numbered chapters only. Elsewhere a reference gives the title.
@@ -78,7 +80,8 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 \makeatother
 `;
 
-export function printIndex(doc: PMNode, esc: (s: string) => string): string {
+/** With `trace`, the log says on which page the index begins and where its marks are. */
+export function printIndex(doc: PMNode, esc: (s: string) => string, trace = false): string {
   const l = indexLines(doc);
   if (!l.length) return '';
   const out: string[] = [];
@@ -87,8 +90,17 @@ export function printIndex(doc: PMNode, esc: (s: string) => string): string {
     const a = initialOf(x.term);
     if (was && a !== was) out.push('\\indexspace');
     was = a;
-    out.push(`\\item ${esc(x.term)}${x.marks.length ? `\\ixpages{${x.marks.join()}}` : ''}`);
+    out.push(
+      `\\item ${trace && !out.length ? '\\pageno{index@}' : ''}${esc(x.term)}${x.marks.length ? `\\ixpages{${x.marks.join()}}` : ''}`,
+    );
     for (const s of x.subs) out.push(`\\subitem ${esc(s.term)}\\ixpages{${s.marks.join()}}`);
   }
-  return `\\begin{theindex}\n\\addcontentsline{toc}{chapter}{Index}\n${out.join('\n')}\n\\end{theindex}\n`;
+  return `\\begin{theindex}\n\\addcontentsline{toc}{chapter}{Index}\n${out.join('\n')}\n\\end{theindex}\n${
+    trace
+      ? l
+          .flatMap((x) => [...x.marks, ...x.subs.flatMap((s) => s.marks)])
+          .map((k) => `\\markpage{${k}}`)
+          .join('') + '\n'
+      : ''
+  }`;
 }

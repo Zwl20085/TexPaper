@@ -215,9 +215,9 @@ await step('[a105] a double-click in the whole book keeps the whole book in the 
   await W(500);
   const n = await q.locator('.pdfpage').count();
   assert.ok(n > 2, `${n} pages`);
-  await q.evaluate(() => document.querySelectorAll('.pdfpage')[4]?.scrollIntoView());
+  await q.evaluate(() => document.querySelectorAll('.pdfpage')[5]?.scrollIntoView());
   await W(400);
-  const c = await q.locator('.pdfpage').nth(4).boundingBox();
+  const c = await q.locator('.pdfpage').nth(5).boundingBox();
   for (let f = 0.1; f < 0.45; f += 0.02) {
     await q.mouse.dblclick(c.x + c.width * 0.32, c.y + c.height * f);
     await W(100);

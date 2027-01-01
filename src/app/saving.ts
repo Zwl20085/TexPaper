@@ -2,6 +2,7 @@
 import { freshen } from '../editor/voice';
 import { makeName } from '../files/academic';
 import { agreed, catchUp, desk, exportTo, PAPER, sumOf } from '../files/desktop';
+import { bookLog } from '../pages/booklog';
 import { setSetting, toZip } from '../files/storage';
 import {
   askPlace,
@@ -330,7 +331,7 @@ export async function exportWord(as?: string, to: Target = 'none') {
   try {
     const { toDocx } = await import('../docx/export');
     const raws = await rawPictures(doc, toLatex(doc).tex, (app.engine ??= new Engine()), assets);
-    const r = await toDocx(doc, (n) => assets.get(n), raws);
+    const r = await toDocx(doc, (n) => assets.get(n), raws, await bookLog(doc, app.engine, assets));
     if (mine !== paperNo) {
       toast('No Word file was saved, because another paper was opened meanwhile.', 9000);
       return;
@@ -341,7 +342,7 @@ export async function exportWord(as?: string, to: Target = 'none') {
       fileName('docx', as),
       'Word file',
       isBook(doc)
-        ? ' In Word, press Ctrl+A and then F9 once to fill in the page numbers of the contents and the index.'
+        ? ' The contents and the index show the pages of the PDF. In Word, press Ctrl+A and then F9 once to count the pages of the Word file.'
         : '',
       to,
     );

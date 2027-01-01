@@ -288,5 +288,10 @@
 {"id": "BK38", "what": "The PDF of a book has no bookmarks and no page labels", "by": "test", "test": "tests/regress-bookpdf.mjs"},
 {"id": "BK39", "what": "From chapter 10 on the numbers in the contents cover the titles", "by": "test", "test": "tests/regress-bookpdf.mjs"},
 {"id": "BK40", "what": "A book that loads amsthm or siunitx gives no PDF", "by": "test", "test": "tests/regress-bookpdf.mjs"},
-{"id": "BK41", "what": "In a book, menus and reports speak of sections I., columns and journals", "by": "test", "test": "tests/book.test.ts"}
+{"id": "BK41", "what": "In a book, menus and reports speak of sections I., columns and journals", "by": "test", "test": "tests/book.test.ts"},
+{"id": "BK42", "what": "A new line at the end of a chapter stands below its list of references", "by": "test", "test": "tests/regress-chapters.mjs"},
+{"id": "BK43", "what": "A click below the last equation of a chapter changes the book", "by": "test", "test": "tests/regress-chapters.mjs"},
+{"id": "BK44", "what": "A whole chapter that ends in an equation, a table or an empty line is deleted, and typing goes on in the one before", "by": "test", "test": "tests/regress-chapters.mjs"},
+{"id": "BK45", "what": "The Word file of a book has no page numbers in its contents, and equations of an unnumbered chapter get used numbers after F9", "by": "test", "test": "tests/regress-bookpdf.mjs"},
+{"id": "BK46", "what": "With Track Changes on, a word typed over several paragraphs is split", "by": "test", "test": "tests/regress-track.mjs"}
 ]

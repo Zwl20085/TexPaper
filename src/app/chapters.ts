@@ -26,7 +26,7 @@ const titled = (s: Section) => {
 /** One step for Ctrl+Z, and the pages of the chapters are counted again. */
 const send = (tr: Transaction) => {
   app.bookPages = [];
-  view.dispatch(closeHistory(tr));
+  view.dispatch(closeHistory(tr.setMeta('chapters', true)));
   view.focus();
 };
 

@@ -337,4 +337,20 @@ await step('[FV4] what is typed right after a deletion in “Final, no markup”
   await all(true);
   assert.deepEqual(await body(), ['paragraph: First.', 'paragraph: New', 'paragraph: Fourth.']);
 });
+await step('[BK46] a word typed over several paragraphs stays in one piece', async () => {
+  await put([p('Alpha beta.'), p('Gamma delta.'), p('End.')]);
+  await track();
+  await select('pha beta.', 'Gamma');
+  await type('NEWTEXT');
+  const all0 = await ev(() => {
+    const o = [];
+    __app.view.state.doc.descendants((n) => {
+      if (n.isText && n.marks.some((m) => m.type.name === 'ins')) o.push(n.text);
+    });
+    return o;
+  });
+  assert.deepEqual(all0, ['NEWTEXT']);
+  await all(true);
+  assert.deepEqual(await body(), ['paragraph: AlNEWTEXT delta.', 'paragraph: End.']);
+});
 await done();

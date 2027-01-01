@@ -1,4 +1,5 @@
 // Starts TexPaper in the page: loads the parts, and connects them with the window.
+import { bookLog } from './pages/booklog';
 import 'prosemirror-view/style/prosemirror.css';
 import 'prosemirror-gapcursor/style/gapcursor.css';
 import 'prosemirror-tables/style/tables.css';
@@ -321,6 +322,7 @@ Object.assign(window, {
         view.state.doc,
         (n) => assets.get(n),
         await rawPictures(view.state.doc, toLatex(view.state.doc).tex, (app.engine ??= new Engine()), assets),
+        await bookLog(view.state.doc, app.engine, assets),
       ),
   },
 });

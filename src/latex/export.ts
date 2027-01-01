@@ -735,7 +735,10 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     refNo = i;
     const cited = new Set(num.refs!.flatMap((r) => r.ids)),
       ids = final ? [...byId.keys()].filter((k) => !cited.has(k)) : (num.refs![i]?.ids ?? []);
-    const items = ids.map((id) => `\\bibitem{${final ? citeKey(id) : key(id)}}\n${inline(byId.get(id)!)}`);
+    const items = ids.map(
+      (id, k) =>
+        `\\bibitem{${final ? citeKey(id) : key(id)}}\n${opts.trace && !final && !k ? `\\pageno{list@${i}}` : ''}${inline(byId.get(id)!)}`,
+    );
     refNo = was;
     return !items.length
       ? ''
@@ -862,11 +865,12 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
             ? `[{\\includegraphics[width=1in,height=1.25in,clip,keepaspectratio]{figures/${n.attrs.photo}}}]`
             : '';
         push(
-          `${bios ? '' : people > 1 ? '\\abouttheauthors\n' : '\\aboutauthors\n'}\\begin{${env}}${opt}{${inline(n.child(0))}}\n${inline(n.child(1))}\n\\end{${env}}\n`,
+          `${bios ? '' : people > 1 ? '\\abouttheauthors\n' : '\\aboutauthors\n'}\\begin{${env}}${opt}{${!bios && opts.trace ? '\\pageno{about@}' : ''}${inline(n.child(0))}}\n${inline(n.child(1))}\n\\end{${env}}\n`,
           o,
         );
         bios = true;
       } else {
+        if (isSpare(doc, i)) return;
         const s = block(n, o);
         if (!s) return;
         const next = i + 1 < doc.childCount ? doc.child(i + 1) : null,
@@ -888,7 +892,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     if (part) {
       if (part.from > 0 && doc.nodeAt(part.from)?.type.name === 'heading') close();
     } else {
-      push(printIndex(doc, esc));
+      push(printIndex(doc, esc, !!opts.trace));
       if (opts.trace) push(bookmarks());
     }
     if (outside.size) {

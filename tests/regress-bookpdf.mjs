@@ -1,5 +1,6 @@
 // What a book prints: numbers, contents, bookmarks, packages that are missing here. node tests/regress-bookpdf.mjs. Run `npm run build` first. ONLY=BK36 runs single steps.
 import assert from 'node:assert/strict';
+import JSZip from 'jszip';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { start, step, done, ev, W, build, tab, btn } from './regress-lib.mjs';
 const { page } = await start();
@@ -40,7 +41,7 @@ const open = async (src) => {
     return { d, text };
   };
 const BOOK = (body, pre = '') =>
-  `\\documentclass{book}\n${pre}\n\\begin{document}\n\\title{Made-up Machines (Ü)}\n\\author{A. Author}\n\\maketitle\n${body}\n\\end{document}`;
+  `\\documentclass{book}\n${pre}\n\\begin{document}\n\itle{Made-up Machines (Ü)}\n\\author{A. Author}\n\\maketitle\n${body}\n\\end{document}`;
 
 await step('[BK36] sections of a chapter without a number have none, and a reference names them', async () => {
   await open(
@@ -158,7 +159,7 @@ All is well.
         String.raw`\usepackage{amsthm,siunitx}
 \usepackage[fast]{madeup}
 \newtheorem{theorem}{Theorem}[chapter]
-\theoremstyle{definition}
+heoremstyle{definition}
 \newtheorem*{note}{Note}`,
       ),
     );
@@ -174,6 +175,51 @@ All is well.
       /Note\. Mind/,
     ])
       assert.match(t, re);
+  },
+);
+await step(
+  '[BK45] the Word file of a book has page numbers in its contents and index, and counts that hold',
+  async () => {
+    await open(
+      BOOK(String.raw`\chapter{One}
+Text with a converter\index{converter} and \cite{a}.
+\section{First}
+\begin{equation}a=b\label{e1}\end{equation}
+More on the converter\index{converter}.
+\chapter*{Interlude}
+\begin{equation}c=d\label{e2}\end{equation}
+See \eqref{e2}.
+\chapter{Two}
+\begin{equation}e=f\label{e3}\end{equation}
+\begin{thebibliography}{9}
+\bibitem{a} Made-up work.
+\end{thebibliography}`),
+    );
+    const z = await JSZip.loadAsync(
+        Buffer.from(
+          await ev(async () => {
+            const r = await __app.docx(),
+              b = new Uint8Array(await new Blob([r.blob]).arrayBuffer());
+            let s = '';
+            for (const x of b) s += String.fromCharCode(x);
+            return btoa(s);
+          }),
+          'base64',
+        ),
+      ),
+      xml = await z.file('word/document.xml').async('string'),
+      line = (style) =>
+        [...xml.matchAll(/<w:p[ >](?:(?!<\/w:p>)[^])*<\/w:p>/g)]
+          .map((m) => m[0])
+          .filter((x) => x.includes(`w:val="${style}"`))
+          .map((x) => [...x.matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map((t) => t[1]).join(''));
+    assert.deepEqual(line('TOC1'), ['1 One1', 'Interlude2', '2 Two3', 'Index4']);
+    assert.deepEqual(line('TOC2'), ['1.1 First1', 'References1']);
+    assert.deepEqual(line('Index1'), ['converter, 1']);
+    assert.deepEqual(
+      [...xml.matchAll(/SEQ Equation[^<]*/g)].map((m) => /\\s 1/.test(m[0])),
+      [true, false, true],
+    );
   },
 );
 await done();

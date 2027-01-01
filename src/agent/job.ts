@@ -1,5 +1,6 @@
 // The page behind desktop/job.js: what the command line and AI agents ask for and only a page can do.
 import { Assets } from '../files/assets';
+import { bookLog } from '../pages/booklog';
 import { Engine } from '../pages/engine';
 import { toLatex } from '../latex/export';
 import { openFile, toZip } from '../files/storage';
@@ -23,7 +24,9 @@ async function job(kind: string, data: Uint8Array, name: string): Promise<Done> 
     return { info: { missing }, files: { paper: new Uint8Array(await (await toZip(doc, assets)).arrayBuffer()) } };
   const { toDocx } = await import('../docx/export'),
     { rawPictures } = await import('../pages/rawpics');
-  const r = await toDocx(doc, (n) => assets.get(n), await rawPictures(doc, toLatex(doc).tex, new Engine(), assets));
+  const engine = new Engine(),
+    raws = await rawPictures(doc, toLatex(doc).tex, engine, assets),
+    r = await toDocx(doc, (n) => assets.get(n), raws, await bookLog(doc, engine, assets));
   return {
     info: { warnings: [...missing.map((m) => `Missing picture: ${m}`), ...r.warnings] },
     files: { docx: r.blob },

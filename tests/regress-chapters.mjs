@@ -20,6 +20,7 @@ import {
   table,
   body,
   raw,
+  track,
 } from './regress-lib.mjs';
 const { page } = await start();
 const LOOK = { attrs: { layout: { look: 'book' } } },
@@ -60,6 +61,71 @@ await step('[BK16] text goes on behind an equation, a table or code at the end o
       assert.equal(b.filter((l) => l.includes('After')).length, 1);
     }
   }
+});
+await step('[BK42] the new line at the end of a chapter stands before its list of references', async () => {
+  const shown = () =>
+    ev(() =>
+      [...document.querySelectorAll('.doc > *')]
+        .filter((x) => x.getClientRects().length)
+        .map((x) => (x.matches('.chrefs') ? 'LIST' : x.matches('.eq') ? 'EQ' : x.textContent.slice(0, 12))),
+    );
+  for (const how of ['click', 'Control+End', 'ArrowDown']) {
+    await put([p('Text ', cite('ref:a'), ' of one.'), eq('c=d'), h('Second', 'sec:two'), p('Text of two.')], {
+      ...LOOK,
+      refs,
+    });
+    await caret(' of one.');
+    await W(150);
+    if (how === 'click') await page.mouse.click(...(await low(8)));
+    else if (how === 'ArrowDown') for (let i = 0; i < 3; i++) await K(how);
+    else await K(how);
+    await type('After');
+    await W(150);
+    const l = await shown();
+    assert.deepEqual(l.slice(-3), ['EQ', 'After', 'LIST'], `${how}: ${JSON.stringify(l)}`);
+  }
+});
+await step('[BK43] a line that nobody writes in leaves nothing behind', async () => {
+  for (const [name, x] of Object.entries(ends)) {
+    await two(x);
+    await caret('Text of one.');
+    await W(900);
+    const was = await ev(() => JSON.stringify(__app.view.state.doc.toJSON())),
+      tex = await ev(() => __app.toLatex(__app.view.state.doc).tex),
+      note = await page.innerText('.saved');
+    for (const how of ['click', 'Control+End', 'Control+a']) {
+      if (how === 'click') await page.mouse.click(...(await low(15)));
+      else await K(how);
+      if (how === 'Control+a') await K('Control+c');
+      assert.equal(await ev(() => __app.toLatex(__app.view.state.doc).tex), tex, `${name}, ${how}: LaTeX`);
+      assert.equal(await page.innerText('.saved'), note);
+      await caret('Text of one.');
+      assert.equal(await ev(() => JSON.stringify(__app.view.state.doc.toJSON())), was, `${name}, ${how}`);
+    }
+    await type('Z');
+    await K('Control+z');
+    assert.equal(await ev(() => JSON.stringify(__app.view.state.doc.toJSON())), was, `${name}: undo`);
+  }
+});
+await step('[BK44] a chapter that is deleted whole keeps its empty title, whatever it ended in', async () => {
+  for (const x of [...Object.values(ends), p()])
+    for (const tracked of [false, true]) {
+      await put([p('Text of one.'), h('Second', 'sec:two'), p('Text of two.'), x, h('Third', 'sec:three'), p('End.')], {
+        ...LOOK,
+        refs,
+      });
+      await track(tracked);
+      await caret('Text of two.');
+      await K('Control+a', 'Delete');
+      await type('New title');
+      await track(false);
+      const b = await body();
+      assert.ok(
+        b.some((l) => /^heading: .*New title/.test(l)),
+        `${x.type}, ${tracked}: ${JSON.stringify(b)}`,
+      );
+      assert.ok(b.includes('paragraph: Text of one.'), JSON.stringify(b));
+    }
 });
 await step('[BK17] Ctrl+A takes the whole chapter with the equation at its end', async () => {
   for (const x of Object.values(ends)) {

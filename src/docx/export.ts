@@ -86,12 +86,15 @@ export async function toDocx(
   doc: PMNode,
   asset: (name: string) => Asset | undefined,
   raws: Map<PMNode, RawPicture> = new Map(),
+  /** The log of the whole book as LaTeX made it: its page numbers stand in the contents and the index until Word counts its own. */
+  log = '',
 ): Promise<DocxResult> {
   const book = isBook(doc),
     COL = book ? BOOK_COL : 5040,
     FULL = book ? BOOK_COL : 10368; // twips
   const num = computeNumbering(doc);
   const { targets } = num;
+  const printed = new Map([...log.matchAll(/TPAGE (\S+) (\w+)/g)].map((m) => [m[1], m[2]]));
   let chap = 0,
     starred = true,
     citing = targets;
@@ -442,7 +445,8 @@ export async function toDocx(
       ? field(seq, shown, p)
       : (starred ? run(shown.slice(0, i), p) : field('STYLEREF 1 \\s', shown.slice(0, i), p)) +
           run('.', p) +
-          field(`${seq} \\s 1`, shown.slice(i + 1), p);
+          // A count with \s 1 begins anew at every chapter heading, also at one without a number, whose figures go on with those before.
+          field(starred ? seq : `${seq} \\s 1`, shown.slice(i + 1), p);
   };
   const seqLabel = (id: string, word: string, code: string, shown: string, p = '') => {
     if (book) {
@@ -758,18 +762,18 @@ export async function toDocx(
     endSect({ plain: true });
     // Everything the contents list has after Word updates it, since its quick update renews only the page numbers.
     const lines: string[] = [],
-      line = (lv: number, name: string, text: string) => {
+      line = (lv: number, name: string, text: string, at: string) => {
         inContents.add(name);
         lines.push(
           PARA(
             `TOC${lv}`,
-            `<w:hyperlink w:anchor="${tocName(name)}">${text}<w:r><w:tab/></w:r>${field(`PAGEREF ${tocName(name)} \\h`, ' ')}</w:hyperlink>`,
+            `<w:hyperlink w:anchor="${tocName(name)}">${text}<w:r><w:tab/></w:r>${field(`PAGEREF ${tocName(name)} \\h`, printed.get(at) ?? ' ')}</w:hyperlink>`,
           ),
         );
       };
     let r = 0;
     const refsLine = () => {
-      if (r > 0 && num.refs![r].ids.length) line(2, mark(`list@${r}`), run('References'));
+      if (r > 0 && num.refs![r].ids.length) line(2, mark(`list@${r}`), run('References'), `list@${r}`);
     };
     for (const [pos, label] of num.headings) {
       const n = doc.nodeAt(pos)!,
@@ -783,11 +787,12 @@ export async function toDocx(
           lv,
           mark(n.attrs.id || `h${pos}`),
           run(`${label.trim()}${label.trim() ? ' ' : ''}`) + inline(n.type.create(n.attrs, plainInline(n))),
+          String(pos),
         );
     }
     refsLine();
-    if (writers) line(1, mark('about@'), run(aboutHead));
-    if (indexLines(doc).length) line(1, mark('index@'), run('Index'));
+    if (writers) line(1, mark('about@'), run(aboutHead), 'about@');
+    if (indexLines(doc).length) line(1, mark('index@'), run('Index'), 'index@');
     // Word lists every paragraph in a heading style, so this one has a style of its own, and its pages a running head without STYLEREF.
     inToc = true;
     body.push(PARA('TOCHeading', run('Contents')));
@@ -1111,12 +1116,14 @@ export async function toDocx(
       endSect();
       const lines: string[] = [];
       let was = '';
+      const on = (marks: number[]) =>
+        [...new Set(marks.flatMap((k) => printed.get(`ix:${k}`) ?? []))].map((x) => `, ${x}`).join('');
       for (const l of ix) {
         const a = initialOf(l.term);
         if (was && a !== was) lines.push(PARA('Index1', ''));
         was = a;
-        lines.push(PARA('Index1', run(l.term)));
-        for (const s of l.subs) lines.push(PARA('Index2', run(s.term)));
+        lines.push(PARA('Index1', run(l.term + on(l.marks))));
+        for (const s of l.subs) lines.push(PARA('Index2', run(s.term + on(s.marks))));
       }
       body.push(filled('INDEX \\e ", " \\z "1033"', lines));
     }

@@ -9,7 +9,7 @@ import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
 import { tableEditing } from 'prosemirror-tables';
 import { EditorView } from 'prosemirror-view';
 import { autofix, isFix } from '../editor/autofix';
-import { chapterKey, chapterView, isWhole, nowAt } from '../editor/bookview';
+import { chapterKey, chapterView, isSpareLine, isWhole, nowAt, spareLine } from '../editor/bookview';
 import { boxClicks, plainClick } from '../editor/boxclick';
 import { bringRefs, clipboards, fitPaste, paper, pasteBack, rekeyed } from '../editor/clip';
 import * as C from '../editor/commands';
@@ -97,6 +97,7 @@ export function newState(doc: PMNode) {
       placeholders,
       decimals,
       chapterView(localStorage.getItem('whole') === '1'),
+      spareLine(),
       pageNotes,
       breakMarks,
       S.spelling,
@@ -204,7 +205,10 @@ export function mount() {
             7000,
           );
         }
-        if (tr.docChanged) {
+        // A line that comes and goes with the cursor is nothing to save or to print.
+        const made = r.transactions.filter((t) => t.docChanged),
+          real = made.some((t) => !isSpareLine(t));
+        if (made.length) {
           recorder.record(r.transactions, r.state.doc);
           if (
             view.state.doc.attrs.preamble !== tr.before.attrs.preamble &&
@@ -217,9 +221,10 @@ export function mount() {
                 (p) => void editRaw(p),
               ),
             });
-          dirty();
+          if (real) dirty();
         }
         pages?.update(tr);
+        if (!tr.docChanged) for (const t of made) pages?.update(t);
         lazyUi();
       },
       handleScrollToSelection: () => alone,

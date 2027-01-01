@@ -238,8 +238,14 @@ export function isContinuation(prev: PMNode | null | undefined, n: PMNode): bool
 /** The empty paragraph right before the reference list is the place to go on typing. It is not printed; every other empty line is. */
 export const isSpare = (doc: PMNode, i: number): boolean => {
   const n = doc.child(i);
+  const next = doc.maybeChild(i + 1);
+  if (n.type.name !== 'paragraph' || n.content.size || n.attrs.tc) return false;
+  if (!isBook(doc)) return next?.type.name === 'bibliography';
+  // In a book, the line behind an equation, a table or a figure at the end of any chapter.
   return (
-    n.type.name === 'paragraph' && !n.content.size && !n.attrs.tc && doc.maybeChild(i + 1)?.type.name === 'bibliography'
+    (next?.type.name === 'bibliography' || (next?.type.name === 'heading' && next.attrs.level === 1)) &&
+    i > 0 &&
+    !doc.child(i - 1).isTextblock
   );
 };
 

@@ -1,5 +1,6 @@
 /** Which character of the paper each letter on the finished LaTeX page is. LaTeX itself does not say, so the printed letters are lined up with the text. */
 import type { Node as PMNode } from 'prosemirror-model';
+import { isBook } from '../model/layout';
 
 type M6 = [number, number, number, number, number, number];
 /** Points, from the top left corner of the page; `y` is the line the letters stand on. */
@@ -257,6 +258,8 @@ export class PageMap {
   /** In the order of the paper. */ cells: Cell[] = [];
   pictures: Picture[] = [];
   private pages = new Map<number, Cell[]>();
+  /** Letters of a book that are not in its text: lists of references, running heads, contents. */
+  private loose: { page: number; x0: number; x1: number; y: number; size: number; ref: number }[] = [];
   private ink = new Map<number, Glyph[]>();
   /** Share of the printed letters whose place is known. */ known = 0;
   private size: [number, number] = [612, 792];
@@ -510,6 +513,25 @@ export class PageMap {
       }
       g = e;
     }
+    if (isBook(doc)) {
+      const known = new Set(this.cells.map((c) => `${c.page} ${c.y} ${c.x0}`));
+      let ref = 0;
+      for (let g = 0; g < S.length; g++) {
+        const x = all[src[g]],
+          before = g ? all[src[g - 1]] : undefined;
+        if (gd[g] >= 0) {
+          ref = 0;
+          continue;
+        }
+        if (known.has(`${x.page} ${x.y} ${x.x0}`)) continue;
+        // "[3]" at the start of a line begins the third work of the list.
+        if (!before || before.page !== x.page || Math.abs(before.y - x.y) > 4) {
+          const m = /^\[(\d+)\]/.exec(S.slice(g, g + 6));
+          if (m) ref = Number(m[1]);
+        }
+        this.loose.push({ page: x.page, x0: x.x0, x1: x.x1, y: x.y, size: x.size, ref });
+      }
+    }
     // A picture belongs to the caption that is printed next.
     for (const p of this.pictures) {
       let g = src.findIndex((s) => s >= p.at);
@@ -562,7 +584,7 @@ export class PageMap {
     return pos - L.end < 40 ? rt(L, pos - L.end) : null;
   }
   /** The place in the paper under the pointer. */
-  hit(page: number, x: number, y: number): { pos: number; node: boolean } | null {
+  hit(page: number, x: number, y: number): { pos: number; node: boolean; ref?: number } | null {
     const p = this.pictures.find(
       (p) => p.page === page && p.pos >= 0 && x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1,
     );
@@ -576,6 +598,12 @@ export class PageMap {
         best = c;
       }
     }
+    // On a line that is not in the text of the book: the work of the list it belongs to, if any.
+    for (const c of this.loose)
+      if (c.page === page && y > c.y - c.size && y < c.y + c.size * 0.35 && x > c.x0 - 12 && x < c.x1 + 12) {
+        const away = best ? Math.max(best.y - best.size * 0.75 - y, y - best.y - best.size * 0.25, 0) : 9;
+        if (away > 0) return { pos: best?.pos ?? 0, node: false, ref: c.ref };
+      }
     if (!best || d > 400) return null;
     if (best.atom)
       return x < best.x0 - 3

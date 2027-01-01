@@ -342,7 +342,16 @@ await run({
     const end = await at();
     await h.key('Control+Home');
     const top = await at();
-    return (end !== 'Control' && end.startsWith('Only') && top === 'Control') || { end, top };
+    // This chapter ends with an equation, so its end is a new empty line behind it.
+    const back = await h.page.evaluate(() => {
+      const d = __app.view.state.doc;
+      let t = '';
+      d.forEach((n, _o, i) => {
+        if (n.attrs.latex === 'c=d') t = d.child(i + 1).type.name + d.child(i + 1).content.size;
+      });
+      return t;
+    });
+    return (end === '' && back === 'paragraph0' && top === 'Control') || { end, top, back };
   },
   '[GG1] a Part of a book is a Part again after a look at a journal': async (h) => {
     await h.page.evaluate((b) => __app.open(new File([b], 'b.tex')), BOOK);

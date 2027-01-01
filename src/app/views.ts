@@ -10,7 +10,8 @@ import { toast } from '../ui/dom';
 import { contextMenu } from '../ui/menu';
 import { narrow, touch } from '../ui/phone';
 import { aloneBtn, buildInfo, flip } from './bars';
-import { clickOnPage, openOnPage } from './boxes';
+import { clickOnPage, openBox, openOnPage } from './boxes';
+import { refOf } from './references';
 import { build, schedule, showProblem } from './building';
 import { menuFor, setPicAtMenu } from './contextmenu';
 import { picNow } from './figures';
@@ -19,7 +20,7 @@ import { locate, seek } from './locating';
 import { ribbon } from './ribbon';
 import { save } from './saving';
 import { spellMenu } from './spelling';
-import { app, view } from './state';
+import { app, num, view } from './state';
 import { drawOutline } from './storing';
 import { toggleTracking } from './tracking';
 import { voice } from './voice';
@@ -80,6 +81,10 @@ export async function showPages() {
       view: () => view,
       open: openOnPage,
       click: clickOnPage,
+      ref: (from, no) => {
+        const r = refOf(num().refs?.find((x) => x.from === from)?.ids[no - 1] ?? '');
+        if (r) void openBox({ kind: 'bibitem', pos: r.pos, node: r.node });
+      },
       menu: menuOnPage,
       alone: () => alone,
     });

@@ -745,7 +745,7 @@ button:disabled {
   height: auto;
 }
 /* The title page is measured (firstpage.ts), and its floats have to reach the text beside them. */
-.allch > :not(.pf, .fp) {
+.allch > :not(.pf, .fp, ul, ol) {
   content-visibility: auto;
   contain-intrinsic-size: auto 60pt;
 }

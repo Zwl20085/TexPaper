@@ -4,6 +4,7 @@ import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { isBook, sectionAt, sections, type Section } from '../model/book';
 import type { Numbering } from '../model/numbering';
 import { renderMath } from '../model/math';
+import { schema } from '../model/schema';
 
 /** Footnotes as they stand below the text. `data-i` is the place of a note in the list of the whole book. */
 export function drawNotes(notes: { i: number; num: number; text: string; gone?: boolean }[]): HTMLElement {
@@ -133,6 +134,35 @@ function make(doc: PMNode, whole: boolean, at: number, list: Section[], old?: Vi
         : whole || (!!s && s.to - s.from > LONG),
   };
 }
+/** Blocks that no text can be typed into, or only into a part of them. */
+const SOLID = new Set(['equation', 'figure', 'table_block', 'raw_block', 'nomenclature']);
+/** The cursor goes to the end of the chapter on screen. Behind an equation, a table or a figure that takes a new paragraph. */
+function toEnd(view: EditorView, c: Section) {
+  const { doc } = view.state,
+    last = doc.resolve(c.to).nodeBefore,
+    tr = view.state.tr;
+  if (last && SOLID.has(last.type.name)) tr.insert(c.to, schema.nodes.paragraph.create());
+  const at = tr.doc.resolve(last && SOLID.has(last.type.name) ? c.to + 1 : c.to);
+  view.dispatch(tr.setSelection(TextSelection.near(at, -1)).scrollIntoView());
+}
+/** An arrow key was pressed just now. */
+let arrow = '';
+/** A click on the empty paper below a chapter goes to its end. The browser would take the nearest text, which can be one of a chapter out of sight. */
+function pressed(view: EditorView, e: MouseEvent): boolean {
+  const v = chapterKey.getState(view.state)!,
+    c = v.list[v.at],
+    t = e.target as Element;
+  if (v.whole || !c || c.kind === 'front' || e.button !== 0 || e.shiftKey || e.detail > 1) return false;
+  if (t !== view.dom && !t.matches('.chrefs, .chrefs-h')) return false;
+  const last = view.state.doc.resolve(c.to).nodeBefore,
+    dom = last && view.nodeDOM(c.to - last.nodeSize),
+    r = dom instanceof HTMLElement ? [...dom.getClientRects()].at(-1) : undefined;
+  if (!r || e.clientY <= r.bottom) return false;
+  e.preventDefault();
+  view.focus();
+  toEnd(view, c);
+  return true;
+}
 export const chapterView = (startWhole = false) =>
   new Plugin<ViewState>({
     key: chapterKey,
@@ -161,10 +191,30 @@ export const chapterView = (startWhole = false) =>
         return make(tr.doc, whole, at, list, old);
       },
     },
+    /** An arrow key that would leave the chapter on screen stays in it. */
+    appendTransaction(trs, old, state) {
+      const a = chapterKey.getState(old)!,
+        b = chapterKey.getState(state)!,
+        c = a.list[a.at];
+      if (!arrow || b.whole || !c || a.at === b.at || trs.some((t) => t.docChanged)) return null;
+      if (/Up|Left/.test(arrow)) return state.tr.setSelection(TextSelection.near(state.doc.resolve(c.from + 1)));
+      const last = state.doc.resolve(c.to).nodeBefore,
+        tr = state.tr;
+      if (last && SOLID.has(last.type.name)) {
+        tr.insert(c.to, schema.nodes.paragraph.create());
+        return tr.setSelection(TextSelection.create(tr.doc, c.to + 1)).scrollIntoView();
+      }
+      return tr.setSelection(TextSelection.near(state.doc.resolve(c.to), -1));
+    },
     props: {
       // Keys stay inside the chapter on screen, so nothing out of sight is selected, joined or deleted.
       handleDOMEvents: {
+        mousedown: pressed,
         keydown: (view, e) => {
+          arrow = /^Arrow(Up|Down|Left|Right)$/.test(e.key) && !e.shiftKey ? e.key : '';
+          setTimeout(() => {
+            arrow = '';
+          });
           const v = chapterKey.getState(view.state)!,
             c = v.list[v.at];
           if (v.whole || !c || e.isComposing) return false;
@@ -175,7 +225,12 @@ export const chapterView = (startWhole = false) =>
               return true;
             };
           if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') {
-            view.dispatch(view.state.tr.setSelection(TextSelection.between(doc.resolve(c.from), doc.resolve(c.to))));
+            // A selection of text begins and ends in text, so an equation or a table at the end gets a line behind it.
+            if (c.kind !== 'front' && c.kind !== 'end' && SOLID.has(doc.resolve(c.to).nodeBefore?.type.name ?? ''))
+              view.dispatch(view.state.tr.insert(c.to, schema.nodes.paragraph.create()).setMeta('untracked', true));
+            const d = view.state.doc,
+              now = chapterKey.getState(view.state)!.list[v.at];
+            view.dispatch(view.state.tr.setSelection(TextSelection.between(d.resolve(now.from), d.resolve(now.to))));
             return stop();
           }
           // The browser looks for the end of the text in the chapters out of sight, so these keys are answered here.
@@ -183,6 +238,10 @@ export const chapterView = (startWhole = false) =>
             up = e.ctrlKey ? e.key === 'Home' : mac && e.key === 'ArrowUp',
             down = e.ctrlKey ? e.key === 'End' : mac && e.key === 'ArrowDown';
           if ((up || down) && !e.altKey) {
+            if (down && !e.shiftKey && SOLID.has(doc.resolve(c.to).nodeBefore?.type.name ?? '')) {
+              toEnd(view, c);
+              return stop();
+            }
             const to = Selection.findFrom(doc.resolve(up ? c.from : c.to), up ? 1 : -1, true);
             if (!to || to.head < c.from || to.head > c.to) return false;
             view.dispatch(

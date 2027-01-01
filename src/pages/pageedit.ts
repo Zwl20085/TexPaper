@@ -38,6 +38,7 @@ interface Host {
   view(): EditorView;
   /** Double-click on something that has its own dialog. */ open(pos: number, n: PMNode): void;
   /** A plain click. */ click(pos: number, node: boolean): void;
+  /** A click on a work in the list of the chapter that starts at `from`. */ ref(from: number, no: number): void;
   menu(x: number, y: number): void;
   alone(): boolean;
 }
@@ -178,6 +179,7 @@ export class PageEditor {
       const at = this.at(e);
       if (!at) return;
       e.preventDefault();
+      if (at.ref !== undefined) return;
       const s = this.state,
         sel = s.selection;
       this.active = true;
@@ -344,7 +346,9 @@ export class PageEditor {
       x = Math.max(0, Math.min(pos, p.to) - p.from);
     return !g || x <= g.from ? x : x >= g.newTo ? x + g.to - g.newTo : g.from;
   }
-  private at(e: Pick<MouseEvent, 'target' | 'clientX' | 'clientY'>): { pos: number; node: boolean } | null {
+  private at(
+    e: Pick<MouseEvent, 'target' | 'clientX' | 'clientY'>,
+  ): { pos: number; node: boolean; ref?: number; from?: number } | null {
     let i = this.pdf.indexOf(e.target as Node);
     if (i < 0)
       for (let k = 0; k < this.pdf.count; k++) {
@@ -361,7 +365,7 @@ export class PageEditor {
     const r = el.getBoundingClientRect(),
       k = z.width / r.width,
       hit = p.map.hit(i - p.page, (e.clientX - r.left) * k, (e.clientY - r.top) * k);
-    return hit && { pos: this.toNew(p, hit.pos), node: hit.node };
+    return hit && { pos: this.toNew(p, hit.pos), node: hit.node, ref: hit.ref, from: p.from };
   }
   /** The place in the text that is printed at a point of the window. */
   posAt(x: number, y: number) {
@@ -413,6 +417,11 @@ export class PageEditor {
     if (e.button !== 0) return;
     const at = this.at(e);
     if (!at) return;
+    if (at.ref !== undefined) {
+      e.preventDefault();
+      if (at.ref) this.host.ref(at.from!, at.ref);
+      return;
+    }
     // A finger that goes down may be about to scroll, so only a tap counts.
     if (e.pointerType === 'touch') {
       const off = () => {
@@ -480,7 +489,7 @@ export class PageEditor {
   }
   private double(e: MouseEvent) {
     const at = this.at(e);
-    if (!at) return;
+    if (!at || at.ref !== undefined) return;
     const v = this.host.view(),
       n = at.node ? v.state.doc.nodeAt(at.pos) : null;
     if (n && !n.isText) return this.host.open(at.pos, n);

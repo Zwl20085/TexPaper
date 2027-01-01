@@ -118,12 +118,12 @@ class Notes {
       });
       return { at, base, gap: base * step + end - b };
     };
-    const need = (at: number[], p: number) => {
-      if (this.tight.has(p)) return 0;
-      const h = notes.reduce((x, n, i) => (at[i] === p ? x + this.high.get(`${n.num} ${n.text}`)! : x), 0);
-      // A page full of notes still has to hold some text.
-      return h ? Math.min(h + RULE, BOOK.text - 60) : 0;
-    };
+    const most = BOOK.text - 60;
+    /** What these notes need, in points. */
+    const sum = (l: Note[]) => l.reduce((x, n) => x + this.high.get(`${n.num} ${n.text}`)!, l.length ? RULE : 0);
+    // A page full of notes still has to hold some text.
+    const need = (at: number[], p: number) =>
+      this.tight.has(p) ? 0 : Math.min(sum(notes.filter((_, i) => at[i] === p)), most);
     /** Writes the heights of the floats. */
     const room = ({ base, gap }: { base: number; gap: number }) => {
       const want: number[] = [];
@@ -169,31 +169,38 @@ class Notes {
       const last = () => Math.max(...now.at);
       let rounds = 0;
       for (let p = Math.max(from, now.base); p <= last() && rounds < 200; p++) {
-        // Making room can push the last marks to the next page. Their notes go along, and the room stays, or they would come back.
-        const h = need(now.at, p),
-          was = now.at;
+        const h = need(now.at, p);
         if (!h) continue;
         rounds++;
-        this.kept[p] = h;
-        room(now);
-        now = look();
-        const gone = was.flatMap((q, i) => (q === p && now.at[i] > p ? [i] : [])),
-          back = Math.min(...gone.map((i) => pushed.get(i) ?? Infinity));
-        for (const i of gone) pushed.set(i, pushed.get(i) ?? p);
+        const set = (x: number) => {
+          this.kept[p] = x;
+          room(now);
+          now = look();
+        };
+        const all = now.at.flatMap((q, i) => (q === p ? [i] : [])),
+          whole = (k: number) => sum(all.slice(0, k).map((i) => notes[i]));
+        set(h);
+        if (all.every((i) => now.at[i] === p) && (all.length < 2 || whole(all.length) <= most)) continue;
+        // Not all of them fit. Each mark that stays with its note is kept. The first that does not goes to the next page, with its note and all after it.
+        let k = 0;
+        for (; k < all.length && (!k || whole(k + 1) <= most); k++) {
+          set(Math.min(whole(k + 1), most));
+          if (now.at[all[k]] !== p) break;
+        }
+        if (k === all.length) continue;
+        const first = all[k],
+          back = k ? Infinity : (pushed.get(first) ?? Infinity);
+        if (!pushed.has(first)) pushed.set(first, p);
         if (back === Infinity) {
-          // No more room than it takes to keep those marks away, so that the page fills up again as far as it goes.
-          let low = need(now.at, p),
-            high = h;
-          const set = (x: number) => {
-            this.kept[p] = x;
-            room(now);
-            now = look();
-          };
-          if (!gone.length || high - low < 20) continue;
+          // No more room than it takes to keep that mark away, so that the page fills up again as far as it goes.
+          let low = k ? whole(k) : 0,
+            high = Math.min(whole(k + 1), most);
+          set(high);
+          while (now.at[first] === p && high < BOOK.text - 14) set((high = Math.min(high + 60, BOOK.text - 14)));
           while (high - low > 6) {
             const mid = (low + high) / 2;
             set(mid);
-            if (gone.some((i) => now.at[i] <= p) || need(now.at, p) > mid) low = mid;
+            if (now.at[first] === p) low = mid;
             else high = mid;
           }
           set(high);

@@ -15,7 +15,8 @@ import {
 } from '../model/numbering';
 import { isFinal, leftOut } from '../model/final';
 import { COPY, schema, newId } from '../model/schema';
-import { chapterLists } from './bookview';
+import { isBook } from '../model/layout';
+import { chapterLists, isWhole } from './bookview';
 import { decimalPads, layoutTable } from '../latex/tableLayout';
 
 interface NumState {
@@ -169,6 +170,8 @@ const bibKeys = (doc: PMNode) => {
 /** Cutting a whole section must not leave its empty, still numbered heading behind. */
 function leftover(trs: readonly Transaction[], old: EditorState, state: EditorState): number {
   const { $from, $to, empty } = old.selection;
+  // A chapter that is on screen alone stays, empty: what is typed next would else go to the one before it.
+  if (isBook(state.doc) && !isWhole(old) && $from.parent.attrs.level === 1) return -1;
   if (empty || $from.sameParent($to) || $from.parent.type.name !== 'heading' || $from.parentOffset) return -1;
   const $p = state.doc.resolve(
     Math.min(

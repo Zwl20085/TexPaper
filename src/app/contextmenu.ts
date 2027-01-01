@@ -18,7 +18,7 @@ import { editMath, editRaw, equation } from './equations';
 import { ARRANGE, copyRef, figure, invertPic, morePictures, swapPic, toCaption } from './figures';
 import { canvas } from './frame';
 import { caretPlace } from './keymenus';
-import { cite, xref } from './references';
+import { cite, refOf, xref } from './references';
 import { spellMenu } from './spelling';
 import { N, num, run, view } from './state';
 import { delRow, inNom, nomenclature } from './tables';
@@ -116,6 +116,36 @@ export function rightClick(e: MouseEvent) {
   )
     return;
   e.preventDefault();
+  // The lists that a book shows by itself are no places in the text.
+  const own = e.target instanceof Element && e.target.closest<HTMLElement>('.chrefs, .chnotes, .pnotes');
+  if (own) {
+    menuAt = canvas.scrollTop;
+    const t = e.target as Element,
+      r = refOf(t.closest<HTMLElement>('.bibitem')?.dataset.ref ?? ''),
+      at = num().notes?.[Number(t.closest<HTMLElement>('.pnote')?.dataset.i ?? -1)]?.pos,
+      n = at === undefined ? null : view.state.doc.nodeAt(at);
+    if (r)
+      contextMenu(
+        e.clientX,
+        e.clientY,
+        [
+          {
+            label: BOX.bibitem,
+            icon: I.Pencil,
+            run: () => void openBox({ kind: 'bibitem', pos: r.pos, node: r.node }),
+          },
+        ],
+        () => view.focus(),
+      );
+    else if (n)
+      contextMenu(
+        e.clientX,
+        e.clientY,
+        [{ label: BOX.footnote, icon: I.Pencil, run: () => void openBox({ kind: 'footnote', pos: at!, node: n }) }],
+        () => view.focus(),
+      );
+    return;
+  }
   const pic = e.target instanceof Element ? e.target.closest('.pic') : null;
   picAtMenu = pic ? [...pic.parentElement!.children].indexOf(pic) : -1;
   const s0 = view.state,

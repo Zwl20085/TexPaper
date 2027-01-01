@@ -6,22 +6,40 @@ import { letter } from '../model/figures';
 import { clipboardOmml } from '../docx/omml';
 import { isBook } from '../model/layout';
 import { macrosNow, mathml } from '../model/math';
-import { citeText, refText } from '../model/numbering';
+import { citesAt, citeText, refText } from '../model/numbering';
 import { numberingKey } from './plugins';
 
 type Targets = Parameters<typeof citeText>[1];
 const targetsOf = (s: EditorState): Targets => numberingKey.getState(s)!.num.targets;
+/** The numbers of citations. In a book they are those of the chapter, which changes with every chapter title that is passed. */
+function cites(s: EditorState) {
+  const num = numberingKey.getState(s)!.num,
+    from = new Map<string, number>();
+  if (num.refs)
+    s.doc.forEach((n, pos) => {
+      if (n.type.name === 'heading' && n.attrs.level === 1) from.set(n.attrs.id, pos);
+    });
+  let T: Targets = citesAt(num, s.selection.from);
+  return {
+    pass: (id: string) => {
+      const p = from.get(id);
+      if (p !== undefined) T = citesAt(num, p);
+    },
+    text: (ids: string[]) => citeText(ids, T),
+  };
+}
 const label = (t: ReturnType<Targets['get']>) =>
   !t ? '' : t.kind === 'fig' ? `Fig. ${t.num}. ` : t.kind === 'tab' ? `Table ${t.num}. ` : '';
 
 /** Cells are set apart by tabs and rows by lines, as in a spreadsheet. */
 export function plainText(slice: Slice, s: EditorState): string {
-  const T = targetsOf(s);
+  const T = targetsOf(s),
+    C = cites(s);
   const leaf = (n: PMNode): string => {
     const a = n.attrs;
     switch (n.type.name) {
       case 'citation':
-        return citeText(a.ids, T);
+        return C.text(a.ids);
       case 'crossref':
         return refText(T.get(a.target), a.bare) + a.sub;
       case 'footnote':
@@ -39,6 +57,7 @@ export function plainText(slice: Slice, s: EditorState): string {
   const block = (n: PMNode): string => {
     if (n.isText) return n.text!;
     if (n.isInline) return leaf(n);
+    if (n.type.name === 'heading') C.pass(n.attrs.id);
     const t = T.get(n.attrs.id),
       k = n.content.content.map(block);
     switch (n.type.name) {
@@ -162,7 +181,10 @@ export function forOthers(html: string, s: EditorState, assets: Assets): string 
     b.innerHTML = `<tr><td width="8%"></td><td width="84%" align="center"><p align="center">${m}</p></td><td width="8%" align="right"><p align="right">(${t.num})</p></td></tr>`;
     e.append(b);
   }
-  for (const e of all('[data-cite]')) e.textContent = citeText(e.dataset.cite!.split(',').filter(Boolean), T);
+  const C = cites(s);
+  for (const e of all('[data-cite], h2'))
+    if (e.dataset.cite === undefined) C.pass(e.dataset.id ?? '');
+    else e.textContent = C.text(e.dataset.cite.split(',').filter(Boolean));
   for (const e of all('[data-ref]'))
     e.textContent = refText(T.get(e.dataset.ref!), e.dataset.bare === 'true') + (e.dataset.sub ?? '');
   for (const e of all('[data-footnote]')) e.textContent = ` (${e.dataset.footnote})`;

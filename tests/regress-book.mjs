@@ -514,6 +514,20 @@ await step('[BK11] a long footnote that goes to the next page leaves no big gap 
     assert.ok(y < 800 || y < 808 + 108 + 40, `${n}: the mark stands at ${y - 808} of page 2`);
   }
 });
+await step('[BK23] many long footnotes on a page do not run over the next page', async () => {
+  for (const [a, b] of [
+    [15, 15],
+    [8, 20],
+    [3, 9],
+  ]) {
+    await put(
+      Array.from({ length: 10 }, () => p(WORDS.repeat(a), fn(WORDS.repeat(b)))),
+      LOOK,
+    );
+    await W(700);
+    await together(10);
+  }
+});
 await step('[BK3] the pane Navigation shows the title of a book and goes to it', async () => {
   await book();
   const first = page.locator('.outline button').first();

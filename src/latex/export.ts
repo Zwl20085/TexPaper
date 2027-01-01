@@ -722,6 +722,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     const part = opts.only,
       has = (p: number) => !part || (p >= part.from && p < part.to);
     const f = (i: number) => doc.child(i);
+    let toc = false;
     if (has(0)) {
       front = true;
       const notes = thanked(f(2));
@@ -730,7 +731,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       front = false;
       if (filled(f(3))) push(`\\begin{abstract}\n${inline(f(3))}\n\\end{abstract}\n`, pos[3]);
       if (filled(f(4))) push(`\\begin{IEEEkeywords}\n${inline(f(4))}\n\\end{IEEEkeywords}\n`, pos[4]);
-      if (!part) push('\\tableofcontents\n');
+      toc = !part;
     } else {
       // What the chapters before this one leave behind.
       const h = [0, 0];
@@ -762,6 +763,11 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
         `${main ? '\\mainmatter' : '\\frontmatter'}\n${appendix ? '\\appendix\n' : ''}\\setcounter{part}{${h[1]}}\\setcounter{chapter}{${h[0]}}\\setcounter{page}{${part!.page}}${lead.fig ? `\\setcounter{figure}{${lead.fig}}` : ''}${lead.tab ? `\\setcounter{table}{${lead.tab}}` : ''}${lead.eq ? `\\setcounter{equation}{${lead.eq}}` : ''}`,
       );
     }
+    // Words on the title page, such as a dedication, stand before the contents.
+    const contents = () => {
+      if (toc) push('\\tableofcontents\n');
+      toc = false;
+    };
     let bios = false,
       people = 0;
     doc.forEach((n) => {
@@ -774,6 +780,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     doc.forEach((n, o, i) => {
       if (i < 5 || !has(o)) return;
       const k = n.type.name;
+      if (k === 'bibliography' || (k === 'heading' && n.attrs.level === 1)) contents();
       if (k === 'heading' && n.attrs.level === 1 && !(part && o === part.from)) close();
       if (k === 'bibliography') {
         if (!part) {

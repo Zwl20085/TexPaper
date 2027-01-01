@@ -244,6 +244,9 @@ export function mount() {
     { passive: true },
   );
   view.dom.addEventListener('contextmenu', rightClick);
+  page.addEventListener('contextmenu', (e) => {
+    if (e.target instanceof Element && e.target.closest('.pnotes')) rightClick(e);
+  });
   tableEdges(view, canvas);
   paper.id = () => app.paperId;
   dragging(view);

@@ -145,4 +145,44 @@ describe('books', () => {
     b.check();
     parseLatex(toLatex(b).tex).check();
   });
+  const open = (body: string) => parseLatex(`\\documentclass{book}\n\\begin{document}\n${body}\n\\end{document}`);
+  const heads = (d: PMNode) =>
+    d.children.filter((n) => n.type.name === 'heading').map((n) => `${n.attrs.style}:${n.textContent}`);
+  it('[BK12] front and back matter of other books have no chapter numbers', () => {
+    const d = open(
+      '\\frontmatter\\chapter{Preface}\nA.\n\\chapter*{Foreword}\\addcontentsline{toc}{chapter}{Foreword}\nB.\n\\mainmatter\\chapter{One}\nC.\n\\backmatter\\chapter{Epilogue}\nD.',
+    );
+    expect(heads(d)).toEqual(['star:Preface', 'star:Foreword', 'num:One', 'star:Epilogue']);
+    expect(d.textContent).not.toContain('toc');
+    expect(toLatex(d).tex.split('\\begin{document}')[1]).not.toContain('addcontentsline');
+  });
+  it('[BK13] one key for two works in two chapters keeps both', () => {
+    const list = (t: string) =>
+      `\\begin{thebibliography}{9}\n\\bibitem{b1} ${t}\n\\bibitem{b2} The same.\n\\end{thebibliography}`;
+    const d = open(
+      `\\chapter{One}\nSee \\cite{b1,b2}.\n${list('First work.')}\n\\chapter{Two}\nSee \\cite{b1} and \\cite{b2}.\n${list('Other work.')}`,
+    );
+    const items = d.children.find((n) => n.type.name === 'bibliography')!.children;
+    expect(items.map((n) => n.textContent)).toEqual(['First work.', 'The same.', 'Other work.']);
+    const ids: string[] = [];
+    d.descendants((n) => {
+      if (n.type.name === 'citation') ids.push(n.attrs.ids.join());
+    });
+    expect(ids).toEqual(['b1,b2', 'b1-2', 'b2']);
+  });
+  it('[BK14] pictures of other books keep their width', () => {
+    const w = (x: string) => {
+      const f = open(
+        `\\chapter{One}\nA.\n\\begin{figure}\\includegraphics[width=${x}]{a.png}\\caption{C}\\end{figure}`,
+      ).children.find((n) => n.type.name === 'figure')!;
+      return f.attrs.images[0].width;
+    };
+    expect(w('0.5\\textwidth')).toBeCloseTo(0.5);
+    expect(w('8cm')).toBeCloseTo((8 * 28.45) / 372, 2);
+  });
+  it('[BK15] words on the title page stand before the contents', () => {
+    const t = toLatex(open('\\title{T}\\author{A}\\maketitle\nFor my parents.\n\n\\chapter{One}\nA.')).tex;
+    expect(t.indexOf('For my parents.')).toBeLessThan(t.indexOf('\\tableofcontents'));
+    expect(t.indexOf('\\tableofcontents')).toBeLessThan(t.indexOf('\\chapter{One}'));
+  });
 });

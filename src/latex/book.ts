@@ -30,11 +30,15 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 \renewcommand\section{\@startsection{section}{1}{\z@}{-3ex \@plus -1ex \@minus -.2ex}{1.4ex \@plus.2ex}{\normalfont\large\bfseries\raggedright}}
 \renewcommand\subsection{\@startsection{subsection}{2}{\z@}{-2.6ex\@plus -1ex \@minus -.2ex}{1ex \@plus .2ex}{\normalfont\normalsize\bfseries\raggedright}}
 \renewcommand\subsubsection{\@startsection{subsubsection}{3}{\z@}{-2.2ex\@plus -1ex \@minus -.2ex}{.8ex \@plus .2ex}{\normalfont\normalsize\bfseries\itshape\raggedright}}
+% A title too long for the running head ends in dots.
+\def\bk@fit#1{\setbox\z@\hbox{#1}\ifdim\wd\z@>\dimexpr\textwidth-4em\relax
+{\clubpenalty\z@\widowpenalty\z@\interlinepenalty\z@\hbadness\@M\vbadness\@M\vfuzz\maxdimen\splittopskip\z@\setbox\z@\vbox{\hsize\dimexpr\textwidth-5.5em\relax\parindent\z@\raggedright\hyphenpenalty\@M\noindent#1\par}%
+\setbox\tw@\vsplit\z@ to\ht\strutbox\setbox\tw@\vbox{\unvbox\tw@\global\setbox\@ne\lastbox}}\unhbox\@ne\unskip\unpenalty\unskip\,\dots\else\unhbox\z@\fi}
 % Running heads: the chapter on even pages, the section on odd ones.
 \def\chaptermark#1{\markboth{\if@mainmatter\ifnum\c@secnumdepth>\m@ne\thechapter\quad\fi\fi #1}{\if@mainmatter\ifnum\c@secnumdepth>\m@ne\thechapter\quad\fi\fi #1}}
 \def\sectionmark#1{\markright{\ifnum\c@secnumdepth>\z@\thesection\quad\fi #1}}
 \def\ps@headings{\let\@oddfoot\@empty\let\@evenfoot\@empty
-\def\@evenhead{\normalfont\small\textbf{\thepage}\hfil\leftmark}\def\@oddhead{\normalfont\small\rightmark\hfil\textbf{\thepage}}\let\@mkboth\markboth}
+\def\@evenhead{\normalfont\small\textbf{\thepage}\hfil\bk@fit{\leftmark}}\def\@oddhead{\normalfont\small\bk@fit{\rightmark}\hfil\textbf{\thepage}}\let\@mkboth\markboth}
 \pagestyle{headings}\let\cleardoublepage\clearpage
 \long\def\@makecaption#1#2{\ifx\@captype\@bookfig\vskip 6\p@\fi{\small\setbox\@tempboxa\hbox{\textbf{#1}\quad #2}\ifdim\wd\@tempboxa>\hsize\noindent\textbf{#1}\quad #2\par\else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi}\ifx\@captype\@bookfig\else\vskip 5\p@\fi}
 \def\@bookfig{figure}

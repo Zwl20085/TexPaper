@@ -43,6 +43,7 @@ interface Desk {
     /** “beside”: under the new name in the folder of its present file. It asks only when that is not possible. */ as:
       boolean | 'beside',
   ): Promise<FileInfo | null>;
+  /** What the title bar says. */ onTitle(f: (t: string) => void): void;
   /** The file was written by another program. */ onChanged(f: () => void): void;
   reread(id: string): Promise<Given | null>;
   agent(): Promise<Agent>;

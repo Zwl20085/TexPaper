@@ -201,6 +201,9 @@
   .top .grow {
     display: none;
   }
+  .namebox {
+    display: contents;
+  }
   .name {
     flex: 1;
     width: 0;

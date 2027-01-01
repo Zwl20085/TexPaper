@@ -22,7 +22,7 @@ import { loadMathlive } from './ui/dialogs';
 import { h, toast, unfinished } from './ui/dom';
 import { fitKeyboard, narrow, noPane, pinch } from './ui/phone';
 import { helper } from './app/assist';
-import { backInfo, buildInfo, checkBtn, hiddenInfo, newVersion, pdfPane, top, trackInfo } from './app/bars';
+import { backInfo, buildInfo, checkBtn, hiddenInfo, newVersion, pdfPane, titleBar, top, trackInfo } from './app/bars';
 import { build } from './app/building';
 import { mount, newState } from './app/editor';
 import { openFind } from './app/find';
@@ -57,6 +57,7 @@ canvas.addEventListener('wheel', wheelZoom, { passive: false });
 document
   .getElementById('app')!
   .append(
+    titleBar,
     top,
     ribbon.dom,
     findBar,

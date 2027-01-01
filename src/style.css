@@ -67,6 +67,51 @@ button:disabled {
 .err {
   color: #b42318;
 }
+/* The title bar of the installed app, in the colours of Windows (titleBar in desktop/main.js). The system draws its buttons over the end. */
+.titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: env(titlebar-area-height, 0px);
+  padding-left: calc(env(titlebar-area-x, 0px) + 10px);
+  overflow: hidden;
+  font-size: 12px;
+  color: #1b1b1b;
+  background: #f3f3f3;
+  user-select: none;
+  app-region: drag;
+}
+.titlebar span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
+}
+.titlebar img {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  .titlebar {
+    color: #fff;
+    background: #202020;
+  }
+}
+/* The blue line moves the window too. What can be clicked does not, nor what lies over it. */
+.top {
+  app-region: drag;
+  user-select: none;
+}
+.top :is(button, input),
+.popup,
+.modal,
+.toast,
+:is(.filing, .dropped) .top,
+#app:has(~ .popup, ~ .pmbox, ~ dialog[open]) .top {
+  app-region: no-drag;
+}
 .top {
   display: flex;
   align-items: center;
@@ -88,13 +133,26 @@ button:disabled {
 .top :focus-visible {
   outline-color: #fff;
 }
+@supports not (field-sizing: content) {
+  .name {
+    width: 100%;
+  }
+}
+/* The name is only as wide as its words, so that the rest of its place moves the window. */
+.namebox {
+  display: flex;
+  justify-content: flex-end;
+  width: 260px;
+}
 .name {
+  field-sizing: content;
+  min-width: 40px;
+  max-width: 100%;
   background: transparent;
   border: 1px solid transparent;
   color: #fff;
   text-align: right;
   font-weight: 600;
-  width: 260px;
   padding: 3px 6px;
   border-radius: 4px;
 }
@@ -1639,7 +1697,7 @@ pre.raw {
   border-radius: 8px;
   padding: 0;
   width: min(640px, 94vw);
-  max-height: 90vh;
+  max-height: min(90vh, 100vh - 2 * env(titlebar-area-height, 0px) - 16px);
   box-shadow: 0 12px 40px #0005;
 }
 .modal[open] {
@@ -2425,7 +2483,7 @@ pre.raw.brk::before {
   margin-left: 6px;
 }
 @media (max-width: 1100px) {
-  .name {
+  .namebox {
     width: 150px;
   }
   .saved {
@@ -2906,7 +2964,7 @@ body:has(.recbar) .toast {
   --fb: #3b6fd4;
   --fg: #5cc3ea;
   position: fixed;
-  inset: 0;
+  inset: env(titlebar-area-height, 0px) 0 0;
   z-index: 24;
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);

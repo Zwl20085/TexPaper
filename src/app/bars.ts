@@ -1,6 +1,7 @@
 /** The top line, the buttons of the status line, and the pane of the finished pages. */
 import * as I from 'lucide';
 import { redo, undo } from 'prosemirror-history';
+import { desk } from '../files/desktop';
 import { h, icon } from '../ui/dom';
 import { showProblem } from './building';
 import { pdfHost, saved } from './frame';
@@ -147,6 +148,17 @@ export const flip = h(
   icon(I.BookOpenCheck, 15),
   h('span', {}, 'Pages'),
 );
+/** The title bar of the installed app; it has no height in a browser. */
+const titleText = h('span', {}, 'TexPaper');
+export const titleBar = h(
+  'div',
+  { class: 'titlebar', 'aria-hidden': 'true' },
+  h('img', { src: './icons/icon.svg', alt: '' }),
+  titleText,
+);
+desk?.onTitle((t) => {
+  titleText.textContent = t;
+});
 export const top = h(
   'div',
   { class: 'top' },
@@ -156,7 +168,7 @@ export const top = h(
   quick('Word', I.FileText, 'Export to Word (.docx)', () => void exportWord()),
   quick('PDF', I.FileDown, 'Export to PDF', () => void exportPdf()),
   h('span', { class: 'grow' }),
-  nameBox,
+  h('span', { class: 'namebox' }, nameBox),
   saved,
   h('span', { class: 'grow' }),
   newVersion,

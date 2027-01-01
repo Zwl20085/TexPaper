@@ -220,7 +220,14 @@ export const tab = (x) => page.click(`.tab:text-is("${x}")`),
     await W(80);
   },
   choose = async (l, v) => {
-    await page.selectOption(`.pane:not([hidden]) select[aria-label="${l}"]`, v);
+    const named = `select[aria-label="${l}"]`,
+      list = page.locator(`.pane:not([hidden]) ${named}`),
+      // Wide system fonts fold a group of the ribbon, which a person then opens with its button.
+      fold = page.locator('.pane:not([hidden]) .group.tight', { has: page.locator(named) }).locator('.fold'),
+      folded = await fold.count();
+    if (folded) await fold.click();
+    await list.selectOption(v);
+    if (folded) await fold.click();
     await W(150);
   },
   menu = async (x) => {

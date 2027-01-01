@@ -932,7 +932,7 @@ button:disabled {
   padding: var(--mt) var(--ms);
   background: repeating-linear-gradient(#fff 0 var(--sheet), var(--desk) 0 calc(var(--sheet) + 16pt));
 }
-.page:not(.web) .doc > :is(.pf-title, .pf-authors, .fig.wide, .raw.wide, .tb[data-wide='true']) {
+.page:not(.web) .doc > :is(.pf-title, .pf-authors, .fig.wide, .tb[data-wide='true']) {
   column-span: all;
 }
 .page.web {
@@ -1073,6 +1073,10 @@ button:disabled {
   initial-letter: 2;
   font-weight: 700;
 } /* A floated letter would go below the footnote's float. */
+/* Code for a figure across the page. */
+.page.foot .doc > .raw.wide {
+  column-span: all;
+}
 /* Boxes that stand beside a float would shrink into the space beside it; at full width they go on to the next column whole. A nomenclature flows row by row, as in Word. */
 .page.foot .doc > :is(.fig, .tb, .eq, .raw, .bio) {
   min-width: 100%;

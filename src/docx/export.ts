@@ -886,14 +886,15 @@ export async function toDocx(
   const endPart = (sect: string) =>
     `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/>${sect}</w:pPr></w:p>`;
   const place = (n: PMNode, make: () => string) => {
-    if (isWide(n) && setup.floats === 'here') {
+    const here = setup.floats === 'here';
+    if (isWide(n) && here && !book) {
       // A part of the paper with one column. The text before it is shared out over both columns, as on the other pages.
       body.push(
         endPart(sect(2, '<w:type w:val="continuous"/>')),
         whole(make(), n),
         endPart(sect(1, '<w:type w:val="continuous"/>').replace('<w:titlePg/>', '')),
       );
-    } else if (isWide(n)) {
+    } else if (isWide(n) && !here) {
       late.push([n, make]);
       flush();
     } else body.push(whole(make(), n));

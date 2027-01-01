@@ -246,5 +246,6 @@
 {"id": "LR10", "what": "A long footnote in a short column below figures across the page runs off the paper", "by": "test", "test": "tests/regress-order.mjs"},
 {"id": "LR11", "what": "Figures that a command of the preamble makes land above the abstract", "by": "test", "test": "tests/regress-order.mjs"},
 {"id": "LR12", "what": "A figure inside a box of LaTeX code makes LaTeX run until its memory is full", "by": "test", "test": "tests/regress-order.mjs"},
-{"id": "LR13", "what": "Figures across the page stand elsewhere in the Word file than while typing", "by": "test", "test": "tests/regress-order.mjs"}
+{"id": "LR13", "what": "Figures across the page stand elsewhere in the Word file than while typing", "by": "test", "test": "tests/regress-order.mjs"},
+{"id": "LR14", "what": "In the Word file of a book, LaTeX code for a figure across the page stands at the end or in a part with two columns", "by": "code", "test": "tests/regress-order.mjs"}
 ]

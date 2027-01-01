@@ -286,6 +286,17 @@ await step('[LR13] figures across the page stand in place in the Word file', asy
     [false, true, false, true, false, true],
   );
 });
+await step(
+  '[LR14] in a book, code for a figure across the page stays in place and adds no part to the Word file',
+  async () => {
+    const body = [text(60), code('figure*'), text(60)];
+    await same(body, { layout: { look: 'book' } });
+    const { xml } = await word();
+    const at = ['Q00', 'descr="\\begin{figure*}', 'Q02'].map((x) => xml.indexOf(x));
+    assert(at[0] >= 0 && at[0] < at[1] && at[1] < at[2], at.join());
+    assert(!/w:num="2"/.test(xml));
+  },
+);
 await step('[LR8] made-up papers with figures, tables, lists and equations read the same on both pages', async () => {
   const [a, b] = (process.env.SEEDS ?? '1-4').split('-').map(Number);
   const bad = [];

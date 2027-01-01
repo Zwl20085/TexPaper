@@ -82,7 +82,14 @@ button:disabled {
   user-select: none;
   app-region: drag;
 }
+.titlebar span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
+}
 .titlebar img {
+  flex: none;
   width: 16px;
   height: 16px;
 }
@@ -101,7 +108,7 @@ button:disabled {
 .popup,
 .modal,
 .toast,
-.filing .top,
+:is(.filing, .dropped) .top,
 #app:has(~ .popup, ~ .pmbox, ~ dialog[open]) .top {
   app-region: no-drag;
 }
@@ -125,6 +132,11 @@ button:disabled {
 }
 .top :focus-visible {
   outline-color: #fff;
+}
+@supports not (field-sizing: content) {
+  .name {
+    width: 100%;
+  }
 }
 /* The name is only as wide as its words, so that the rest of its place moves the window. */
 .namebox {

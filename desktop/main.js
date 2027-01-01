@@ -99,6 +99,13 @@ nativeTheme.on('updated', () => {
   if (process.platform !== 'darwin') for (const w of wins.keys()) if (real(w)) w.setTitleBarOverlay(titleBar());
 });
 
+/** For the taskbar, and for the bar that the page draws. */
+const entitle = (w, file) => {
+  const t = file ? `${path.basename(file)} - ${app.name}` : app.name;
+  w.setTitle(t);
+  w.webContents.send('title', t);
+};
+
 async function openWindow(file, paper = '') {
   if (file) {
     const p = path.resolve(file),
@@ -430,7 +437,7 @@ handle('current', (w, id) => {
   const s = wins.get(w);
   if (s) s.id = id;
   const f = files.get(id);
-  w.setTitle(f ? `${path.basename(f.path)} - ${app.name}` : app.name);
+  entitle(w, f?.path);
   return f
     ? stat(f.path)
         .then(
@@ -599,7 +606,7 @@ async function save(w, id, data, sum, name, as) {
     saving.delete(id);
   }
   app.addRecentDocument(p);
-  w.setTitle(`${path.basename(p)} - ${app.name}`);
+  entitle(w, p);
   return { name: path.basename(p), folder: path.dirname(p), sum, fresh, again: there === '' && !whole };
 }
 // The page names a paper, never a folder: everything here happens beside the file of that paper.

@@ -234,6 +234,7 @@ await step('saves to a file with its own extension', async () => {
   await until(() => existsSync(P('My paper.texpaper')), 'no file');
   await w.waitForFunction(() => document.querySelector('.name').value === 'My paper');
   assert.equal(readFileSync(P('My paper.texpaper')).subarray(0, 2).toString(), 'PK');
+  await w.waitForFunction(() => document.querySelector('.titlebar').textContent === 'My paper.texpaper - TexPaper');
 });
 await step('closing asks only when the file is behind', async () => {
   await until(() => w.evaluate(() => document.querySelector('.saved').textContent.startsWith('Saved')), 'not stored');

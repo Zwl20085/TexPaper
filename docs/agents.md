@@ -9,7 +9,7 @@ In the installed app, choose **File > Connect an AI agent…**. It shows the exa
 From the code, run `npm install && npm run build`, and use `node dist-cli/texpaper.mjs` for the command. For Claude Code:
 
 ```bash
-claude mcp add --scope user --transport stdio texpaper -- node /path/to/ieee-paper-editor/dist-cli/texpaper.mjs mcp
+claude mcp add --scope user --transport stdio texpaper -- node /path/to/TexPaper/dist-cli/texpaper.mjs mcp
 ```
 
 ## How it behaves

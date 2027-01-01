@@ -22,5 +22,5 @@
     "electron-builder": "^26.18.0",
     "playwright-core": "^1.66.1"
   },
-  "homepage": "https://github.com/Zwl20085/ieee-paper-editor"
+  "homepage": "https://github.com/Zwl20085/TexPaper"
 }

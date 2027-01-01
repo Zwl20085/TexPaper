@@ -9,7 +9,7 @@ An editor for IEEE Transactions papers. Write in a window that feels like a word
 
 ![The editor with the sample paper](docs/screenshot.png)
 
-**[Try it in your browser](https://zwl20085.github.io/ieee-paper-editor/).** Everything runs on your own computer. Your paper is not uploaded.
+**[Try it in your browser](https://zwl20085.github.io/TexPaper/).** Everything runs on your own computer. Your paper is not uploaded.
 
 ## Why we made it
 
@@ -23,21 +23,21 @@ So we made the editor we wished for. It looks familiar, it stays quick on a long
 
 Writing up your research should be one of the good parts. We hope this gives you some of that back: a calm evening, a paper that behaves, and time to enjoy life.
 
-It is young software and still has bugs. Turn on the backup file, keep your own copies, and [tell us](https://github.com/Zwl20085/ieee-paper-editor/issues) what goes wrong.
+It is young software and still has bugs. Turn on the backup file, keep your own copies, and [tell us](https://github.com/Zwl20085/TexPaper/issues) what goes wrong.
 
 ## Install it
 
-You can use TexPaper [online](https://zwl20085.github.io/ieee-paper-editor/) or as an app on your computer. The app saves papers as `.texpaper` files that open with a double-click, writes straight back to the file you opened, and works without the internet. A `.texpaper` file is a zip of `main.tex`, your figures and any spoken comments (in `review/`), so nothing is locked in.
+You can use TexPaper [online](https://zwl20085.github.io/TexPaper/) or as an app on your computer. The app saves papers as `.texpaper` files that open with a double-click, writes straight back to the file you opened, and works without the internet. A `.texpaper` file is a zip of `main.tex`, your figures and any spoken comments (in `review/`), so nothing is locked in.
 
-**Windows 10 or 11.** Download `TexPaper-Setup.exe` (127 MB) from the [newest release](https://github.com/Zwl20085/ieee-paper-editor/releases/latest) and run it. It installs for you only and needs no administrator. When a new version is out, the app downloads the changed part by itself and says so in the bottom bar. The version is put in place when you click there or close the app.
+**Windows 10 or 11.** Download `TexPaper-Setup.exe` (127 MB) from the [newest release](https://github.com/Zwl20085/TexPaper/releases/latest) and run it. It installs for you only and needs no administrator. When a new version is out, the app downloads the changed part by itself and says so in the bottom bar. The version is put in place when you click there or close the app.
 
 The installer has no paid signature. Windows may therefore say “Windows protected your PC”: choose *More info*, then *Run anyway*. If Smart App Control is on in Windows Security, it can block the app, and Windows has no exception for a single app. Use the online version then.
 
 **Mac.** Build it from the code. You need [Node.js](https://nodejs.org) 22 or newer and git:
 
 ```bash
-git clone https://github.com/Zwl20085/ieee-paper-editor
-cd ieee-paper-editor && sh desktop/build-mac.sh
+git clone https://github.com/Zwl20085/TexPaper
+cd TexPaper && sh desktop/build-mac.sh
 ```
 
 This puts TexPaper in Applications. To update, run `git pull && sh desktop/build-mac.sh` in the same folder. We have not been able to test it on a Mac yet, so please tell us how it goes.

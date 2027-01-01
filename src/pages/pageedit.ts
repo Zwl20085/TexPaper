@@ -733,11 +733,8 @@ export class PageEditor {
     const v = this.host.view(),
       box = v.dom.closest<HTMLElement>('.canvas');
     if (!box) return;
-    if (!this.host.alone()) {
-      if (box.style.transform) box.style.transform = '';
-      return;
-    }
-    if (!s) return;
+    // Once this view is left, setAlone puts the editor back.
+    if (!this.host.alone() || !s) return;
     const p = this.pdf.page(s.page),
       z = this.pdf.size(s.page);
     if (!p || !z) return;

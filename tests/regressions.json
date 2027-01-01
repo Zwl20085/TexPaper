@@ -215,5 +215,13 @@
 {"id": "FV2", "what": "A reference to an equation that was deleted with Track Changes is called LaTeX code in the status line, and a click does not go to it", "by": "user", "test": "tests/regress-track.mjs"},
 {"id": "FV3", "what": "Deleted text is hidden in “Final, no markup” and nothing on the page says so, as if it were lost", "by": "user", "test": "tests/regress-track.mjs"},
 {"id": "FV4", "what": "What is typed right after a deletion in “Final, no markup” stays in sight", "by": "code", "test": "tests/regress-track.mjs"},
-{"id": "WZ1", "what": "Ctrl and the mouse wheel over the text do not zoom it", "by": "user", "test": "tests/regress-clicks.mjs"}
+{"id": "WZ1", "what": "Ctrl and the mouse wheel over the text do not zoom it", "by": "user", "test": "tests/regress-clicks.mjs"},
+{"id": "WN1", "what": "The pane of LaTeX pages is back on its first page after the pages were on the second screen", "by": "test", "test": "tests/second.mjs"},
+{"id": "WN2", "what": "The pane of LaTeX pages goes to another place when the window gets another width", "by": "test", "test": "tests/second.mjs"},
+{"id": "WN3", "what": "The LaTeX pages stay blurred after the window moved to a screen with more dots", "by": "code", "test": "tests/second.mjs"},
+{"id": "WN4", "what": "The paper stands far to the right and down, over the status bar, after “Edit on this page” was left without a click on the page", "by": "user", "test": "tests/second.mjs"},
+{"id": "WN5", "what": "A window stays out of reach when its screen goes or gets another size, for example the made-up screen of a remote desktop program", "by": "user", "test": "desktop/test.mjs"},
+{"id": "WN6", "what": "The pane of LaTeX pages loses its place when the window got another width while the pages were on the second screen", "by": "code", "test": "tests/second.mjs"},
+{"id": "WN7", "what": "The left side of a book page that is wider than the editor is cut off and cannot be scrolled to", "by": "user", "test": "tests/second.mjs"},
+{"id": "WN8", "what": "A book opened in a narrow window shows its empty margin instead of whole lines, and Edit on this page loses how far it was scrolled to the side", "by": "code", "test": "tests/second.mjs"}
 ]

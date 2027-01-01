@@ -51,7 +51,7 @@ import { dirty } from './storing';
 import { font, toggleMarks } from './textformat';
 import { toggleTracking } from './tracking';
 import { recorder } from './versions';
-import { alone, pages, setAlone } from './views';
+import { alone, centre, pages, setAlone } from './views';
 import { voice } from './voice';
 
 export function newState(doc: PMNode) {
@@ -117,7 +117,7 @@ function turned() {
   requestAnimationFrame(() => {
     const at = view.coordsAtPos(view.state.selection.head).top - canvas.getBoundingClientRect().top + canvas.scrollTop;
     if (at < canvas.clientHeight * 0.8) canvas.scrollTop = 0;
-    canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2;
+    centre(true);
   });
   if (!app.fromPages) schedule(150);
   lazyUi();

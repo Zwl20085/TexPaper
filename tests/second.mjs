@@ -53,6 +53,60 @@ await page.evaluate(() => {
 });
 await page.waitForFunction(() => document.querySelectorAll('.pdfpane .pdfpage').length > 3);
 const pages = await page.locator('.pdfpage').count();
+const inPaneAt = () => page.evaluate(() => __app.pdf.place().reduce((a, b) => a + b));
+{
+  // Opened and closed again and again, the pane comes back where somebody was reading.
+  await page.evaluate(() => __app.pdf.goTo([2, 0.5]));
+  await W(300);
+  const was = await inPaneAt(),
+    seen = [];
+  for (let i = 0; i < 4; i++) {
+    const q = await openIt();
+    await W(300);
+    await q.close();
+    await page.waitForSelector('.pdfpane .pdfpage canvas');
+    await W(400);
+    seen.push(await inPaneAt());
+  }
+  ok(
+    '[WN1] the pane keeps its place while the pages are on the other screen',
+    seen.every((x) => Math.abs(x - was) < 0.03),
+    [was, seen],
+  );
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await W(500);
+  const narrow = await inPaneAt();
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await W(500);
+  ok('[WN2] another width of the window keeps the place in the pane', Math.abs(narrow - was) < 0.03, [was, narrow]);
+  // A screen with more dots: the pages are drawn again, as sharp as it can show them. Only the height differs too: a made-up screen tells the page nothing else.
+  const cdp = await page.context().newCDPSession(page),
+    sharp = () =>
+      page.evaluate(() => {
+        const h = document.querySelector('.pdfhost').getBoundingClientRect(),
+          c = [...document.querySelectorAll('.pdfpane .pdfpage canvas')].find(
+            (x) => x.getBoundingClientRect().bottom > h.top,
+          );
+        return c.width / c.clientWidth;
+      });
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1500,
+    height: 940,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  await W(1200);
+  const s2 = await sharp();
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1500,
+    height: 950,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await W(600);
+  await cdp.detach();
+  ok('[WN3] the pages are sharp after a move to a sharper screen', Math.abs(s2 - 2) < 0.05, s2);
+}
 let p = await openIt();
 await W(500);
 ok('the pane beside the text makes room', !(await page.isVisible('.pdfpane')));

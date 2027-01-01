@@ -22,6 +22,8 @@ export class PdfView {
   private visible = new Set<HTMLElement>();
   private io: IntersectionObserver;
   private w = 0;
+  /** Dots of the screen for each pixel: another one when the window moves to another screen. */
+  private dpr = devicePixelRatio;
   private t: ReturnType<typeof setTimeout> | undefined;
   private tick = 0;
   zoom = 0;
@@ -55,10 +57,22 @@ export class PdfView {
       },
       { root: host, rootMargin: '300px' },
     );
-    new ResizeObserver(() => {
+    const soon = () => {
       clearTimeout(this.t);
       this.t = setTimeout(() => this.layout(), 120);
-    }).observe(host);
+    };
+    new ResizeObserver(soon).observe(host);
+    // The pages can keep their size on a sharper screen, and are drawn again all the same.
+    const dots = () =>
+      matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+        'change',
+        () => {
+          dots();
+          soon();
+        },
+        { once: true },
+      );
+    dots();
     host.addEventListener('dblclick', (e) => void this.pick(e));
   }
   get count() {
@@ -159,13 +173,18 @@ export class PdfView {
     for (const d of docs) void d.loadingTask.destroy();
   }
   layout(force = false) {
+    // Out of sight there is no width to fit. The pages keep theirs, and with it the place somebody was reading.
+    const hidden = !this.host.clientWidth;
+    if (hidden && !force) return;
     let full = this.host.clientWidth - 32;
     const s0 = this.sheets[0];
     if (this.fit === 'page' && s0) full = Math.min(full, ((this.host.clientHeight - 32) * s0.width) / s0.height);
-    const w = Math.max(200, full * (this.zoom || 1));
-    if (!force && Math.abs(w - this.w) < 1) return;
-    const changed = Math.abs(w - this.w) >= 1;
+    const w = hidden ? this.w || 200 : Math.max(200, full * (this.zoom || 1)),
+      changed = Math.abs(w - this.w) >= 1 || devicePixelRatio !== this.dpr;
+    if (!force && !changed) return;
+    const at = force ? null : this.place();
     this.w = w;
+    this.dpr = devicePixelRatio;
     for (const s of this.sheets) {
       if (changed) s.want = ++this.tick;
       const a = `${w}px`,
@@ -174,6 +193,7 @@ export class PdfView {
       if (s.el.style.height !== b) s.el.style.height = b;
       if (this.visible.has(s.el)) void this.draw(s);
     }
+    if (at) this.goTo(at);
     this.onLayout?.();
   }
   /** The page at the top of the window, and how far down it that is. */

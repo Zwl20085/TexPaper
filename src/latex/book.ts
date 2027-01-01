@@ -34,16 +34,32 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 \def\bk@fit#1{\setbox\z@\hbox{#1}\ifdim\wd\z@>\dimexpr\textwidth-4em\relax
 {\clubpenalty\z@\widowpenalty\z@\interlinepenalty\z@\hbadness\@M\vbadness\@M\vfuzz\maxdimen\splittopskip\z@\setbox\z@\vbox{\hsize\dimexpr\textwidth-5.5em\relax\parindent\z@\raggedright\hyphenpenalty\@M\noindent#1\par}%
 \setbox\tw@\vsplit\z@ to\ht\strutbox\setbox\tw@\vbox{\unvbox\tw@\global\setbox\@ne\lastbox}}\unhbox\@ne\unskip\unpenalty\unskip\,\dots\else\unhbox\z@\fi}
+\AtBeginDocument{\edef\bk@depth{\the\c@secnumdepth}}
+% Places for the bookmarks of the PDF: \pdfplace{n} names the heading that follows.
+\let\bk@place\@empty\newcommand{\pdfplace}[1]{\gdef\bk@place{#1}}
+\def\bk@dest{\ifx\bk@place\@empty\else\pdfdest name{at\bk@place} xyz\relax\global\let\bk@place\@empty\fi}
+\begingroup\catcode${'`'}\|=0 \catcode${'`'}\\=12 |gdef|pdfbs{\}|endgroup
+\newcommand{\pdflabels}{\pdfcatalog{/PageLabels<</Nums[0<</S/r>>\ifnum\ReadonlyShipoutCounter>\z@\the\ReadonlyShipoutCounter<</S/D>>\fi]>>}}
+% Sections have numbers in numbered chapters only. Elsewhere a reference gives the title.
+\let\bk@part\@part\def\@part{\setcounter{secnumdepth}{0}\bk@dest\bk@part}
+\let\bk@chapter\@chapter\def\@chapter{\setcounter{secnumdepth}{\bk@depth}\bk@chapter}
+\def\bk@name#1#2{\bk@dest\ifnum\c@secnumdepth<#1\relax\protected@edef\@currentlabel{\textquotedblleft #2\textquotedblright}\fi}
 % Running heads: the chapter on even pages, the section on odd ones.
-\def\chaptermark#1{\markboth{\if@mainmatter\ifnum\c@secnumdepth>\m@ne\thechapter\quad\fi\fi #1}{\if@mainmatter\ifnum\c@secnumdepth>\m@ne\thechapter\quad\fi\fi #1}}
-\def\sectionmark#1{\markright{\ifnum\c@secnumdepth>\z@\thesection\quad\fi #1}}
+\def\chaptermark#1{\bk@dest\markboth{\if@mainmatter\ifnum\c@secnumdepth>\m@ne\thechapter\quad\fi\fi #1}{\if@mainmatter\ifnum\c@secnumdepth>\m@ne\thechapter\quad\fi\fi #1}}
+\def\sectionmark#1{\bk@name\@ne{#1}\markright{\ifnum\c@secnumdepth>\z@\thesection\quad\fi #1}}
+\def\subsectionmark{\bk@name\tw@}\def\subsubsectionmark{\bk@name\thr@@}
 \def\ps@headings{\let\@oddfoot\@empty\let\@evenfoot\@empty
 \def\@evenhead{\normalfont\small\textbf{\thepage}\hfil\bk@fit{\leftmark}}\def\@oddhead{\normalfont\small\bk@fit{\rightmark}\hfil\textbf{\thepage}}\let\@mkboth\markboth}
 \pagestyle{headings}\let\cleardoublepage\clearpage
+% Page 1 is the front of a sheet.
+\def\mainmatter{\clearpage\ifodd\c@page\else\null\thispagestyle{empty}\newpage\fi\@mainmattertrue\pagenumbering{arabic}}
+% In the contents a long number such as 10.10 takes the room it needs.
+\def\numberline#1{\setbox\z@\hbox{#1\kern.5em}\ifdim\wd\z@>\@tempdima\box\z@\else\hb@xt@\@tempdima{#1\hfil}\fi}
 \long\def\@makecaption#1#2{\ifx\@captype\@bookfig\vskip 6\p@\fi{\small\setbox\@tempboxa\hbox{\textbf{#1}\quad #2}\ifdim\wd\@tempboxa>\hsize\noindent\textbf{#1}\quad #2\par\else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi}\ifx\@captype\@bookfig\else\vskip 5\p@\fi}
 \def\@bookfig{figure}
 % A chapter without a number, listed in the contents: \unnumchapter{Preface}.
-\newcommand{\unnumchapter}[1]{\chapter*{#1}\setcounter{footnote}{0}\addcontentsline{toc}{chapter}{#1}\markboth{#1}{#1}}
+\newcommand{\unnumchapter}{\@ifnextchar[{\bk@unnum}{\bk@same}}\def\bk@same#1{\bk@unnum[{#1}]{#1}}
+\def\bk@unnum[#1]#2{\chapter*{#2}\setcounter{footnote}{0}\setcounter{secnumdepth}{0}\bk@dest\addcontentsline{toc}{chapter}{#1}\markboth{#1}{#1}}
 % References at the end of each chapter. Keys carry the chapter, so that every list counts from 1.
 \renewenvironment{thebibliography}[1]{\section*{References}\addcontentsline{toc}{section}{References}\small
 \list{\@biblabel{\@arabic\c@enumiv}}{\settowidth\labelwidth{\@biblabel{#1}}\leftmargin\labelwidth\advance\leftmargin\labelsep\itemsep 1\p@\parsep\z@\usecounter{enumiv}\let\p@enumiv\@empty\renewcommand\theenumiv{\@arabic\c@enumiv}}\sloppy\clubpenalty4000\widowpenalty4000\sfcode${'`'}\.\@m}{\endlist}

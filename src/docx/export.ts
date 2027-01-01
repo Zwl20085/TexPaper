@@ -272,6 +272,7 @@ export async function toDocx(
             warnings.push('A cross-reference points at something that was deleted (shown as ??).');
           } else if (t.raw)
             out += run(s + sub, p); // its number is inside the picture
+          else if (t.named) out += link(c.attrs.target, s, p);
           else if (book && t.kind === 'sec') {
             const top = t.app && !t.num.includes('.'),
               live = field(`REF ${mark(c.attrs.target)} \\n \\h`, top || t.word === 'Part' ? s : t.num, p);
@@ -933,7 +934,7 @@ export async function toDocx(
         }
         const inner = bookmark(mark(n.attrs.id || `h${pos}`), inline(n));
         const lv = n.attrs.level,
-          st = n.attrs.style;
+          st = book && lv > 1 && !num.headings.get(pos) ? 'star' : n.attrs.style;
         if (st === 'appendix') inApp = true;
         else if (st === 'num' && lv === 1 && !book) inApp = false;
         const np = (l: number, id: number) => `<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${id}"/></w:numPr>`;

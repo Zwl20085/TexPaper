@@ -1,5 +1,13 @@
 import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
-import { computeNumbering, dropCapOf, dropCapPos, isContinuation, isSpare, type Numbering } from '../model/numbering';
+import {
+  computeNumbering,
+  dropCapOf,
+  dropCapPos,
+  isContinuation,
+  isSpare,
+  rawFloats,
+  type Numbering,
+} from '../model/numbering';
 import { escapeText, mathToTex } from './chars';
 import { cleanMath, wrapAlign } from './mathsrc';
 import { layoutTable, type Grid } from './tableLayout';
@@ -7,7 +15,7 @@ import { prelude, documentClass } from './prelude';
 import { BOOK, isBook, layoutOf } from '../model/layout';
 import { printIndex } from './book';
 import { isGroup, symbolLen } from '../model/nomen';
-import { leftOut } from '../model/final';
+import { keptText, leftOut } from '../model/final';
 import { COPY, type Change, type FigImage } from '../model/schema';
 
 /** Outermost first. Marks that must break across lines come last. */
@@ -133,6 +141,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
         const t = targets.get(inside(n.attrs.target));
         if (!t) return `\\lostref{${n.attrs.target}}`;
         if (t.kind === 'eq') return n.attrs.bare ? `\\ref{${n.attrs.target}}` : `\\eqref{${n.attrs.target}}`;
+        if (t.raw && t.kind === 'sec') return `\\${n.attrs.bare ? '' : 'eq'}ref{${n.attrs.target}}`;
         const pre = n.attrs.bare
           ? ''
           : t.word
@@ -491,24 +500,40 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   }
   let appendix = false,
     main = false;
+  const star0 = (n: PMNode) => n.attrs.style === 'star' && n.attrs.level > 1,
+    /** Where a chapter begins: its page number, and the sheets before it. */
+    sheet = (pos: number) => `\\clearpage\\typeout{TEXPAPER ${pos} \\arabic{page} \\the\\ReadonlyShipoutCounter}\n`;
   /** In a book the levels move up by one: chapter, section, subsection, subsubsection. */
   function bookHeading(n: PMNode, pos: number): string {
     const { level, style } = n.attrs;
     let pre = '';
     if (level === 1) refNo = num.refs!.findIndex((r) => r.from === pos);
-    const text = inline(n);
+    let text = inline(n);
+    // Its page is full, so a note behind it would get a page of its own.
+    if (style === 'part') {
+      for (const [k, t] of late ?? []) text = text.replace(`\\protect\\footnotemark[${k}]`, () => `\\footnote{${t}}`);
+      late = [];
+    }
+    // The contents and the running heads leave out notes and citations.
+    const bare = n.children.filter((c) => !/^(footnote|citation|index_mark)$/.test(c.type.name)),
+      short =
+        star0(n) || !n.children.some((c) => /^(footnote|citation)$/.test(c.type.name))
+          ? ''
+          : `[{${inline(n.type.create(n.attrs, bare)).trim()}}]`,
+      at = opts.trace && !star0(n) && level < 4 ? `\\pdfplace{${pos}}` : '';
     if (level === 1 && !main && !opts.only && style !== 'star') {
       main = true;
-      pre = '\\mainmatter\n';
+      pre = `\\mainmatter${opts.trace ? '\\pdflabels' : ''}\n`;
     }
     if (style === 'appendix' && !appendix) {
       appendix = true;
       pre += '\\appendix\n';
     }
-    if (style === 'part') return `${pre}\\part{${text}}\n${label(n.attrs.id)}`;
-    if (level === 1 && style === 'star') return `${pre}\\unnumchapter{${text}}`;
+    if (style === 'part')
+      return `${pre}${opts.trace ? sheet(pos) : ''}${at}\\part${short}{${text}}\n${label(n.attrs.id)}`;
+    if (level === 1 && style === 'star') return `${pre}${at}\\unnumchapter${short}{${text}}`;
     const star = style === 'star';
-    return `${pre}\\${['chapter', 'section', 'subsection', 'subsubsection'][level - 1]}${star ? '*' : ''}{${text}}${star ? '' : '\n' + label(n.attrs.id)}`;
+    return `${pre}${at}\\${['chapter', 'section', 'subsection', 'subsubsection'][level - 1]}${star ? '*' : ''}${short}{${text}}${star ? '' : '\n' + label(n.attrs.id)}`;
   }
   function heading(n: PMNode, pos: number): string {
     if (book) return bookHeading(n, pos);
@@ -718,6 +743,42 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
         ? `\\begin{sparerefs}\n${items.join('\n\n')}\n\\end{sparerefs}\n`
         : `\\begin{thebibliography}{${'9'.repeat(String(ids.length).length)}}\n${items.join('\n\n')}\n\\end{thebibliography}\n`;
   }
+  /** The pane with the chapters in a PDF reader, the page numbers it shows, and the title. Only in the PDF made here; the LaTeX for others has none of it. */
+  function bookmarks(): string {
+    const list: { pos: number; level: number; text: string }[] = [];
+    doc.forEach((n, p) => {
+      if (n.type.name !== 'heading' || off(n) || star0(n) || n.attrs.level > 3) return;
+      const no = (num.headings.get(p) ?? '').trim(),
+        level = n.attrs.style === 'part' ? 0 : n.attrs.level;
+      list.push({ pos: p, level, text: `${no}${/^(Part|Appendix)/.test(no) ? ':' : ''} ${keptText(n, off)}`.trim() });
+    });
+    const text = (s: string) =>
+        `\\pdfbs376\\pdfbs377${[...s.slice(0, 250)]
+          .flatMap((c) => [...Array(c.length).keys()].map((i) => c.charCodeAt(i)))
+          .map((c) => [c >> 8, c & 255].map((b) => `\\pdfbs${b.toString(8).padStart(3, '0')}`).join(''))
+          .join('')}`,
+      // A chapter that follows a part lies in it.
+      depth = list.map((x, i) => (x.level === 0 ? 0 : x.level - (list.slice(0, i).some((y) => y.level === 0) ? 0 : 1)));
+    return [
+      ...list.map((x, i) => {
+        let kids = 0;
+        for (let j = i + 1; j < list.length && depth[j] > depth[i]; j++) if (depth[j] === depth[i] + 1) kids++;
+        return `\\pdfoutline goto name{at${x.pos}}${kids ? ` count -${kids}` : ''}{${text(x.text)}}`;
+      }),
+      `\\pdfinfo{/Title(${text(keptText(f0(0), off))})/Author(${text(keptText(f0(1), off))})}\n`,
+    ].join('%\n');
+  }
+  function f0(i: number) {
+    return doc.child(i);
+  }
+  /** Whether a note stands before the last chapter that began the count anew. */
+  function isNew(pos: number): boolean {
+    let last = 0;
+    doc.forEach((n, p) => {
+      if (p < opts.only!.from && n.type.name === 'heading' && n.attrs.level === 1 && n.attrs.style !== 'part') last = p;
+    });
+    return pos < last;
+  }
   function bookOut(): LatexResult {
     const part = opts.only,
       has = (p: number) => !part || (p >= part.from && p < part.to);
@@ -748,19 +809,24 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       });
       const first = doc.nodeAt(part!.from)!;
       main = h[0] + h[1] > 0 || (first.type.name === 'heading' && first.attrs.style !== 'star');
-      const lead = { fig: 0, tab: 0, eq: 0 };
+      const lead = { fig: 0, tab: 0, eq: 0, alg: 0 };
       // An unnumbered chapter goes on with the figure numbers of the chapter before it.
       if (first.type.name === 'heading' && ['star', 'part'].includes(first.attrs.style))
         doc.forEach((n, p) => {
           if (p >= part!.from || off(n)) return;
           if (n.type.name === 'heading' && n.attrs.level === 1 && !['star', 'part'].includes(n.attrs.style)) {
-            lead.fig = lead.tab = lead.eq = 0;
+            lead.fig = lead.tab = lead.eq = lead.alg = 0;
           } else if (n.type.name === 'figure') lead.fig++;
           else if (n.type.name === 'table_block') lead.tab++;
           else if (n.type.name === 'equation' && n.attrs.numbered) lead.eq++;
+          else if (n.type.name === 'raw_block') for (const f of rawFloats(n.attrs.latex)) lead[f.kind]++;
         });
+      // A part goes on with the notes of the chapter before it.
+      const noted =
+        first.attrs.style === 'part' ? num.notes!.filter((n) => n.pos < part!.from && !isNew(n.pos)).length : 0;
+      fn = noted;
       push(
-        `${main ? '\\mainmatter' : '\\frontmatter'}\n${appendix ? '\\appendix\n' : ''}\\setcounter{part}{${h[1]}}\\setcounter{chapter}{${h[0]}}\\setcounter{page}{${part!.page}}${lead.fig ? `\\setcounter{figure}{${lead.fig}}` : ''}${lead.tab ? `\\setcounter{table}{${lead.tab}}` : ''}${lead.eq ? `\\setcounter{equation}{${lead.eq}}` : ''}`,
+        `${main ? '\\mainmatter' : '\\frontmatter'}\n${appendix ? '\\appendix\n' : ''}\\setcounter{part}{${h[1]}}\\setcounter{chapter}{${h[0]}}\\setcounter{page}{${part!.page}}${lead.fig ? `\\setcounter{figure}{${lead.fig}}` : ''}${lead.tab ? `\\setcounter{table}{${lead.tab}}` : ''}${lead.eq ? `\\setcounter{equation}{${lead.eq}}` : ''}${lead.alg ? `\\makeatletter\\@ifundefined{c@algorithm}{}{\\setcounter{algorithm}{${lead.alg}}}\\makeatother` : ''}${noted ? `\\setcounter{footnote}{${noted}}` : ''}`,
       );
     }
     // Words on the title page, such as a dedication, stand before the contents.
@@ -807,7 +873,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
           plain = !s.startsWith('\\begin{parfmt}');
         push(
           s +
-            (opts.trace && k === 'heading' && n.attrs.level === 1
+            (opts.trace && k === 'heading' && n.attrs.level === 1 && n.attrs.style !== 'part'
               ? `\n\\typeout{TEXPAPER ${o} \\arabic{page} \\the\\ReadonlyShipoutCounter}`
               : '') +
             (next &&
@@ -821,7 +887,10 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     });
     if (part) {
       if (part.from > 0 && doc.nodeAt(part.from)?.type.name === 'heading') close();
-    } else push(printIndex(doc, esc));
+    } else {
+      push(printIndex(doc, esc));
+      if (opts.trace) push(bookmarks());
+    }
     if (outside.size) {
       out[0] =
         `\\makeatletter${[...outside].map((id) => `\\global\\@namedef{r@${id}}{{${targets.get(id)!.num}}{1}}`).join('')}\\makeatother ` +

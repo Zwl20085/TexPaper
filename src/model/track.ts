@@ -479,7 +479,7 @@ export function pastStruck(state: EditorState, block: PMNode): Transaction | nul
       return false;
     });
     const n = last >= 0 ? state.doc.nodeAt(last)! : null;
-    if (n?.content.size && all(n)) tr.setNodeAttribute(last, 'tc', p.attrs.tc);
+    if (n?.content.size && all(n)) tr.setNodeAttribute(last, 'tc', { ...p.attrs.tc, was: n.attrs.tc ?? null });
     tr.setNodeAttribute(at, 'tc', p.attrs.tc.was ?? null);
   }
   const to = $from.after();

@@ -288,7 +288,7 @@ Words only.
   },
 );
 await step(
-  '[BK52] the title page prints as it looks, and opening a book takes nothing away (BK53), without the footnote of a journal paper',
+  '[BK52] the title page prints as it looks, and opening a book takes nothing away ([BK53]), without the footnote of a journal paper',
   async () => {
     const DATES =
         'Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)',

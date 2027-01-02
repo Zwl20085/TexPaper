@@ -302,7 +302,7 @@ await step('[BK47] a chapter rewritten with Track Changes stays apart from the n
       assert.deepEqual(plain(b), plain(await body()), `${name}, ${how}`);
       assert.ok(b.length - plain(b).length < 2, `${name}, ${how}: ${JSON.stringify(b)}`);
     }
-  // Sections in the chapter go with it, and a second and a third go leave the next chapter alone.
+  // [BK54] Sections in the chapter go with it, and a second and a third go leave the next chapter alone.
   for (const x of [eq('c=d'), p('Last words.')]) {
     await put(
       [

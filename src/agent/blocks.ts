@@ -203,7 +203,7 @@ export function toText(n: PMNode, num: Numbering, pos: number): string {
     case 'raw_block':
       return n.attrs.latex;
     case 'figure':
-      return `${n.attrs.images.map((i: { asset: string; sub: string }) => `picture ${i.asset}${i.sub ? ` (${i.sub})` : ''}`).join(', ')}\nCaption: ${kids('')}`;
+      return `${n.attrs.images.map((i: { asset: string; sub: string }) => `${i.asset ? `picture ${i.asset}` : 'empty cell'}${i.sub ? ` (${i.sub})` : ''}`).join(', ')}\nCaption: ${kids('')}`;
     case 'table_block':
       return `Caption: ${toText(n.child(0), num, pos)}\n${toText(n.child(1), num, pos)}`;
     case 'table_row': {

@@ -1,3 +1,4 @@
+import { letter, tidyRows } from '../model/figures';
 import { Fragment, type Mark, type Node as PMNode } from 'prosemirror-model';
 import { schema, newId, type Change, type FigImage } from '../model/schema';
 import { accents, commandChars, fromGreekKeys, mathChars } from './chars';
@@ -985,13 +986,188 @@ const subText = (t: string, refs = false) =>
     .join('')
     .replaceAll(SPACE, ' ')
     .trim();
+/** What stands in a figure: its pictures in rows, and what is left for the caption of the whole. */
+interface Parts {
+  images: (FigImage & { names: string[] })[];
+  rest: string;
+  grid: { cell: number; frame: boolean } | null;
+  /** Parts that hold no picture: an empty cell takes their place, and this is what stood there. */
+  odd: [number, string][];
+  /** Parts of the page beside each other, each with a caption: figures of their own. */
+  boxes: { body: string; width: number }[];
+}
+const namesIn = (s: string) =>
+  [...s.matchAll(/\\label\s*\{([^}]*)\}/g)].map((m) => m[1]).filter((x) => !/^ix:\d+$/.test(x));
+function figureParts(body: string, full: number, one: boolean, wide: boolean, asset: (p: string) => string): Parts {
+  const out: Parts = { images: [], rest: '', grid: null, odd: [], boxes: [] };
+  /** A length as a part of the figure's width; `own` is the width of the box around it. */
+  const size = (s: string, own: number | null): number | null => {
+    const w = /^\s*([\d.]*)\s*(\\\w+|in|cm|mm|pt)/.exec(s);
+    if (!w) return null;
+    const v = w[1] === '' ? 1 : Number(w[1]),
+      unit = { in: 72.27, cm: 28.45, mm: 2.845, pt: 1 }[w[2]];
+    if (unit) return (v * unit) / full;
+    if (own !== null) return v * own;
+    return one
+      ? v
+      : w[2] === '\\textwidth' && !wide
+        ? Math.min(1, v * 2.05)
+        : w[2] === '\\columnwidth' && wide
+          ? v * 0.488
+          : v;
+  };
+  let row = false;
+  /** Goes through a piece and gives back what belongs to no picture. */
+  const walk = (s: string, own: number | null): string => {
+    const re =
+      /\\includegraphics\*?|\\begin\{(subfigure|subcaptionblock|minipage)\*?\}|\\(subfloat|subfigure|subcaptionbox)(?![a-zA-Z])\*?|\\(?:caption|captionof|subcaption)(?![a-zA-Z])\*?|\\figgrid(?![a-zA-Z])|\\\\|\\(?:par|newline)(?![a-zA-Z])|\n[ \t]*\n/g;
+    let rest = '',
+      at = 0,
+      m: RegExpExecArray | null;
+    const go = (e: number) => {
+      at = e;
+      re.lastIndex = e;
+    };
+    /** Lines that end inside a box begin no new row outside it. */
+    const boxed = (inner: string, width: number | null) => {
+      const k = out.images.length,
+        before = row;
+      row = false;
+      const left = walk(inner, width),
+        { br: _br, ...first } = out.images[k] ?? {};
+      if (out.images[k])
+        out.images[k] = { ...first, ...(before && k ? { br: true as const } : {}) } as Parts['images'][0];
+      row = before && !out.images[k];
+      return left;
+    };
+    /** One sub-picture, with its caption and its names. */
+    const piece = (inner: string, cap: string, width: number | null) => {
+      const k = out.images.length,
+        names = namesIn(cap + inner);
+      const left = boxed(inner, width);
+      // A part without a picture keeps its letter, its caption and its names.
+      if (!out.images[k]) {
+        out.odd.push([k, left.replace(/\\(centering|label\s*\{[^}]*\})/g, '').trim()]);
+        out.images.push({
+          asset: '',
+          width: Math.max(0.05, Math.min(1, Math.round((width ?? 0.48) * 1000) / 1000)),
+          sub: '',
+          names: [],
+          ...(row && k ? { br: true as const } : {}),
+        });
+        row = false;
+      }
+      const im = out.images[k];
+      im.sub = subText(cap, true);
+      im.names = names;
+      return '';
+    };
+    while ((m = re.exec(s))) {
+      const t = m[0];
+      if (/^\\(sub)?caption(of)?\*?$/.test(t)) {
+        // The words of a caption hold no rows and no pictures.
+        rest += s.slice(at, m.index);
+        let e = re.lastIndex;
+        if (t.startsWith('\\captionof')) e = arg(s, e)[1];
+        go(arg(s, opt(s, e)[1])[1]);
+        rest += s.slice(m.index, at);
+        continue;
+      }
+      rest += s.slice(at, m.index);
+      if (t.startsWith('\\includegraphics')) {
+        const [o, e1] = opt(s, re.lastIndex),
+          [path, e2] = arg(s, e1),
+          w = /width\s*=\s*([^,]*)/.exec(o ?? ''),
+          from = /^\\invertedfrom\{([^}]*)\}/.exec(s.slice(e2));
+        const width = (w && size(w[1], own)) ?? own ?? 1;
+        out.images.push({
+          asset: /^figures\/(\.\w+)?$/.test(path.trim()) ? '' : asset(path.trim()),
+          width: Math.max(0.05, Math.min(1, Math.round(width * 1000) / 1000)),
+          sub: '',
+          names: [],
+          ...(from ? { from: asset(from[1]) } : {}),
+          ...(row && out.images.length ? { br: true as const } : {}),
+        });
+        row = false;
+        go(e2 + (from?.[0].length ?? 0));
+      } else if (m[1]) {
+        const env = t.slice(7, -1),
+          start = re.lastIndex;
+        let e = start;
+        for (let x = opt(s, e); x[0] !== null; x = opt(s, e)) e = x[1];
+        const [w, e2] = arg(s, e);
+        // Boxes of the same kind may stand in each other.
+        let d = 1,
+          end = s.length,
+          next = s.length;
+        for (const x of s.slice(e2).matchAll(/\\(begin|end)\{([^}]*)\}/g)) {
+          if (x[2] !== env) continue;
+          d += x[1] === 'begin' ? 1 : -1;
+          if (d) continue;
+          end = e2 + x.index;
+          next = end + x[0].length;
+          break;
+        }
+        const inner = s.slice(e2, end),
+          width = Math.min(1, size(w, own) ?? own ?? 1),
+          c = /\\(?:sub)?caption(?:of\s*\{[^}]*\})?\*?\s*(?=[[{])/.exec(inner);
+        go(next);
+        if (m[1] === 'minipage' && (!c || !/^\\subcaption/.test(c[0]))) {
+          if (c && /\\includegraphics/.test(inner)) out.boxes.push({ body: inner, width });
+          rest += boxed(inner, width);
+          continue;
+        }
+        if (!c) {
+          rest += piece(inner, '', width);
+          continue;
+        }
+        const e3 = opt(inner, c.index + c[0].length)[1],
+          [cap, e4] = arg(inner, e3);
+        rest += piece(inner.slice(0, c.index) + inner.slice(e4), cap, width);
+      } else if (m[2]) {
+        let e = re.lastIndex,
+          cap = '',
+          w: string | null = null;
+        if (m[2] === 'subcaptionbox') {
+          [cap, e] = arg(s, e);
+          [w, e] = opt(s, e);
+          e = opt(s, e)[1];
+        } else
+          for (let x = opt(s, e); x[0] !== null; x = opt(s, e)) {
+            cap = x[0].replace(/^\{([\s\S]*)\}$/, (all, g) => (group(x[0]!, 0)[1] === x[0]!.length ? g : all));
+            e = x[1];
+          }
+        const [inner, e2] = arg(s, e);
+        go(e2);
+        rest += piece(inner, cap, (w !== null ? size(w, own) : null) ?? own);
+      } else if (t === '\\figgrid') {
+        const [line, e1] = opt(s, re.lastIndex),
+          [h, e2] = arg(s, e1);
+        out.grid = { cell: size(h, null) ?? 0, frame: line !== null };
+        go(e2);
+      } else {
+        row = true;
+        go(re.lastIndex);
+        rest += t;
+      }
+    }
+    return rest + s.slice(at);
+  };
+  out.rest = walk(body, null);
+  return out;
+}
 function figureNode(
   body: string,
   wide: boolean,
   labels: Map<string, string>,
+  subs: Map<string, string>,
   asset: (p: string) => string,
   book = false,
-): PMNode | null {
+  left: (what: string) => void = () => {},
+  /** The text runs in one column, so \textwidth is no wider than the figure. */
+  single = book,
+  scale = 1,
+): PMNode | PMNode[] | null {
   if (
     /\\begin\{(tikzpicture|algorithm|tabular)/.test(body) ||
     (!/\\includegraphics/.test(body) &&
@@ -1001,40 +1177,45 @@ function figureNode(
         .trim())
   )
     return null;
-  const cap = caption(body, labels, 'fig');
-  const images: FigImage[] = [];
-  const full = book ? BOOK.w : wide ? 516 : 252;
-  const re = /\\includegraphics\*?\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(body))) {
-    let width = 1;
-    const w = /width\s*=\s*([\d.]*)\s*(\\\w+|in|cm|mm|pt)/.exec(m[1] ?? '');
-    if (w) {
-      const v = w[1] === '' ? 1 : Number(w[1]);
-      const unit = { in: 72.27, cm: 28.45, mm: 2.845, pt: 1 }[w[2]];
-      width = unit
-        ? (v * unit) / full
-        : book
-          ? v
-          : w[2] === '\\textwidth' && !wide
-            ? Math.min(1, v * 2.05)
-            : w[2] === '\\columnwidth' && wide
-              ? v * 0.488
-              : v;
+  const {
+    images: got,
+    rest,
+    grid,
+    odd,
+    boxes,
+  } = figureParts(body, book ? BOOK.w : wide ? 516 : 252, single, wide, asset);
+  if (boxes.length > 1 && boxes.length === [...rest.matchAll(/\\caption(?![a-zA-Z])/g)].length)
+    return boxes.flatMap(
+      (b) => figureNode(b.body, wide, labels, subs, asset, book, left, single, scale * b.width) ?? [],
+    );
+  const cap = caption(rest, labels, 'fig');
+  for (const [i, what] of odd)
+    if (what)
+      left(
+        `Figure “${cap.content.textBetween(0, cap.content.size).slice(0, 60)}”, part (${letter(i)}): ${what.replace(/\s+/g, ' ').slice(0, 200)}`,
+      );
+  const images = tidyRows(
+    got.map(({ names: _names, ...im }) => ({
+      ...im,
+      width: Math.max(0.05, Math.round(im.width * scale * 1000) / 1000),
+    })),
+  );
+  got.forEach(({ names }, i) => {
+    for (const l of names) {
+      labels.set(l, cap.id);
+      if (got.length > 1 && i < 26) subs.set(l, letter(i));
     }
-    const before = body.slice(0, m.index);
-    const from = /^\\invertedfrom\{([^}]*)\}/.exec(body.slice(re.lastIndex))?.[1];
-    let sub = '';
-    const sf = /\\sub(?:float|figure)\s*\[(?:\{((?:[^{}]|\{[^{}]*\})*)\}|([^\]]*))\]\s*\{[^{}]*$/.exec(before);
-    if (sf) sub = subText(sf[1] ?? sf[2]);
-    images.push({
-      asset: asset(m[2].trim()),
-      width: Math.max(0.05, Math.min(1, Math.round(width * 1000) / 1000)),
-      sub,
-      ...(from ? { from: asset(from) } : {}),
-    });
-  }
-  return N.figure.create({ id: cap.id, wide, images }, N.caption.create(null, cap.content));
+  });
+  // Empty cells need a grid. A file that went through an older version has lost it.
+  const cells =
+    grid ??
+    (images.some((x) => !x.asset)
+      ? { cell: Math.round(Math.max(...images.map((x) => x.width)) * 720) / 1000, frame: false }
+      : null);
+  return N.figure.create(
+    { id: cap.id, wide, images, ...(cells && images.length > 1 ? cells : {}) },
+    N.caption.create(null, cap.content),
+  );
 }
 
 const NOMEN = /nomenclature|symbols|notation/i;
@@ -1107,6 +1288,8 @@ function nomenNode(inner: string): PMNode | null {
 export interface ParseOptions {
   asset?: (path: string) => string;
   bib?: (keys: string[]) => PMNode[];
+  /** Told what of a figure could not be taken over. */
+  left?: (what: string) => void;
 }
 
 /** Footnotes our export typeset after a float go back to their marks. Numbers start again in each chapter of a book, so a mark takes the text of its own chapter: the next one with its number, or else the one before. */
@@ -1187,7 +1370,14 @@ function ownLists(body: string): string {
 export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const src = source.replace(/\r\n?/g, '\n');
   const asset = opts.asset ?? ((p) => p.split('/').pop()!);
-  const labels = new Map<string, string>();
+  const labels = new Map<string, string>(),
+    /** The letters of the pictures that have a name of their own. */
+    subs = new Map<string, string>();
+  const cls =
+      /\\documentclass\s*(?:\[([^\]]*)\])?\s*\{(article|report|scrartcl|scrreprt|elsarticle|memoir|amsart)\}/.exec(
+        source,
+      ),
+    oneColumn = !!cls && !/twocolumn|5p/.test(cls[1] ?? '') && !/\\twocolumn\b/.test(source);
   const begin = src.indexOf('\\begin{document}');
   const pre = begin < 0 ? '' : src.slice(0, begin);
   const endDoc = src.lastIndexOf('\\end{document}');
@@ -1483,8 +1673,11 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
           opt(inner, 0)[0] !== null ? inner.slice(opt(inner, 0)[1]) : inner,
           env.endsWith('*'),
           labels,
+          subs,
           asset,
           book,
+          opts.left,
+          book || oneColumn,
         );
       else if (base === 'table') {
         node = tableNode(inner, env.endsWith('*'), labels);
@@ -1585,8 +1778,16 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
     }
     if (n.type.name === 'crossref') {
       const t = labels.get(n.attrs.target);
-      return t && t !== n.attrs.target ? N.crossref.create({ ...n.attrs, target: t }, null, n.marks) : n;
+      return t && t !== n.attrs.target
+        ? N.crossref.create(
+            { ...n.attrs, target: t, sub: n.attrs.sub || (subs.get(n.attrs.target) ?? '') },
+            null,
+            n.marks,
+          )
+        : n;
     }
+    const alone = n.type.name === 'raw_inline' && /^\\subref\*?\s*\{([^}]*)\}$/.exec(n.attrs.latex);
+    if (alone && subs.has(alone[1])) return schema.text(`(${subs.get(alone[1])})`, n.marks);
     if (n.isLeaf) return n;
     const kids: PMNode[] = [];
     n.forEach((c) => kids.push(remap(c)));
@@ -1607,23 +1808,23 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   let held = false;
   made.descendants((n) => {
     if (n.type.name === 'footnote' && n.attrs.text.includes('\uE000')) held = true;
+    if (n.type.name === 'figure' && n.attrs.images.some((i: FigImage) => i.sub.includes('\uE000'))) held = true;
     return !held;
   });
   if (!held) return made;
   const num = computeNumbering(made);
+  const told = (s: string, pos: number) =>
+    s.replace(/\uE000([brc])([^|]*)\|([^\uE001]*)\uE001/g, (_m: string, k: string, sf: string, id: string) =>
+      k === 'c'
+        ? citeText(id.split(','), citesAt(num, pos))
+        : refText(num.targets.get(labels.get(id) ?? id), k === 'b') + (sf || (subs.has(id) ? `(${subs.get(id)})` : '')),
+    );
   const fill = (n: PMNode, pos: number): PMNode => {
-    if (n.type.name === 'footnote')
-      return N.footnote.create(
-        {
-          text: n.attrs.text.replace(
-            /\uE000([brc])([^|]*)\|([^\uE001]*)\uE001/g,
-            (_m: string, k: string, sf: string, id: string) =>
-              k === 'c'
-                ? citeText(id.split(','), citesAt(num, pos))
-                : refText(num.targets.get(labels.get(id) ?? id), k === 'b') + sf,
-          ),
-        },
-        null,
+    if (n.type.name === 'footnote') return N.footnote.create({ text: told(n.attrs.text, pos) }, null, n.marks);
+    if (n.type.name === 'figure')
+      n = n.type.create(
+        { ...n.attrs, images: n.attrs.images.map((i: FigImage) => ({ ...i, sub: told(i.sub, pos) })) },
+        n.content,
         n.marks,
       );
     if (n.isLeaf) return n;

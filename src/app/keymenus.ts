@@ -14,7 +14,7 @@ import { toast } from '../ui/dom';
 import { type Anchor, type Kind, pickMenu, type Row, tableGrid } from '../ui/pickmenu';
 import { shortcutsDialog } from '../ui/shortcuts';
 import { equation, latexCode } from './equations';
-import { figure } from './figures';
+import { figure, pictureGrid } from './figures';
 import { cite, footnote, refNodes, subfigures, xref } from './references';
 import { N, num, run, view } from './state';
 import { nomenclature } from './tables';
@@ -129,6 +129,12 @@ export function insertMenu() {
         panel: (pick) => tableGrid((r, c) => pick(() => run(C.insertBlock(makeTable(r, c))))),
       },
       { label: 'Figure…', icon: I.Image, hot: 'f', run: () => void figure() },
+      {
+        label: 'Picture grid',
+        icon: I.LayoutGrid,
+        hot: 'g',
+        panel: (pick) => tableGrid((r, c) => pick(() => pictureGrid(r, c)), 'pictures'),
+      },
       { label: 'Equation…', icon: I.Sigma, hot: 'e', key: 'Ctrl+Shift+E', run: () => void equation(true) },
       { label: 'Math in the sentence…', icon: I.Radical, hot: 'm', key: 'Alt+=', run: () => void equation(false) },
       {

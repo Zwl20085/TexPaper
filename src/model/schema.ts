@@ -7,6 +7,8 @@ export interface FigImage {
   sub: string;
   /** The picture that this one is the negative of. */
   from?: string;
+  /** A new row begins here, also where the row before has room left. */
+  br?: true;
 }
 export type HeadingStyle = 'num' | 'star' | 'appendix' | 'part';
 
@@ -215,20 +217,41 @@ const nodes: Record<string, NodeSpec> = {
     content: 'caption',
     isolating: true,
     draggable: true,
-    attrs: { id: { default: '' }, wide: { default: false }, images: { default: [] }, tc: { default: null } },
+    attrs: {
+      id: { default: '' },
+      wide: { default: false },
+      images: { default: [] },
+      /** The height of every cell as a part of the figure's width. 0: each picture has its own height. */
+      cell: { default: 0 },
+      /** A thin line around every cell. */
+      frame: { default: false },
+      tc: { default: null },
+    },
     parseDOM: [
       {
         tag: 'figure',
         getAttrs: (d) => {
           const e = d as HTMLElement;
           if (!e.dataset.images) return false;
-          return { id: e.dataset.id ?? '', wide: e.dataset.wide === 'true', images: JSON.parse(e.dataset.images) };
+          return {
+            id: e.dataset.id ?? '',
+            wide: e.dataset.wide === 'true',
+            images: JSON.parse(e.dataset.images),
+            cell: Number(e.dataset.cell) || 0,
+            frame: e.dataset.frame === 'true',
+          };
         },
       },
     ],
     toDOM: (n) => [
       'figure',
-      { 'data-id': n.attrs.id, 'data-wide': String(n.attrs.wide), 'data-images': JSON.stringify(n.attrs.images) },
+      {
+        'data-id': n.attrs.id,
+        'data-wide': String(n.attrs.wide),
+        'data-images': JSON.stringify(n.attrs.images),
+        ...(n.attrs.cell ? { 'data-cell': String(n.attrs.cell) } : {}),
+        ...(n.attrs.frame ? { 'data-frame': 'true' } : {}),
+      },
       0,
     ],
   },

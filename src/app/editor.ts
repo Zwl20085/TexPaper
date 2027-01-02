@@ -34,7 +34,7 @@ import { editHere, openBox } from './boxes';
 import { schedule } from './building';
 import { menuAt, merged, pasteFrom, plainPaste, rightClick } from './contextmenu';
 import { editMath, editRaw, equation } from './equations';
-import { figure, imageFiles } from './figures';
+import { cellAt, figure, fillCell, imageFiles } from './figures';
 import { openFind } from './find';
 import { canvas, page } from './frame';
 import { insertMenu, refMenu } from './keymenus';
@@ -236,6 +236,8 @@ export function mount() {
       handleClickOn(v, _p, n, pos, e) {
         if (n.type !== N.figure || !(e.target as HTMLElement).closest('.pics')) return false;
         v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, pos)));
+        const i = cellAt(e);
+        if (i >= 0 && !e.button) void fillCell(pos, i);
         return true;
       },
       handleDrop(v, e, slice, moved) {
@@ -244,6 +246,11 @@ export function mount() {
         if (openDropped(e)) return true;
         const f = imageFiles(e.dataTransfer?.files);
         if (!f.length) return false;
+        const i = cellAt(e);
+        if (i >= 0) {
+          void fillCell(v.posAtDOM((e.target as Element).closest('.fig')!, 0) - 1, i, f);
+          return true;
+        }
         const at = v.posAtCoords({ left: e.clientX, top: e.clientY });
         if (at) v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at.pos))));
         void figure(f);

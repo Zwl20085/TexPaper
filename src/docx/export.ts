@@ -1,3 +1,4 @@
+import { gridOf, letter, rowsOf } from '../model/figures';
 import { isPlaceholder } from '../model/journals';
 import JSZip from 'jszip';
 import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
@@ -399,8 +400,8 @@ export async function toDocx(
       xml: `<wp:extent cx="${cx}" cy="${cy}"/>|<wp:docPr id="${id}" name="Picture ${id}" descr="${X(name)}"/><wp:cNvGraphicFramePr/>${pic}`,
     };
   }
-  const inlineImage = (name: string, w: number) => {
-    const i = image(name, w);
+  const inlineImage = (name: string, w: number, h?: number) => {
+    const i = image(name, w, h);
     return i
       ? `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${i.xml.replace('|', '')}</wp:inline></w:drawing></w:r>`
       : run(`[missing figure ${name}]`, '<w:highlight w:val="yellow"/>');
@@ -462,39 +463,57 @@ export async function toDocx(
     return bookmark(name, run(word, p) + bookmark(name + 'n', field(seq, shown, p)));
   };
 
+  /** Plain text that may hold $math$, as in the captions of (a), (b), … */
+  const mixed = (s: string) =>
+    s
+      .split(/(\$[^$]+\$)/)
+      .filter(Boolean)
+      .map((p) => (/^\$.+\$$/.test(p) ? math(p.slice(1, -1), false) : run(p)))
+      .join('');
   function figure(n: PMNode): string {
     const wide = n.attrs.wide as boolean,
       W = wide ? FULL : COL;
     const imgs = n.attrs.images as FigImage[];
     const t = targets.get(n.attrs.id);
     let body = '';
-    if (imgs.length === 1) body = PARA('Figure', inlineImage(imgs[0].asset, W * imgs[0].width));
-    else if (imgs.length) {
-      const rows: FigImage[][] = [[]];
-      let used = 0;
-      for (const im of imgs) {
-        if (used + im.width > 1.001 && rows.at(-1)!.length) {
-          rows.push([]);
-          used = 0;
-        }
-        rows.at(-1)!.push(im);
-        used += im.width;
-      }
-      let k = 0;
+    if (imgs.length === 1 && imgs[0].asset) body = PARA('Figure', inlineImage(imgs[0].asset, W * imgs[0].width));
+    else if (imgs.length > 1) {
+      const cell = gridOf(n) || (imgs.some((x) => !x.asset) ? 0.25 : 0),
+        high = Math.round(cell * W),
+        line = n.attrs.frame
+          ? `<w:tcBorders>${['top', 'left', 'bottom', 'right'].map((b) => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="B3B3B3"/>`).join('')}</w:tcBorders>`
+          : '';
+      const tc = (w: number, inner: string, pr = '') =>
+        `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${pr}</w:tcPr>${inner}</w:tc>`;
+      // Each row is a table of its own: pictures above, captions below, so that both begin on one line. What is left of the width goes between them.
       body =
-        rows
+        rowsOf(imgs)
           .map((r) => {
-            const sum = r.reduce((a, x) => a + x.width, 0);
-            const ws = r.map((x) => Math.floor((x.width / Math.max(sum, 0.001)) * W));
+            const left = Math.max(0, 1 - r.reduce((a, k) => a + imgs[k].width, 0)),
+              gap = Math.floor((left * W) / (r.length + 1)),
+              ws = r.map((k) => Math.floor(Math.min(1, imgs[k].width) * W)),
+              grid = ws.flatMap((w, i) => (i && gap > 15 ? [gap, w] : [w]));
+            const row = (one: (k: number, w: number) => string, pr: string) =>
+              `<w:tr><w:trPr><w:cantSplit/>${pr}</w:trPr>${r.map((k, i) => (i && gap > 15 ? tc(gap, PARA('SubCaption', '')) : '') + one(k, ws[i])).join('')}</w:tr>`;
             return (
-              `<w:tbl><w:tblPr><w:tblW w:w="${ws.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid>${ws.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>` +
-              r
-                .map(
-                  (im, i) =>
-                    `<w:tc><w:tcPr><w:tcW w:w="${ws[i]}" w:type="dxa"/><w:vAlign w:val="bottom"/></w:tcPr>${PARA('Figure', inlineImage(im.asset, Math.min(ws[i], W * im.width) - 60))}${PARA('SubCaption', run(`(${String.fromCharCode(97 + k++)}) ${im.sub}`.trim()))}</w:tc>`,
-                )
-                .join('') +
-              '</w:tr></w:tbl>'
+              `<w:tbl><w:tblPr><w:tblW w:w="${grid.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid>${grid.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>` +
+              row(
+                (k, w) =>
+                  tc(
+                    w,
+                    cell
+                      ? PARA(
+                          'Figure',
+                          imgs[k].asset ? inlineImage(imgs[k].asset, w - 60, Math.max(200, high - 60)) : '',
+                          '<w:spacing w:before="0" w:after="0"/>',
+                        )
+                      : PARA('Figure', inlineImage(imgs[k].asset, w - 60)),
+                    cell ? `${line}<w:vAlign w:val="center"/>` : '<w:vAlign w:val="bottom"/>',
+                  ),
+                cell ? `<w:trHeight w:val="${high}" w:hRule="atLeast"/>` : '',
+              ) +
+              row((k, w) => tc(w, PARA('SubCaption', mixed(`(${letter(k)}) ${imgs[k].sub}`.trim()))), '') +
+              '</w:tbl>'
             );
           })
           .join(GAP(2, true)) + GAP(2, true);
@@ -840,6 +859,12 @@ export async function toDocx(
     const x = asset(a);
     return x ? (w * x.h) / x.w / 12 : 8;
   };
+  const picLines = (n: PMNode, w: number) => {
+    const im = n.attrs.images as FigImage[],
+      cell = gridOf(n);
+    if (cell) return rowsOf(im).length * ((cell * w) / 12 + 1);
+    return im.reduce((a, x) => a + pic(x.asset, w * x.width) * Math.min(1, x.width), 0);
+  };
   const linesOf = (n: PMNode): number => {
     switch (n.type.name) {
       case 'heading':
@@ -849,11 +874,7 @@ export async function toDocx(
       case 'equation':
         return 2 + 2 * (1 + (String(n.attrs.latex).match(/\\\\/g) ?? []).length);
       case 'figure':
-        return n.attrs.wide
-          ? 0
-          : (n.attrs.images as FigImage[]).reduce((a, x) => a + pic(x.asset, 252 * x.width) * Math.min(1, x.width), 0) +
-              2 +
-              rough(n.firstChild!, 68);
+        return n.attrs.wide ? 0 : picLines(n, 252) + 2 + rough(n.firstChild!, 68);
       case 'table_block':
         return n.attrs.wide ? 0 : 4 + n.child(1).childCount;
       case 'nomenclature':
@@ -891,9 +912,7 @@ export async function toDocx(
   const spot: [number, number] = [-1e9, -1e9];
   const tall = (n: PMNode) =>
     n.type.name === 'figure'
-      ? (n.attrs.images as FigImage[]).reduce((a, x) => a + pic(x.asset, 516 * x.width) * Math.min(1, x.width), 0) +
-        2 +
-        rough(n.firstChild!, 140)
+      ? picLines(n, 516) + 2 + rough(n.firstChild!, 140)
       : n.type.name === 'table_block'
         ? 5 + n.child(1).childCount
         : (raws.get(n)?.h ?? 100) / 12 + 1;

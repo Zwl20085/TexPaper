@@ -1,3 +1,4 @@
+import { rowsOf } from '../model/figures';
 import { isPlaceholder } from '../model/journals';
 import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
 import {
@@ -267,18 +268,19 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     const env = n.attrs.wide ? 'figure*' : 'figure';
     const imgs = n.attrs.images as FigImage[];
     const many = imgs.length > 1;
-    let used = 0;
-    const body = imgs
+    // An empty cell needs a height, whatever the figure says.
+    const cell = many && (n.attrs.cell || (imgs.some((x) => !x.asset) ? 0.25 : 0));
+    const grid = cell ? `\\figgrid${n.attrs.frame ? '[0.4pt]' : ''}{${cell}\\linewidth}\n` : '';
+    const starts = new Set(rowsOf(imgs).map((r) => r[0]));
+    const body = (many ? imgs : imgs.filter((x) => x.asset))
       .map((im, i) => {
         const g = `\\includegraphics[width=${im.width.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}\\linewidth]{figures/${im.asset}}${im.from ? `% inverted from figures/${im.from}` : ''}`;
         if (!many) return g;
-        used += im.width;
-        const brk = used > 1.001 && i > 0;
-        if (brk) used = im.width;
+        const brk = i > 0 && starts.has(i);
         return `${brk ? '\\\\\n' : i ? '\\hfil\n' : ''}\\subfloat[{${mixed(im.sub)}}]{${g}${im.from ? '\n' : ''}}`;
       })
       .join('');
-    return `\\begin{${env}}[t]\n\\centering\n${body || '\\fbox{\\rule{0pt}{1in}\\hspace{2in}}'}\n\\caption{${inline(n.firstChild!)}}\n${label(n.attrs.id)}\n\\end{${env}}`;
+    return `\\begin{${env}}[t]\n\\centering\n${grid}${body || '\\fbox{\\rule{0pt}{1in}\\hspace{2in}}'}\n\\caption{${inline(n.firstChild!)}}\n${label(n.attrs.id)}\n\\end{${env}}`;
   }
   /** Plain text that may hold $math$, as in subfigure captions. */
   const mixed = (s: string) =>

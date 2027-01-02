@@ -25,11 +25,13 @@ export const mark = (m: MarkType, ic: I.IconNode, label: string, tip = label) =>
   active: has(m),
 });
 
-export function tablePicker(a: HTMLElement) {
+export const tablePicker = (a: HTMLElement) => gridPicker(a, (r, c) => run(C.insertBlock(makeTable(r, c))), 'table');
+/** Rows and columns by pointing at them: for a table, or for the pictures of a figure. */
+export function gridPicker(a: HTMLElement, pick: (rows: number, cols: number) => void, what = 'pictures') {
   const g = tableGrid((r, c) => {
     done();
-    run(C.insertBlock(makeTable(r, c)));
-  });
+    pick(r, c);
+  }, what);
   g.dom.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') view.focus();
   });

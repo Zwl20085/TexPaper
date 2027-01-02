@@ -192,6 +192,12 @@ export async function openPaper(file?: File, asked = false, from?: FileSystemFil
         'These files were not found next to the LaTeX source. Open the .zip of the whole project, or add them again:',
         r.missing,
       );
+    if (r.left?.length)
+      await listDialog(
+        'Opened, with empty cells in a figure',
+        'These parts of a figure hold no picture. Their captions are kept below empty cells, where you can put a picture:',
+        r.left,
+      );
   } catch (e) {
     toast(`Could not open ${f.name}: ${(e as Error).message}`, 9000);
   }

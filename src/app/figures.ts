@@ -6,7 +6,16 @@ import { TextSelection } from 'prosemirror-state';
 import { picked } from '../editor/clip';
 import * as C from '../editor/commands';
 import { invertPicture } from '../files/invert';
-import { arrange, figHere, type Layout as Arrangement, letter, movePic, picsOf } from '../model/figures';
+import {
+  arrange,
+  emptyGrid,
+  figHere,
+  fillCells,
+  type Layout as Arrangement,
+  letter,
+  movePic,
+  picsOf,
+} from '../model/figures';
 import { refText } from '../model/numbering';
 import { type FigImage, makeTable, newId } from '../model/schema';
 import { bigNote } from '../ui/bignote';
@@ -67,7 +76,49 @@ async function convertAll(files: File[]): Promise<FigImage[]> {
   return out.map((i) => ({ ...i, width: w }));
 }
 
+/** A grid of empty cells. Each takes a picture by a click, a drop or a paste. */
+export function pictureGrid(rows: number, cols: number) {
+  if (rows * cols > 26) return void toast('A figure has room for 26 pictures, (a) to (z).', 6000);
+  if (rows * cols < 2) return void figure();
+  run(C.insertBlock(emptyGrid(rows, cols)));
+  toast('Click a cell to choose its picture, or drop pictures onto it. Click (a), (b), … to write the captions.', 9000);
+}
+
+/** Puts pictures into cell `i` and the empty ones behind it. Without files it asks for them; a cell that has a picture gets the new one instead. */
+export async function fillCell(pos: number, i: number, files?: File[]) {
+  if (view.state.doc.nodeAt(pos)?.attrs.tc?.kind === 'del')
+    return void toast('This figure is struck. Use the copy below it.', 6000);
+  const place = keepPlace({ from: pos, to: pos + 1 }),
+    was = picsOf(view.state.doc.nodeAt(pos)!)[i]?.asset,
+    got = files ?? (await pick(PICS, !was)),
+    add = got.length ? await addPictures(got) : [];
+  places.delete(place);
+  if (!add.length) return;
+  const now = place.alive ? view.state.doc.nodeAt(place.from) : null;
+  if (now?.type !== N.figure || picsOf(now)[i]?.asset !== was) return void toast(LATE, 8000);
+  const all = fillCells(picsOf(now), add, i);
+  if (all.length > 26) return void toast('A figure has room for 26 pictures, (a) to (z).', 6000);
+  view.dispatch(closeHistory(view.state.tr.setNodeAttribute(place.from, 'images', all)));
+}
+/** The empty cell that is chosen, as the place for a pasted picture. */
+const openCell = () => {
+  const f = figHere(view.state),
+    i = picNow();
+  return f && i >= 0 && !picsOf(f.node)[i].asset ? { pos: f.pos, i } : null;
+};
+
+/** The empty cell under the mouse, or -1. */
+export function cellAt(e: Event): number {
+  const c = (e.target as Element).closest?.('.cell.empty')?.parentElement;
+  return c ? [...c.parentElement!.children].indexOf(c) : -1;
+}
+
 export async function figure(files?: File[], place = keepPlace()) {
+  const cell = files?.length ? openCell() : null;
+  if (cell) {
+    places.delete(place);
+    return void fillCell(cell.pos, cell.i, files);
+  }
   const got = files ?? (await pick(PICS, true)),
     images = got.length ? await addPictures(got) : [];
   if (!images.length) return void places.delete(place);
@@ -234,15 +285,9 @@ export async function morePictures() {
   if (!place.alive) return void toast(LATE, 8000);
   const now = view.state.doc.nodeAt(place.from);
   if (now?.type !== N.figure) return void figure(got, keepPlace({ from: place.from, to: place.from }));
-  const all = [...now.attrs.images, ...add] as FigImage[];
-  const w = all.length > 1 ? 0.48 : 1;
-  view.dispatch(
-    view.state.tr.setNodeAttribute(
-      place.from,
-      'images',
-      all.map((i) => ({ ...i, width: Math.min(i.width, w) })),
-    ),
-  );
+  const all = fillCells(picsOf(now), add);
+  if (all.length > 26) return void toast('A figure has room for 26 pictures, (a) to (z).', 6000);
+  view.dispatch(view.state.tr.setNodeAttribute(place.from, 'images', all));
 }
 
 export async function subcaptions() {

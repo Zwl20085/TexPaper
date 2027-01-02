@@ -318,5 +318,6 @@
 {"id": "SF12", "what": "A part of an imported figure that is no picture is lost with its caption, or takes the pictures beside it along", "by": "test", "test": "tests/regress-grid.mjs"},
 {"id": "SF13", "what": "An empty cell that was saved by an older version becomes a missing picture and breaks the PDF", "by": "test", "test": "tests/grid.test.ts"},
 {"id": "SF14", "what": "In a book a click on a figure that ends its chapter jumps to the next chapter", "by": "test", "test": "tests/regress-grid.mjs"},
-{"id": "BK56", "what": "With Track Changes on, words typed after a deletion from the start of a paragraph into a later one land in the paragraph before", "by": "test", "test": "tests/regress-track.mjs"}
+{"id": "BK56", "what": "With Track Changes on, words typed after a deletion from the start of a paragraph into a later one land in the paragraph before", "by": "test", "test": "tests/regress-track.mjs"},
+{"id": "BK57", "what": "With Track Changes on, Enter after a rewritten title makes a second title instead of a paragraph", "by": "test", "test": "tests/regress-chapters.mjs"}
 ]

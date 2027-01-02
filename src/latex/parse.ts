@@ -1402,7 +1402,16 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   let title = cmd('title') ?? '';
   let author = (cmd('author') ?? '').replace(/^\s*\\paperauthor\s*/, '');
   const thanks: string[] = [];
-  for (const re = /\\thanks\s*\{/; ;) {
+  // The first ones of a book can be footnotes beside a name, which stay where they are.
+  const beside = book ? Number([...pre.matchAll(/\\def\\markednotes\{(\d+)\}/g)].at(-1)?.[1] ?? 0) : 0;
+  let from = 0;
+  for (let k = title.split(/\\thanks\s*\{/).length - 1; k < beside; k++) {
+    const m = /\\thanks\s*\{/.exec(author.slice(from));
+    if (!m) break;
+    from = group(author, from + m.index + m[0].length - 1)[1];
+  }
+  for (const re = /\\thanks\s*\{/g; ;) {
+    re.lastIndex = from;
     const m = re.exec(author);
     if (!m) break;
     const [g, e] = group(author, m.index + m[0].length - 1);

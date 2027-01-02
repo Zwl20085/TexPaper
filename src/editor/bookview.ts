@@ -246,7 +246,9 @@ function titled(trs: readonly Transaction[], old: EditorState, state: EditorStat
   // With Track Changes the chapter is still there, struck out.
   if (kept >= 0) {
     const tr = state.tr.setMeta('untracked', true),
-      end = struckEnd(state.doc, sections(state.doc).find((x) => x.from === kept)?.to ?? 0);
+      stop = sections(state.doc).find((x) => x.from === kept)?.to ?? 0,
+      // New words can stand in a title of their own, and the old one goes into that.
+      end = state.doc.nodeAt(stop)?.attrs.id === old.doc.nodeAt(c.to)?.attrs.id ? struckEnd(state.doc, stop) : null;
     if (end !== null) tr.setNodeAttribute(end, 'tc', state.doc.nodeAt(end)!.attrs.tc.was ?? null);
     if (state.selection.head <= kept) tr.setSelection(TextSelection.create(tr.doc, kept + 1));
     if (end !== null || state.selection.head <= kept) return tr;

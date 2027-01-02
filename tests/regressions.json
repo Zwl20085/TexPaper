@@ -303,5 +303,6 @@
 {"id": "BK53", "what": "Opening a book takes away lines of the affiliations that look like the example of a journal paper, with what was added to them", "by": "test", "test": "tests/regress-bookpdf.mjs"},
 {"id": "BK54", "what": "A chapter rewritten twice with Track Changes on strikes the next one, and leaves its empty headings", "by": "test", "test": "tests/regress-chapters.mjs"},
 {"id": "BK55", "what": "From [100] on the numbers of a reference list break in two lines", "by": "user", "test": "tests/regress-reading.mjs"},
+{"id": "BK56", "what": "With Track Changes on, words typed after a deletion from the start of a paragraph into a later one land in the paragraph before", "by": "test", "test": "tests/regress-track.mjs"},
 {"id": "NM1", "what": "A new paper from the menu of Windows, under the name of an earlier one that was renamed while open, shows the words of the earlier one and is overwritten by it", "by": "code", "test": "desktop/test.mjs"}
 ]

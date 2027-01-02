@@ -302,36 +302,6 @@ await step('[BK47] a chapter rewritten with Track Changes stays apart from the n
       assert.deepEqual(plain(b), plain(await body()), `${name}, ${how}`);
       assert.ok(b.length - plain(b).length < 2, `${name}, ${how}: ${JSON.stringify(b)}`);
     }
-  // [BK54] Sections in the chapter go with it, and a second and a third go leave the next chapter alone.
-  for (const x of [eq('c=d'), p('Last words.')]) {
-    await put(
-      [
-        p('Text of one.'),
-        h('Second', 'sec:two'),
-        h('Inner', 'sec:in', 2),
-        p('Text of two.'),
-        h('Deep', 'sec:deep', 3),
-        x,
-        h('Third', 'sec:three'),
-        p('End.'),
-      ],
-      { ...LOOK, refs },
-    );
-    const was = await body();
-    await track(true);
-    await caret('Text of two.');
-    for (const w of ['First', 'Again', 'Last']) {
-      await K('Control+a', 'Delete');
-      await type(w);
-    }
-    await all(false);
-    assert.deepEqual(await body(), was);
-    await K('Control+z');
-    await all(true);
-    await track(false);
-    const b = (await body()).filter((l) => l !== 'paragraph: ');
-    assert.deepEqual(b, ['paragraph: Text of one.', 'heading: Last', 'heading: Third', 'paragraph: End.']);
-  }
   // The same without Track Changes, where the chapter ends in a list.
   await put([p('Text of one.'), h('Second', 'sec:two'), p('Text of two.'), list, h('Third', 'sec:three'), p('End.')], {
     ...LOOK,
@@ -343,6 +313,52 @@ await step('[BK47] a chapter rewritten with Track Changes stays apart from the n
   const b = await body();
   assert.ok(b.includes('heading: New title') && b.includes('heading: Third'), JSON.stringify(b));
 });
+await step(
+  '[BK54] a chapter rewritten three times takes its sections along and leaves the next one alone',
+  async () => {
+    const list = { type: 'bullet_list', content: [li(p('Point a.')), li(p('Point b.'))] };
+    const nested = {
+      type: 'bullet_list',
+      content: [li(p('Point a.'), { type: 'bullet_list', content: [li(p('Point b.'))] })],
+    };
+    for (const [x, go] of [eq('c=d'), p('Last words.'), list, nested].flatMap((x) =>
+      ['Delete', 'Control+x', 'over'].map((go) => [x, go]),
+    )) {
+      await put(
+        [
+          p('Text of one.'),
+          h('Second', 'sec:two'),
+          h('Inner', 'sec:in', 2),
+          p('Text of two.'),
+          h('Deep', 'sec:deep', 3),
+          x,
+          h('Third', 'sec:three'),
+          p('End.'),
+        ],
+        { ...LOOK, refs },
+      );
+      const was = await body();
+      await track(true);
+      await caret('Text of two.');
+      for (const w of ['First', 'Again', 'Last']) {
+        await K('Control+a', ...(go === 'over' ? [] : [go]));
+        await type(w);
+      }
+      await W(600); // Undo takes typing and what follows within half a second as one.
+      await all(false);
+      assert.deepEqual(await body(), was);
+      await K('Control+z');
+      await all(true);
+      await track(false);
+      const b = (await body()).filter((l) => l !== 'paragraph: ');
+      assert.deepEqual(
+        b,
+        ['paragraph: Text of one.', 'heading: Last', 'heading: Third', 'paragraph: End.'],
+        `${x.type}, ${go}`,
+      );
+    }
+  },
+);
 await step('[BK48] the cursor after a chapter is moved or deleted, and the line that goes with it', async () => {
   const lines = (b) => b.filter((l) => l === 'paragraph: ').length,
     menuOf = async (title, item) => {

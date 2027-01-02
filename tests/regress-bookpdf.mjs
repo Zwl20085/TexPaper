@@ -323,6 +323,19 @@ Text.`,
         [x, t],
       );
     await whole();
+    await open(await ev(() => __app.toLatex(__app.view.state.doc).tex));
+    assert.equal(
+      await ev(() => {
+        let t = '';
+        __app.view.state.doc.child(1).descendants((n) => {
+          t += n.attrs.text ?? '';
+        });
+        return t;
+      }),
+      'By the name.',
+    );
+    assert.equal((await foot()).length, 2);
+    await whole();
     const noted = (await pdf()).text[0].replace(/\s+/g, ' ');
     for (const t of ['By the name.', 'A. Author is here.', 'B. Author is there.', 'Inner words.'])
       assert.ok(noted.includes(t), `${t} in ${noted}`);

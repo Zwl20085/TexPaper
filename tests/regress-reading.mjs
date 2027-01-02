@@ -315,4 +315,58 @@ await step('[BK33] below a chapter are the ways to the ones beside it', async ()
   assert.ok(await page.isHidden('.nextbar'));
   await one();
 });
+await step(
+  '[BK49] the finished pages and the cursor are found again after a change of view or of version',
+  async () => {
+    const seen = () => page.evaluate(() => __app.pdf.place()[0]),
+      inside = async () => {
+        const y = await row();
+        assert.ok(y > 0 && y < (await high()) - 20, `cursor at ${y}`);
+      };
+    await book();
+    await one();
+    await caret('mid20');
+    await build();
+    await W(800);
+    const inChapter = await seen();
+    assert.ok(inChapter > 1);
+    await whole();
+    await build();
+    await W(1200);
+    const inBook = await seen();
+    assert.ok(inBook > inChapter + 2, `${inBook} in the book, ${inChapter} in the chapter`);
+    await one();
+    await build();
+    await W(1200);
+    assert.equal(await seen(), inChapter);
+    await tab('Book');
+    await btn('Build all pages');
+    await build(/^(?!.*in this chapter).*built in/);
+    await W(1200);
+    assert.ok((await seen()) >= inBook, `all pages: ${await seen()}, ${inBook}`);
+    // Find, chosen in another chapter.
+    await K('Control+f');
+    await page.fill('input[aria-label="Find"]', 'three20');
+    await W(900);
+    await page.focus('input[aria-label="Find"]');
+    await K('Enter', 'Escape');
+    await W(600);
+    assert.equal(await ev(() => __app.view.state.selection.$head.parent.textContent.slice(0, 7)), 'three20');
+    await inside();
+    // Another version, in which this chapter is the same.
+    await caret('two3');
+    await type('A');
+    await W(1500);
+    await type('B');
+    await W(1500);
+    await caret('three20');
+    await build();
+    await menu('Version history');
+    await page.locator('.vdlg .vlist .v').last().click();
+    await W(300);
+    await page.click('.vdlg .primary');
+    await W(600);
+    await inside();
+  },
+);
 await done();

@@ -252,6 +252,8 @@ export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) =
     .map((p) => `\\usepackage{${p}}\n`)
     .join('');
   const compat = Object.entries(COMPAT)
+    // siunitx has an \ang of its own, and stops when there is one already.
+    .filter(([k]) => k !== 'ang' || !/\{[^}]*siunitx/.test(pre))
     .filter(([k, v]) => v && new RegExp(`\\\\${k}(?![a-zA-Z])`).test(body))
     .map(([k, v]) => `\\providecommand{\\${k}}{${v}}\n`)
     .join('');

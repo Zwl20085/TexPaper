@@ -136,8 +136,10 @@ function turned(was: number | null) {
     });
   keepPlace();
   if (!app.fromPages) {
+    // The pages on screen can be those of before; the next ones have to follow as well.
     app.behind = true;
     followText();
+    app.behind = true;
     schedule(150);
   }
   lazyUi();

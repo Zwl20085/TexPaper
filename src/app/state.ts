@@ -36,4 +36,5 @@ export const app = {
   engine: null as Engine | null,
   /** The page each part of the book starts on, from the last time the whole book was built. */
   bookPages: [] as number[],
+  /** The numbers LaTeX gave to labels in LaTeX code, from the same build. */ labels: new Map<string, string>(),
 };

@@ -2,10 +2,11 @@
 import { TextSelection } from 'prosemirror-state';
 import { isWhole, nowAt } from '../editor/bookview';
 import { findKey } from '../editor/plugins';
+import { holdAt, topOf } from '../editor/steady';
 import { isBook } from '../model/book';
 import { schema } from '../model/schema';
 import { h, toast } from '../ui/dom';
-import { findBar } from './frame';
+import { canvas, findBar } from './frame';
 import { view } from './state';
 
 const fq = h('input', { placeholder: 'Find', 'aria-label': 'Find' });
@@ -123,7 +124,8 @@ export function openFind() {
 function closeFind(back = false) {
   waiting();
   const f = findKey.getState(view.state)!,
-    x = f.hits[f.index];
+    x = f.hits[f.index],
+    was = nowAt(view.state)?.from;
   if (back && !chosen && isBook(view.state.doc))
     view.dispatch(
       view.state.tr
@@ -137,6 +139,10 @@ function closeFind(back = false) {
   findBar.hidden = true;
   setFind({ query: '' }, false);
   view.focus();
+  // Another chapter is laid out only now, so one scroll would miss the cursor.
+  const y = (topOf(view, view.state.selection.head) ?? 0) - canvas.getBoundingClientRect().top;
+  if (isBook(view.state.doc) && (was !== nowAt(view.state)?.from || y < 0 || y > canvas.clientHeight - 30))
+    holdAt(view, () => topOf(view, view.state.selection.head), canvas.clientHeight * 0.35);
 }
 
 fq.addEventListener('input', () => {

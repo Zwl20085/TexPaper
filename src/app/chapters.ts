@@ -3,7 +3,7 @@ import * as I from 'lucide';
 import { closeHistory } from 'prosemirror-history';
 import { type Node as PMNode } from 'prosemirror-model';
 import { TextSelection, type Transaction } from 'prosemirror-state';
-import { chapterKey, isWhole, nowAt } from '../editor/bookview';
+import { chapterKey, dropSpare, isWhole, nowAt } from '../editor/bookview';
 import { goTo } from '../editor/plugins';
 import { holdAt, topOf } from '../editor/steady';
 import { isBook, sections, type Section } from '../model/book';
@@ -32,6 +32,7 @@ const send = (tr: Transaction) => {
 
 /** Behind the chapter `i`, in front of the references when that is the last. */
 export function newChapter(i = here()) {
+  dropSpare(view);
   const s = list()[i];
   if (!s) return;
   const at = s.kind === 'end' ? s.from : s.to,
@@ -45,6 +46,7 @@ export function newChapter(i = here()) {
 export const canMove = (d: number, i = here()) => real(list()[i]) && real(list()[i + d]);
 export function moveChapter(d: number, i = here()) {
   if (!canMove(d, i)) return;
+  dropSpare(view);
   const s = list()[i],
     o = list()[i + d],
     { doc, selection } = view.state,
@@ -63,6 +65,7 @@ export function moveChapter(d: number, i = here()) {
 
 export const canDelete = (i = here()) => real(list()[i]) && list().filter(real).length > 1;
 export async function deleteChapter(i = here()) {
+  dropSpare(view);
   const s = list()[i];
   if (!s || !canDelete(i)) return;
   const ok = await confirmDialog(
@@ -74,8 +77,21 @@ export async function deleteChapter(i = here()) {
   );
   const now = list()[i];
   if (!ok || !now || now.from !== s.from || now.to !== s.to) return view.focus();
-  send(view.state.tr.delete(s.from, s.to));
+  const tr = view.state.tr.delete(s.from, s.to),
+    next = list()[i + 1];
+  // The cursor goes to the title that now stands there, or to the end of the text before: never into a reference or a table.
+  let at = s.from + 1;
+  if (!real(next)) {
+    const before = list()[i - 1];
+    tr.doc.nodesBetween(before.from, s.from, (n, p) => {
+      if (n.isTextblock && p < s.from) at = p + 1 + n.content.size;
+      return false;
+    });
+  }
+  if (inside(s)) tr.setSelection(TextSelection.create(tr.doc, at));
+  send(tr);
 }
+const inside = (s: Section) => view.state.selection.head >= s.from && view.state.selection.head <= s.to;
 
 /** The right mouse button on a chapter in Navigation. */
 export function chapterMenu(x: number, y: number, pos: number) {

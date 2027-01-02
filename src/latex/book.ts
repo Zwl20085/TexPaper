@@ -22,6 +22,12 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 \providecommand{\IEEEmembership}[1]{\textit{#1}}
 \def\labelenumi{\theenumi)}\def\labelenumii{\theenumii)}\def\labelenumiii{\theenumiii)}
 \def\bk@app{\appendixname}
+% The title page: the affiliations at its foot have no marks, so that two of them never read as one number.
+\def\plainthanks{\def\thanks##1{\protected@xdef\@thanks{\@thanks\protect\bk@note{##1}}}}
+\def\bk@note#1{\begingroup\def\@makefntext##1{\noindent##1}\let\@thefnmark\@empty\@footnotetext{#1}\endgroup}
+\def\maketitle{\begin{titlepage}\let\footnoterule\relax\let\footnote\thanks\def\and{\quad}\null\vskip 74\p@
+{\centering\hyphenpenalty\@M\normalfont\fontsize{24}{28}\selectfont\@title\par\vskip 20\p@\fontsize{11}{13}\selectfont\@author\par}\@thanks\vfil\null\end{titlepage}%
+\setcounter{footnote}{0}\global\let\@thanks\@empty\global\let\maketitle\relax}
 % Chapter number above the title, both flush left.
 \def\@makechapterhead#1{{\def\baselinestretch{1}\parindent\z@\raggedright\hyphenpenalty\@M\normalfont\bfseries
 \ifnum\c@secnumdepth>\m@ne\if@mainmatter\Large\ifx\@chapapp\bk@app\appendixname\space\fi\thechapter\par\nobreak\vskip 10\p@\fi\fi
@@ -37,6 +43,7 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 \AtBeginDocument{\edef\bk@depth{\the\c@secnumdepth}}
 % \pageno{x} writes the page of a place into the log, for the contents list of the Word file.
 \newcommand{\pageno}[1]{\write\@unused{TPAGE #1 \thepage}}\newcommand{\markpage}[1]{\@ifundefined{r@ix:#1}{}{\typeout{TPAGE ix:#1 \expandafter\expandafter\expandafter\@secondoftwo\csname r@ix:#1\endcsname}}}
+\def\bk@one#1#2\bk@one{#1}\newcommand{\marklabel}[1]{\@ifundefined{r@#1}{}{\typeout{TLABEL {\expandafter\expandafter\expandafter\bk@one\csname r@#1\endcsname\bk@one} #1}}}
 % Places for the bookmarks of the PDF: \pdfplace{n} names the heading that follows.
 \let\bk@place\@empty\newcommand{\pdfplace}[1]{\gdef\bk@place{#1}}
 \def\bk@dest{\ifx\bk@place\@empty\else\pdfdest name{at\bk@place} xyz\relax\edef\bk@x{\noexpand\pageno{\bk@place}}\bk@x\global\let\bk@place\@empty\fi}

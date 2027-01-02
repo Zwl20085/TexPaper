@@ -21,6 +21,10 @@ import {
   body,
   raw,
   track,
+  all,
+  li,
+  tab,
+  btn,
 } from './regress-lib.mjs';
 const { page } = await start();
 const LOOK = { attrs: { layout: { look: 'book' } } },
@@ -258,5 +262,76 @@ await step('[BK22] the running head of a long title leaves room for the page num
     assert.match(x.text, /\b[23]\b/);
     assert.match(x.text, /A Very Long Title/);
   }
+});
+await step('[BK47] a chapter rewritten with Track Changes stays apart from the next one', async () => {
+  const list = { type: 'bullet_list', content: [li(p('Point a.')), li(p('Point b.'))] };
+  for (const [name, x] of Object.entries({ ...ends, text: p('Last words.'), list }))
+    for (const how of ['Delete', 'Control+x', 'over', 'from the middle']) {
+      await put([p('Text of one.'), h('Second', 'sec:two'), p('Text of two.'), x, h('Third', 'sec:three'), p('End.')], {
+        ...LOOK,
+        refs,
+      });
+      const was = await body();
+      await track(true);
+      await caret('Text of two.');
+      if (how === 'from the middle') {
+        await caret('Text of');
+        await caret('Text of two', 'after');
+        await K('Control+Shift+End');
+      } else await K('Control+a');
+      if (how !== 'over') await K(how.includes('+') ? how : 'Delete');
+      await type('New words');
+      const held = await ev(() => JSON.stringify(__app.view.state.doc.toJSON()));
+      await all(false);
+      assert.deepEqual(await body(), was, `${name}, ${how}: rejected`);
+      await K('Control+z');
+      assert.equal(await ev(() => JSON.stringify(__app.view.state.doc.toJSON())), held);
+      await all(true);
+      await track(false);
+      const b = await body(),
+        k = b.findIndex((l) => /heading: Third/.test(l));
+      assert.ok(k > 0, `${name}, ${how}: ${JSON.stringify(b)}`);
+      assert.ok(
+        b.slice(0, k).some((l) => l.includes('New words')),
+        `${name}, ${how}: ${JSON.stringify(b)}`,
+      );
+      assert.ok(b.includes('paragraph: Text of one.'));
+    }
+  // The same without Track Changes, where the chapter ends in a list.
+  await put([p('Text of one.'), h('Second', 'sec:two'), p('Text of two.'), list, h('Third', 'sec:three'), p('End.')], {
+    ...LOOK,
+    refs,
+  });
+  await caret('Text of two.');
+  await K('Control+a', 'Control+x');
+  await type('New title');
+  const b = await body();
+  assert.ok(b.includes('heading: New title') && b.includes('heading: Third'), JSON.stringify(b));
+});
+await step('[BK48] the cursor after a chapter is moved or deleted, and the line that goes with it', async () => {
+  const lines = (b) => b.filter((l) => l === 'paragraph: ').length,
+    menuOf = async (title, item) => {
+      await page.click(`.outline button:has-text("${title}")`, { button: 'right' });
+      await page.click(`.menu >> text="${item}"`);
+    };
+  await tab('View');
+  await btn('Navigation');
+  await two(eq('c=d'));
+  await caret('Text of one.');
+  await K('Control+End');
+  await W(300);
+  assert.match(await page.innerText('.outline [aria-current]'), /Introduction|Title|1/);
+  assert.doesNotMatch(await page.innerText('.outline [aria-current]'), /Second/);
+  await menuOf('Second', 'Move up');
+  await W(300);
+  assert.equal(lines(await body()), 0, JSON.stringify(await body()));
+  await put([p('Text of one.'), h('Second', 'sec:two'), p('Text of two.')], { ...LOOK, refs });
+  await caret('Text of two.');
+  await W(300);
+  await menuOf('Second', 'Delete…');
+  await page.click('dialog .primary');
+  await W(200);
+  await type(' More');
+  assert.ok((await body()).includes('paragraph: Text of one. More'), JSON.stringify(await body()));
 });
 await done();

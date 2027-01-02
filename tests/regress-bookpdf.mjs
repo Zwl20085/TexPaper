@@ -40,6 +40,21 @@ const open = async (src) => {
       );
     return { d, text };
   };
+const docx = async () => {
+  const z = await JSZip.loadAsync(
+    Buffer.from(
+      await ev(async () => {
+        const r = await __app.docx(),
+          b = new Uint8Array(await new Blob([r.blob]).arrayBuffer());
+        let s = '';
+        for (const x of b) s += String.fromCharCode(x);
+        return btoa(s);
+      }),
+      'base64',
+    ),
+  );
+  return z.file('word/document.xml').async('string');
+};
 const BOOK = (body, pre = '') =>
   `\\documentclass{book}\n${pre}\n\\begin{document}\n\\title{Made-up Machines (Ü)}\n\\author{A. Author}\n\\maketitle\n${body}\n\\end{document}`;
 
@@ -195,19 +210,7 @@ See \eqref{e2}.
 \bibitem{a} Made-up work.
 \end{thebibliography}`),
     );
-    const z = await JSZip.loadAsync(
-        Buffer.from(
-          await ev(async () => {
-            const r = await __app.docx(),
-              b = new Uint8Array(await new Blob([r.blob]).arrayBuffer());
-            let s = '';
-            for (const x of b) s += String.fromCharCode(x);
-            return btoa(s);
-          }),
-          'base64',
-        ),
-      ),
-      xml = await z.file('word/document.xml').async('string'),
+    const xml = await docx(),
       line = (style) =>
         [...xml.matchAll(/<w:p[ >](?:(?!<\/w:p>)[^])*<\/w:p>/g)]
           .map((m) => m[0])
@@ -222,4 +225,100 @@ See \eqref{e2}.
     );
   },
 );
+await step('[BK50] units and numbers as people write them, and a proof that ends in an equation', async () => {
+  await open(
+    BOOK(
+      String.raw`\chapter{One}
+At \ang{30} and \ang{1;2;3}, \SI{7}{\kW}, \SI{2}{\mm}, \SI{3}{\foo}, \si{m/s^2}, \SIlist{1;2;3}{\kHz}, \num{1.2 +- 0.1}, \num{2 x 10}, \num{1,5}, \num{4E5}.
+\begin{theorem}\label{tb}
+All is well.
+\end{theorem}
+\begin{proof} Easy. \[a=b \qedhere\] \end{proof}
+\chapter{Two}
+See \ref{tb} for more.`,
+      String.raw`\usepackage{amsthm,siunitx}\DeclareSIUnit\foo{foo}\newtheorem{theorem}{Theorem}[chapter]`,
+    ),
+  );
+  await whole();
+  const t = (await pdf()).text.join('\n').replace(/\s+/g, ' ');
+  for (const re of [
+    /At 30 ?◦ and 1 ?◦ ?2 ?′ ?3 ?′′/,
+    /7 ?kW, 2 ?mm, 3 ?foo, m\/s ?2/,
+    /1, 2 and 3 ?kHz/,
+    /1\.2 ?± ?0\.1, 2 ?× ?10, 1\.5, 4 ?× ?10 ?5/,
+    /Easy/,
+    /See 1\.1 for/,
+  ])
+    assert.match(t, re);
+  const { status } = await chapter('Two');
+  assert.ok(!/problem/.test(status), status);
+  assert.match((await pdf()).text.join(' '), /See 1\.1 for/);
+});
+await step(
+  '[BK51] Word counts on in an unnumbered chapter, and its pages are right beside LaTeX that fails',
+  async () => {
+    await open(
+      BOOK(String.raw`\chapter{One}
+\begin{equation}a=b\label{e1}\end{equation}
+\undefinedthing
+\appendix
+\chapter{Plain}
+Words only.
+\chapter*{Epilogue}
+\begin{equation}c=d\label{e2}\end{equation}
+\begin{equation}c=f\label{e3}\end{equation}`),
+    );
+    const xml = await docx(),
+      codes = [...xml.matchAll(/SEQ Equation[^<]*/g)].map((m) => m[0].trim());
+    assert.equal(codes.length, 3);
+    assert.match(codes[0], /\\s 1/);
+    assert.match(codes[1], /\\r 1/);
+    assert.doesNotMatch(codes[2], /\\[rs]/);
+    const toc = [...xml.matchAll(/<w:p[ >](?:(?!<\/w:p>)[^])*<\/w:p>/g)]
+      .map((m) => m[0])
+      .filter((x) => x.includes('w:val="TOC1"'))
+      .map((x) => [...x.matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map((t) => t[1]).join(''));
+    assert.match(
+      toc.find((l) => l.startsWith('Epilogue')),
+      /3$/,
+    );
+  },
+);
+await step('[BK52] the title page prints as it looks, without the footnote of a journal paper', async () => {
+  const DATES =
+      'Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)',
+    PLACE = 'The authors are with the Department, University, City, Country (e-mail: author@example.com).',
+    foot = () => ev(() => __app.view.state.doc.child(2).children.map((p) => p.textContent)),
+    src = (notes) =>
+      BOOK(
+        String.raw`\begin{abstract}What it is about.\end{abstract}\chapter{One}
+Text.`,
+      ).replace('A. Author', `A. Author${notes.map((t) => `\\thanks{${t}}`).join('')}`);
+  await open(src([DATES, PLACE]));
+  assert.deepEqual(await foot(), ['']);
+  await open(src([DATES, 'A. Author is with Made-up University.', 'B. Author is with Made-up Works.']));
+  assert.deepEqual(await foot(), ['A. Author is with Made-up University.', 'B. Author is with Made-up Works.']);
+  await whole();
+  const { d, text } = await pdf();
+  assert.match(text[0], /A\. Author\s*A\. Author is with Made-up University\.\s*B\. Author is with Made-up Works\./);
+  assert.ok(!/What it is about|Month/.test(text.join(' ')));
+  const at = (await (await d.getPage(1)).getTextContent()).items
+      .filter((x) => x.str.trim())
+      .map((x) => [x.str, x.transform[0], 792 - x.transform[5]]),
+    seen = await ev(() => {
+      const k = document.querySelector('.page').getBoundingClientRect(),
+        z = 612 / k.width;
+      return ['.pf-title', '.pf-authors', '.pf-thanks p'].map((q) => {
+        const r = document.createRange();
+        r.selectNodeContents(document.querySelector(q));
+        return (r.getBoundingClientRect().bottom - k.top) * z;
+      });
+    });
+  assert.ok(Math.abs(at[0][1] - 24) < 0.2, `title ${at[0][1]} pt`);
+  for (const [i, x] of seen.entries()) assert.ok(Math.abs(x - at[i][2]) < 12, `${at[i]}: ${x} on screen`);
+  // The same file opened again.
+  await open(await ev(() => __app.toLatex(__app.view.state.doc).tex));
+  assert.equal((await foot()).length, 2);
+  assert.equal(await ev(() => __app.view.state.doc.child(1).textContent), 'A. Author');
+});
 await done();

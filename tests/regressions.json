@@ -294,5 +294,11 @@
 {"id": "BK44", "what": "A whole chapter that ends in an equation, a table or an empty line is deleted, and typing goes on in the one before", "by": "test", "test": "tests/regress-chapters.mjs"},
 {"id": "BK45", "what": "The Word file of a book has no page numbers in its contents, and equations of an unnumbered chapter get used numbers after F9", "by": "test", "test": "tests/regress-bookpdf.mjs"},
 {"id": "BK46", "what": "With Track Changes on, a word typed over several paragraphs is split", "by": "test", "test": "tests/regress-track.mjs"},
+{"id": "BK47", "what": "A chapter rewritten with Track Changes on is joined to the next one on Accept all", "by": "test", "test": "tests/regress-chapters.mjs"},
+{"id": "BK48", "what": "An extra empty line stays when a chapter is moved, and after one is deleted typing goes into a reference", "by": "test", "test": "tests/regress-chapters.mjs"},
+{"id": "BK49", "what": "After a change of view, a build of all pages, Find or a restored version the cursor or the finished page is out of sight", "by": "test", "test": "tests/regress-reading.mjs"},
+{"id": "BK50", "what": "\\ang gives no PDF, common units are unknown, and a theorem of another chapter shows its label", "by": "test", "test": "tests/regress-bookpdf.mjs"},
+{"id": "BK51", "what": "Word counts one too many in an unnumbered chapter after one without such items, and its contents stop at a LaTeX mistake", "by": "test", "test": "tests/regress-bookpdf.mjs"},
+{"id": "BK52", "what": "On the title page of a book two notes read as 12, the footnote of a journal paper is printed, and text that is not printed looks as if it were", "by": "user", "test": "tests/regress-bookpdf.mjs"},
 {"id": "NM1", "what": "A new paper from the menu of Windows, under the name of an earlier one that was renamed while open, shows the words of the earlier one and is overwritten by it", "by": "code", "test": "desktop/test.mjs"}
 ]

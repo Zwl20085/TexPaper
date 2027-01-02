@@ -428,12 +428,15 @@ export async function toDocx(
   const floating = (body: string) =>
     `<w:tbl><w:tblPr>${floats++ % 2 ? FLOAT.replace('"top"', '"bottom"').replace('w:topFromText="0" w:bottomFromText="200"', 'w:topFromText="200" w:bottomFromText="0"') : FLOAT}<w:tblW w:w="${FULL}" w:type="dxa"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid><w:gridCol w:w="${FULL}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${FULL}" w:type="dxa"/></w:tcPr>${body}</w:tc></w:tr></w:tbl>`;
   /** Word counts in file order. Where a wide float was moved further on, the number is set by hand. */
-  const last: Record<string, number> = {};
+  const last: Record<string, number> = {},
+    counted = new Set<string>();
   const seqCode = (code: string, shown: string) => {
     const k = code.split(' ')[1],
       v = /^\d+$/.test(shown) ? Number(shown) : fromRoman(shown);
     if (!v) return code;
-    const plain = v === (last[k] ?? 0) + 1;
+    // In a chapter without a number nothing starts Word's count, so its first item says where it stands.
+    const plain = v === (last[k] ?? 0) + 1 && !(starred && !counted.has(k));
+    counted.add(k);
     last[k] = v;
     return plain ? code : `${code} \\r ${v}`;
   };
@@ -924,6 +927,7 @@ export async function toDocx(
             break;
           }
           starred = n.attrs.style === 'star';
+          counted.clear();
           if (!starred) for (const k of Object.keys(last)) last[k] = 0;
           // The running head of odd pages is the section, where one starts soon enough to be this chapter's own.
           byName = false;

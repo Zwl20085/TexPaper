@@ -148,6 +148,41 @@ const SOLID = new Set(['equation', 'figure', 'table_block', 'raw_block', 'nomenc
 /** An empty line behind an equation, a table or a figure at the end of a chapter. It is there only while the cursor is in it: no step of Ctrl+Z, and nothing to save. */
 const lineKey = new PluginKey<number | null>('spareLine');
 export const isSpareLine = (tr: Transaction) => tr.getMeta(lineKey) !== undefined;
+/** Where that line is, or null. */
+export const spareAt = (s: EditorState): number | null => lineKey.getState(s) ?? null;
+/** Takes that line away before a chapter is moved or deleted, or it would stay for good. */
+export function dropSpare(view: EditorView) {
+  const at = spareAt(view.state);
+  if (at === null || view.state.doc.nodeAt(at)?.content.size) return;
+  view.dispatch(
+    view.state.tr
+      .delete(at, at + 2)
+      .setMeta(lineKey, null)
+      .setMeta('untracked', true)
+      .setMeta('addToHistory', false),
+  );
+}
+/**
+ * With Track Changes a deletion up to that line strikes everything in front of it, ends of paragraphs included.
+ * When the line goes, the first struck end would be joined to the title of the next chapter, so that end stays.
+ */
+function struckEnd(doc: PMNode, at: number): number | null {
+  const from = sections(doc).findLast((s) => s.from < at)?.from ?? 0,
+    all: [PMNode, number][] = [];
+  doc.nodesBetween(from, at, (n, p) => {
+    if (p < from || p >= at) return false;
+    if (SOLID.has(n.type.name) || n.isTextblock) all.push([n, p]);
+    return !SOLID.has(n.type.name) && !n.isTextblock;
+  });
+  let first: number | null = null;
+  for (const [n, p] of all.reverse()) {
+    if (n.attrs.tc?.kind !== 'del') break;
+    if (!n.isTextblock) continue;
+    first = p;
+    if (n.children.some((c) => !c.marks.some((m) => m.type.name === 'del'))) break;
+  }
+  return first;
+}
 const addLine = (tr: Transaction, at: number) =>
   tr
     .insert(at, schema.nodes.paragraph.create())
@@ -173,7 +208,10 @@ export const spareLine = () =>
       const n = s.doc.nodeAt(at),
         { from, to } = s.selection;
       if (n?.type !== schema.nodes.paragraph || n.content.size) return s.tr.setMeta(lineKey, null);
-      if (from <= at + 1 && to >= at + 1) return null;
+      if (isBook(s.doc) && from <= at + 1 && to >= at + 1) return null;
+      const end = struckEnd(s.doc, at);
+      if (end !== null)
+        return s.tr.setNodeAttribute(end, 'tc', s.doc.nodeAt(end)!.attrs.tc.was ?? null).setMeta('untracked', true);
       return s.tr
         .delete(at, at + 2)
         .setMeta(lineKey, null)
@@ -195,7 +233,9 @@ function titled(trs: readonly Transaction[], old: EditorState, state: EditorStat
   const v = chapterKey.getState(old)!,
     c = v.list[v.at],
     { from, to } = old.selection;
-  if (v.whole || !c || (c.kind !== 'chapter' && c.kind !== 'part') || from > c.from + 1 || to < c.to - 1) return null;
+  if (v.whole || !c || (c.kind !== 'chapter' && c.kind !== 'part') || from > c.from + 1) return null;
+  // The last place for a cursor can be deep in a list.
+  if (to < Math.min(c.to - 1, Selection.near(old.doc.resolve(c.to), -1).to)) return null;
   if (!trs.some((t) => t.docChanged) || trs.some((t) => t.getMeta('history$') || t.getMeta('chapters'))) return null;
   const at = trs.reduce((p, t) => t.mapping.map(p, -1), c.from),
     was = old.doc.nodeAt(c.from)!,
@@ -205,8 +245,13 @@ function titled(trs: readonly Transaction[], old: EditorState, state: EditorStat
     if (n.attrs.id === was.attrs.id) kept = p;
   });
   // With Track Changes the chapter is still there, struck out.
-  if (kept >= 0 && state.selection.head <= kept)
-    return state.tr.setSelection(TextSelection.create(state.doc, kept + 1));
+  if (kept >= 0) {
+    const tr = state.tr.setMeta('untracked', true),
+      end = struckEnd(state.doc, sections(state.doc).find((x) => x.from === kept)?.to ?? 0);
+    if (end !== null) tr.setNodeAttribute(end, 'tc', state.doc.nodeAt(end)!.attrs.tc.was ?? null);
+    if (state.selection.head <= kept) tr.setSelection(TextSelection.create(tr.doc, kept + 1));
+    if (end !== null || state.selection.head <= kept) return tr;
+  }
   if (
     now?.type === was.type &&
     now.attrs.level === 1 &&

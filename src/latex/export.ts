@@ -56,6 +56,10 @@ export interface LatexOptions {
     to: number;
     page: number;
   };
+  /** Numbers of labels in LaTeX code of other chapters, known from the last whole build. */ labels?: Map<
+    string,
+    string
+  >;
   /** Report the page of every chapter in the log: its number, and how many sheets come before it. */ trace?: boolean;
 }
 
@@ -75,6 +79,11 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     const t = targets.get(id);
     if (t && opts.only && (t.pos < opts.only.from || t.pos >= opts.only.to)) outside.add(id);
     return id;
+  };
+  /** What a reference into another chapter prints. Only LaTeX knows the number of a theorem or of an equation in LaTeX code. */
+  const numOf = (id: string) => {
+    const t = targets.get(id)!;
+    return t.raw && t.kind === 'sec' ? (opts.labels?.get(id) ?? '??') : t.num;
   };
   /** In a book each chapter lists its own references, so a key says which list it means. */
   const key = (id: string) => (book ? `ch${refNo}@${citeKey(id)}` : citeKey(id));
@@ -791,7 +800,10 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       front = true;
       const notes = thanked(f(2));
       push(`\\frontmatter\n\\title{${inline(f(0)) || '~'}}\n`, pos[0]);
-      push(`\\author{${[inline(f(1), true), ...notes].join('%\n')}}\n\\date{}\n\\maketitle\n`, pos[1]);
+      push(
+        `\\author{${[inline(f(1), true) + (notes.length ? '\\plainthanks' : ''), ...notes].join('%\n')}}\n\\date{}\n\\maketitle\n`,
+        pos[1],
+      );
       front = false;
       if (filled(f(3))) push(`\\begin{abstract}\n${inline(f(3))}\n\\end{abstract}\n`, pos[3]);
       if (filled(f(4))) push(`\\begin{IEEEkeywords}\n${inline(f(4))}\n\\end{IEEEkeywords}\n`, pos[4]);
@@ -854,7 +866,11 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
       if (k === 'bibliography') {
         if (!part) {
           close();
-          if (opts.trace) push('\\clearpage\\typeout{TEXPAPEREND \\the\\ReadonlyShipoutCounter}');
+          if (opts.trace) {
+            push('\\clearpage\\typeout{TEXPAPEREND \\the\\ReadonlyShipoutCounter}');
+            const own = [...targets].filter(([, t]) => t.raw && t.kind === 'sec').map(([id]) => `\\marklabel{${id}}`);
+            if (own.length) push(own.join(''));
+          }
           const s = refList(0, true);
           if (s) push(s, o);
         }
@@ -897,7 +913,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     }
     if (outside.size) {
       out[0] =
-        `\\makeatletter${[...outside].map((id) => `\\global\\@namedef{r@${id}}{{${targets.get(id)!.num}}{1}}`).join('')}\\makeatother ` +
+        `\\makeatletter${[...outside].map((id) => `\\global\\@namedef{r@${id}}{{${numOf(id)}}{1}}`).join('')}\\makeatother ` +
         out[0];
     }
     push('\\end{document}\n');

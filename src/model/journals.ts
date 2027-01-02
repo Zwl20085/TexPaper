@@ -1,4 +1,4 @@
-import type { Node as PMNode } from 'prosemirror-model';
+import { Fragment, type Node as PMNode } from 'prosemirror-model';
 import { blankDoc, newId, schema } from './schema';
 import { isBlankNomen, makeNomen } from './nomen';
 import { DEFAULT_LAYOUT, layoutOf, slim, type Layout } from './layout';
@@ -150,6 +150,19 @@ export const journalLayout = (l: Layout, j: Journal): Partial<Layout> =>
   slim({ ...l, journal: j.id, look: j.look, pageNum: j.pageNum });
 
 export const headerName = (j: Journal) => j.name.toUpperCase();
+/** What a new paper says in its first-page footnote until the author writes there. */
+const DATES =
+    'Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)',
+  PLACE = 'The authors are with the Department, University, City, Country (e-mail: author@example.com).';
+/** Journal papers begin with those lines; a book that was made from one has no use for them. Anything the author changed stays. */
+export function withoutPlaceholder(doc: PMNode): PMNode {
+  const foot = doc.child(2),
+    kept = foot.children.filter((p) => p.textContent !== DATES && p.textContent !== PLACE);
+  if (kept.length === foot.childCount) return doc;
+  return doc.copy(
+    doc.content.replaceChild(2, foot.copy(Fragment.from(kept.length ? kept : schema.nodes.paragraph.create()))),
+  );
+}
 export function journalPaper(j: Journal): PMNode {
   const N = schema.nodes,
     b = blankDoc(),
@@ -159,17 +172,7 @@ export function journalPaper(j: Journal): PMNode {
   const kids: PMNode[] = [
     b.child(0),
     b.child(1),
-    N.thanks.create(
-      null,
-      j.blind
-        ? p()
-        : [
-            p(
-              'Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)',
-            ),
-            p('The authors are with the Department, University, City, Country (e-mail: author@example.com).'),
-          ],
-    ),
+    N.thanks.create(null, j.blind ? p() : [p(DATES), p(PLACE)]),
     b.child(3),
     b.child(4),
   ];

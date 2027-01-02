@@ -1210,7 +1210,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   };
 
   let title = cmd('title') ?? '';
-  let author = (cmd('author') ?? '').replace(/^\s*\\paperauthor\s*/, '');
+  let author = (cmd('author') ?? '').replace(/^\s*\\paperauthor\s*|\\plainthanks(?![a-zA-Z])%?/g, '');
   const thanks: string[] = [];
   for (const re = /\\thanks\s*\{/; ;) {
     const m = re.exec(author);
@@ -1742,7 +1742,7 @@ function foreignPreamble(pre: string): string {
     let e = i + m[0].length;
     const start = i;
     if (
-      /^(re)?newcommand$|^providecommand$|^DeclareMathOperator$|^def$|^newtheorem$|^usepackage$|^newenvironment$/.test(
+      /^(re)?newcommand$|^providecommand$|^DeclareMathOperator$|^def$|^newtheorem$|^DeclareSIUnit$|^usepackage$|^newenvironment$/.test(
         m[1],
       )
     ) {

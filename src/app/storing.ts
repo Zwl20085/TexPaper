@@ -1,6 +1,7 @@
 /** Keeps the paper in the store of the browser while the author types. */
 import type { Node as PMNode } from 'prosemirror-model';
 import { nodeViews } from '../editor/nodeviews';
+import { spareAt } from '../editor/bookview';
 import { goTo } from '../editor/plugins';
 import * as S from '../editor/spell';
 import { freshen } from '../editor/voice';
@@ -253,7 +254,8 @@ const spot = (pos: number, el: HTMLElement) => {
 /** Shows in Navigation where the cursor is. */
 export function markOutline() {
   if (!view$.nav) return;
-  const p = view.state.selection.head,
+  // A line that is there only for the cursor is not counted in the places of the entries.
+  const p = Math.min(view.state.selection.head, (spareAt(view.state) ?? Infinity) - 1),
     el = spots.filter((s) => s.pos <= p).at(-1)?.el ?? null;
   if (el === nowAtSpot) return;
   nowAtSpot?.removeAttribute('aria-current');

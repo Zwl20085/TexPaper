@@ -896,6 +896,7 @@ button:disabled {
 }
 .page[data-look='book'] .pf-title {
   padding-top: 90pt;
+  margin-bottom: 20pt;
 }
 .page[data-look='book'] .pf-title.empty::after {
   content: 'Book title';
@@ -907,10 +908,33 @@ button:disabled {
   content: 'Affiliations, at the foot of the title page';
 }
 .page[data-look='book'] .pf-abstract::before {
-  content: 'About the book (kept with the file, not printed)—';
+  content: 'ABOUT THE BOOK · for the publisher, not in the PDF';
 }
 .page[data-look='book'] .pf-keywords::before {
-  content: 'Keywords (not printed)—';
+  content: 'KEYWORDS · for the publisher, not in the PDF';
+}
+/* A panel on the page rather than text of it: what stands here is not printed. */
+.page[data-look='book'] :is(.pf-abstract, .pf-keywords) {
+  font: inherit;
+  font-size: 9pt;
+  line-height: 12pt;
+  text-indent: 0;
+  background: #f1f4f8;
+  border: 1px dashed #b4c0cf;
+  border-radius: 4pt;
+  padding: 5pt 8pt;
+  margin: 0 0 6pt;
+}
+.page[data-look='book'] .pf-authors {
+  margin-bottom: 44pt;
+}
+.page[data-look='book'] :is(.pf-abstract, .pf-keywords)::before {
+  display: block;
+  font:
+    600 7pt/11pt 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: #5f7189;
 }
 .sty:is(.b-part, .b-h1, .b-star, .b-appendix, .b-h2) {
   font-weight: 700;

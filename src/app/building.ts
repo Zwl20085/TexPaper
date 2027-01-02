@@ -17,7 +17,7 @@ import { unclosed } from './equations';
 import { checkInfo } from './pagesetup';
 import { paperNo } from './papers';
 import { app, assets, num, view } from './state';
-import { inPane, pages, pdf, second, showPages, view$ } from './views';
+import { followText, inPane, pages, pdf, second, showPages, view$ } from './views';
 
 export let build: BuildResult | null = null;
 let lines: [number, number][] = [];
@@ -61,6 +61,7 @@ async function compileChapter() {
     mine = paperNo,
     t = toLatex(doc, {
       only: { from: s.from, to: s.to, page: app.bookPages[at] },
+      labels: app.labels,
       final: scope.final,
       skip: new Set([...skipped.keys()].flatMap((n) => where.get(n) ?? [])),
     });
@@ -101,6 +102,13 @@ export function schedule(ms = 450) {
   buildT = setTimeout(() => void compile(false, false), ms);
 }
 
+/** The pages on screen no longer belong to the text, as after going back to an older version: they are made again. */
+export function renew() {
+  build = null;
+  app.behind = true;
+  schedule(50);
+}
+
 export const skipped = new Map<PMNode, string>();
 let lastPre = '';
 export let lastOnly = false;
@@ -109,6 +117,7 @@ const readPages = (doc: PMNode, log: string) => {
   const p = [...log.matchAll(/TEXPAPER \d+ (\d+)/g)].map((m) => Number(m[1]));
   if (p.length === sections(doc).filter((s) => s.kind === 'part' || s.kind === 'chapter').length)
     app.bookPages = [1, ...p];
+  for (const m of log.matchAll(/TLABEL \{([^{}]*)\} (\S+)/g)) app.labels.set(m[2], m[1]);
 };
 
 /** Which sheets each part of a book is printed on, as the whole build reports it. */
@@ -199,6 +208,7 @@ async function compileNow(all: boolean, calm: boolean): Promise<BuildResult | nu
         : undefined;
   const opts = () => ({
     only,
+    labels: app.labels,
     trace: isBook(doc) && !only,
     skip: new Set([...skipped.keys()].map((n) => at.get(n)!)),
     final: isFinal(doc),
@@ -207,6 +217,7 @@ async function compileNow(all: boolean, calm: boolean): Promise<BuildResult | nu
   let t = toLatex(doc, opts());
   if (build?.pdf && build.tex === t.tex && !needFig() && (quick || !build.quick)) {
     shown = turn;
+    followText();
     return build;
   }
   const own = wholeBook() && !all,
@@ -242,6 +253,8 @@ async function compileNow(all: boolean, calm: boolean): Promise<BuildResult | nu
     if (own && live() && view.state.doc !== doc) return null; // typed on meanwhile: the next rest builds it again
     if (turn < shown) return r; // a newer one is on the screen already
     shown = turn;
+    // One chapter in place of the book, or the other way round: the page somebody was on is another one now.
+    if (isBook(doc) && (all || lastOnly !== !!only)) app.behind = true;
     lastOnly = !!only;
     if (only && !app.bookPages.length) {
       clearTimeout(countT);

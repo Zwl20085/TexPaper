@@ -1,4 +1,5 @@
 /** Keeps the paper in the store of the browser while the author types. */
+import { placeOf } from '../editor/bookview';
 import type { Node as PMNode } from 'prosemirror-model';
 import { nodeViews } from '../editor/nodeviews';
 import { spareAt } from '../editor/bookview';
@@ -255,7 +256,7 @@ const spot = (pos: number, el: HTMLElement) => {
 export function markOutline() {
   if (!view$.nav) return;
   // A line that is there only for the cursor is not counted in the places of the entries.
-  const p = Math.min(view.state.selection.head, (spareAt(view.state) ?? Infinity) - 1),
+  const p = Math.min(placeOf(view.state.selection), (spareAt(view.state) ?? Infinity) - 1),
     el = spots.filter((s) => s.pos <= p).at(-1)?.el ?? null;
   if (el === nowAtSpot) return;
   nowAtSpot?.removeAttribute('aria-current');

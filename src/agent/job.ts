@@ -19,9 +19,12 @@ async function job(kind: string, data: Uint8Array, name: string): Promise<Done> 
     };
   }
   const assets = new Assets(),
-    { doc, missing } = await openFile(new File([data as BlobPart], name), assets);
+    { doc, missing, left = [] } = await openFile(new File([data as BlobPart], name), assets);
   if (kind === 'open')
-    return { info: { missing }, files: { paper: new Uint8Array(await (await toZip(doc, assets)).arrayBuffer()) } };
+    return {
+      info: { missing: [...missing, ...left] },
+      files: { paper: new Uint8Array(await (await toZip(doc, assets)).arrayBuffer()) },
+    };
   const { toDocx } = await import('../docx/export'),
     { rawPictures } = await import('../pages/rawpics');
   const engine = new Engine(),

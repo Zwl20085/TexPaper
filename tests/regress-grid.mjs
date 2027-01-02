@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
   start,
@@ -355,5 +356,29 @@ More.
   await choose(() => page.click('.cell.empty >> nth=0'), await file('q.png'));
   assert.ok(await page.isVisible('.fig'));
   assert.ok((await of()).images[0].asset);
+});
+await step('[SF12] a picture beside a part that is none stays in the paper, and the part is named', async () => {
+  const z = new JSZip();
+  z.file(
+    'main.tex',
+    String.raw`\documentclass{article}\begin{document}\title{T}\maketitle
+Text.
+\begin{figure}\begin{subfigure}{0.4\textwidth}\includegraphics[width=\textwidth]{img/even.png}\caption{One}\end{subfigure}
+\begin{subfigure}{0.4\textwidth}\fbox{Box}\caption{Two}\end{subfigure}\caption{All}\end{figure}
+\end{document}`,
+  );
+  z.file('img/even.png', (await file('even.png')).buffer);
+  const b = (await z.generateAsync({ type: 'nodebuffer' })).toString('base64');
+  await ev((b) => {
+    void __app.open(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], 'p.zip'));
+  }, b);
+  await page.waitForSelector('dialog[open]');
+  assert.match(await page.locator('dialog[open]').innerText(), /part \(b\): \\fbox\{Box\}/);
+  await K('Escape');
+  await reopen();
+  assert.ok(await ev((n) => !!__app.assets.get(n), (await of()).images[0].asset));
+  const { at, text } = await printed('odd');
+  assert.equal(at.length, 1);
+  assert.match(text, /\(a\) One.*\(b\) Two/);
 });
 await done();

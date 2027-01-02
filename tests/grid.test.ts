@@ -122,12 +122,24 @@ describe('figures of other people', () => {
       );
     expect(rowsOf(ims(figs(mini as PMNode)[0]))).toEqual([[0, 1]]);
   });
-  it('[SF12] a part that is no picture keeps the figure as LaTeX code', () => {
-    const d = read(
-      String.raw`\begin{figure}\subfloat[One]{\includegraphics{a}}\subfloat[Two]{\fbox{Box}}\caption{All}\end{figure}`,
-    );
-    expect(figs(d)).toEqual([]);
-    expect(d.children.find((n) => n.type === N.raw_block)!.attrs.latex).toContain('\\fbox{Box}');
+  it('[SF12] a part that is no picture leaves an empty cell with its caption, and is told', () => {
+    const told: string[] = [],
+      d = parseLatex(
+        String.raw`\documentclass{article}\begin{document}\maketitle
+See \ref{two}.
+
+\begin{figure}\subfloat[One]{\includegraphics{a}}\subfloat[Two]{\fbox{Box}\label{two}}\subfloat[Three]{\includegraphics{c}}\caption{All}\end{figure}
+\end{document}`,
+        { left: (x) => told.push(x) },
+      ),
+      [f] = figs(d);
+    expect(ims(f).map((i) => [i.asset, i.sub])).toEqual([
+      ['a', 'One'],
+      ['', 'Two'],
+      ['c', 'Three'],
+    ]);
+    expect(told).toEqual(['Figure “All”, part (b): \\fbox{Box}']);
+    expect(toLatex(d).tex).toContain('(b)');
   });
   it('[SF13] an empty cell that went through an older version is an empty cell again', () => {
     const [f] = figs(

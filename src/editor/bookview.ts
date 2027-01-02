@@ -281,7 +281,7 @@ function pressed(view: EditorView, e: MouseEvent): boolean {
   return true;
 }
 /** A figure that is chosen belongs to the chapter it begins in, also when it is the last thing there. */
-const placeOf = (s: Selection) => (s instanceof NodeSelection ? s.from : s.head);
+export const placeOf = (s: Selection) => (s instanceof NodeSelection ? s.from : s.head);
 export const chapterView = (startWhole = false) =>
   new Plugin<ViewState>({
     key: chapterKey,

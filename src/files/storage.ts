@@ -272,7 +272,10 @@ export async function toZip(doc: PMNode, assets: Assets, voice = true): Promise<
   return z.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
-export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNode; missing: string[] }> {
+export async function openFile(
+  file: File,
+  assets: Assets,
+): Promise<{ doc: PMNode; missing: string[]; left?: string[] }> {
   let tex: string;
   const files = new Map<string, JSZip.JSZipObject>();
   if (/\.tex$/i.test(file.name)) tex = await file.text();
@@ -370,8 +373,10 @@ export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNod
   };
   const bibs = await Promise.all([...files].filter(([p]) => /\.bib$/i.test(p)).map(([, f]) => f.async('string')));
   const entries = new Map(bibs.flatMap((b) => parseBibtex(b)).map((e) => [e.key, e]));
+  const left: string[] = [];
   let doc = parseLatex(tex, {
     asset,
+    left: (x) => left.push(x),
     bib: (keys) =>
       keys.map((k) => {
         const e = entries.get(k);
@@ -399,5 +404,5 @@ export async function openFile(file: File, assets: Assets): Promise<{ doc: PMNod
     }
   }
   doc.check();
-  return { doc, missing };
+  return { doc, missing, left };
 }

@@ -991,15 +991,15 @@ interface Parts {
   images: (FigImage & { names: string[] })[];
   rest: string;
   grid: { cell: number; frame: boolean } | null;
-  /** One of the parts is no picture. */
-  odd: boolean;
+  /** Parts that hold no picture: an empty cell takes their place, and this is what stood there. */
+  odd: [number, string][];
   /** Parts of the page beside each other, each with a caption: figures of their own. */
   boxes: { body: string; width: number }[];
 }
 const namesIn = (s: string) =>
   [...s.matchAll(/\\label\s*\{([^}]*)\}/g)].map((m) => m[1]).filter((x) => !/^ix:\d+$/.test(x));
 function figureParts(body: string, full: number, one: boolean, wide: boolean, asset: (p: string) => string): Parts {
-  const out: Parts = { images: [], rest: '', grid: null, odd: false, boxes: [] };
+  const out: Parts = { images: [], rest: '', grid: null, odd: [], boxes: [] };
   /** A length as a part of the figure's width; `own` is the width of the box around it. */
   const size = (s: string, own: number | null): number | null => {
     const w = /^\s*([\d.]*)\s*(\\\w+|in|cm|mm|pt)/.exec(s);
@@ -1045,12 +1045,19 @@ function figureParts(body: string, full: number, one: boolean, wide: boolean, as
       const k = out.images.length,
         names = namesIn(cap + inner);
       const left = boxed(inner, width);
-      const im = out.images[k];
-      // A part that is no picture can only stay as it was written.
-      if (!im) {
-        out.odd = true;
-        return '';
+      // A part without a picture keeps its letter, its caption and its names.
+      if (!out.images[k]) {
+        out.odd.push([k, left.replace(/\\(centering|label\s*\{[^}]*\})/g, '').trim()]);
+        out.images.push({
+          asset: '',
+          width: Math.max(0.05, Math.min(1, Math.round((width ?? 0.48) * 1000) / 1000)),
+          sub: '',
+          names: [],
+          ...(row && k ? { br: true as const } : {}),
+        });
+        row = false;
       }
+      const im = out.images[k];
       im.sub = subText(cap, true);
       im.names = names;
       return '';
@@ -1156,6 +1163,7 @@ function figureNode(
   subs: Map<string, string>,
   asset: (p: string) => string,
   book = false,
+  left: (what: string) => void = () => {},
   /** The text runs in one column, so \textwidth is no wider than the figure. */
   single = book,
   scale = 1,
@@ -1176,10 +1184,16 @@ function figureNode(
     odd,
     boxes,
   } = figureParts(body, book ? BOOK.w : wide ? 516 : 252, single, wide, asset);
-  if (odd) return null;
   if (boxes.length > 1 && boxes.length === [...rest.matchAll(/\\caption(?![a-zA-Z])/g)].length)
-    return boxes.flatMap((b) => figureNode(b.body, wide, labels, subs, asset, book, single, scale * b.width) ?? []);
+    return boxes.flatMap(
+      (b) => figureNode(b.body, wide, labels, subs, asset, book, left, single, scale * b.width) ?? [],
+    );
   const cap = caption(rest, labels, 'fig');
+  for (const [i, what] of odd)
+    if (what)
+      left(
+        `Figure “${cap.content.textBetween(0, cap.content.size).slice(0, 60)}”, part (${letter(i)}): ${what.replace(/\s+/g, ' ').slice(0, 200)}`,
+      );
   const images = tidyRows(
     got.map(({ names: _names, ...im }) => ({
       ...im,
@@ -1193,7 +1207,11 @@ function figureNode(
     }
   });
   // Empty cells need a grid. A file that went through an older version has lost it.
-  const cells = grid ?? (images.some((x) => !x.asset) ? { cell: 0.25, frame: false } : null);
+  const cells =
+    grid ??
+    (images.some((x) => !x.asset)
+      ? { cell: Math.round(Math.max(...images.map((x) => x.width)) * 720) / 1000, frame: false }
+      : null);
   return N.figure.create(
     { id: cap.id, wide, images, ...(cells && images.length > 1 ? cells : {}) },
     N.caption.create(null, cap.content),
@@ -1270,6 +1288,8 @@ function nomenNode(inner: string): PMNode | null {
 export interface ParseOptions {
   asset?: (path: string) => string;
   bib?: (keys: string[]) => PMNode[];
+  /** Told what of a figure could not be taken over. */
+  left?: (what: string) => void;
 }
 
 /** Footnotes our export typeset after a float go back to their marks. Numbers start again in each chapter of a book, so a mark takes the text of its own chapter: the next one with its number, or else the one before. */
@@ -1647,6 +1667,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
           subs,
           asset,
           book,
+          opts.left,
           book || oneColumn,
         );
       else if (base === 'table') {

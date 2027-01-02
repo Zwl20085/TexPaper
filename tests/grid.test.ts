@@ -95,6 +95,49 @@ describe('figures of other people', () => {
       ['f2', 'Two', 0.48],
     ]);
   });
+  it('[SF9] subfigures written line by line stand side by side, and a blank line begins a row', () => {
+    const part = (c: string) =>
+      `  \\begin{subfigure}[b]{0.3\\textwidth}\n    \\centering\n    \\includegraphics[width=\\textwidth]{${c}}\n    \\caption{${c}}\n    \\label{fig:${c}}\n  \\end{subfigure}\n`;
+    const all = (between: string) =>
+      rowsOf(
+        ims(
+          figs(
+            read(
+              `\\begin{figure}\n\\centering\n${['a', 'b', 'c'].map(part).join(between)}  \\caption{All}\n\\end{figure}`,
+            ),
+          )[0],
+        ),
+      );
+    expect(all('  \\hfill\n')).toEqual([[0, 1, 2]]);
+    expect(all('\n')).toEqual([[0], [1], [2]]);
+    const mini =
+      all('').length &&
+      read(
+        String.raw`\begin{figure}\begin{minipage}{.3\linewidth}\includegraphics{a}
+\subcaption{One}
+
+\end{minipage}\begin{minipage}{.3\linewidth}
+
+\includegraphics{b}\subcaption{Two}\par\end{minipage}\caption{All}\end{figure}`,
+      );
+    expect(rowsOf(ims(figs(mini as PMNode)[0]))).toEqual([[0, 1]]);
+  });
+  it('[SF12] a part that is no picture keeps the figure as LaTeX code', () => {
+    const d = read(
+      String.raw`\begin{figure}\subfloat[One]{\includegraphics{a}}\subfloat[Two]{\fbox{Box}}\caption{All}\end{figure}`,
+    );
+    expect(figs(d)).toEqual([]);
+    expect(d.children.find((n) => n.type === N.raw_block)!.attrs.latex).toContain('\\fbox{Box}');
+  });
+  it('[SF13] an empty cell that went through an older version is an empty cell again', () => {
+    const [f] = figs(
+      read(
+        String.raw`\begin{figure}\subfloat[One]{\includegraphics[width=0.48\linewidth]{figures/a.png}}\hfil\subfloat[Two]{\includegraphics[width=0.48\linewidth]{figures/.png}}\caption{All}\end{figure}`,
+      ),
+    );
+    expect(ims(f).map((i) => i.asset)).toEqual(['a.png', '']);
+    expect(f.attrs.cell).toBeGreaterThan(0);
+  });
 });
 describe('our own', () => {
   it('a name in front of the caption stays', () => {

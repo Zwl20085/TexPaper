@@ -7,6 +7,7 @@ import {
   TextSelection,
   type EditorState,
   type Transaction,
+  NodeSelection,
 } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { isBook, sectionAt, sections, type Section } from '../model/book';
@@ -279,6 +280,8 @@ function pressed(view: EditorView, e: MouseEvent): boolean {
   toEnd(view, c);
   return true;
 }
+/** A figure that is chosen belongs to the chapter it begins in, also when it is the last thing there. */
+const placeOf = (s: Selection) => (s instanceof NodeSelection ? s.from : s.head);
 export const chapterView = (startWhole = false) =>
   new Plugin<ViewState>({
     key: chapterKey,
@@ -286,7 +289,7 @@ export const chapterView = (startWhole = false) =>
       init: (_c, s) => {
         if (!isBook(s.doc)) return { ...EMPTY, whole: startWhole };
         const l = sections(s.doc);
-        return make(s.doc, startWhole, sectionAt(l, s.selection.head), l);
+        return make(s.doc, startWhole, sectionAt(l, placeOf(s.selection)), l);
       },
       apply(tr, old, _o, s) {
         const m = tr.getMeta(chapterKey) as { whole: boolean } | undefined,
@@ -295,7 +298,9 @@ export const chapterView = (startWhole = false) =>
         if (!tr.docChanged && !tr.selectionSet && !m) return old;
         const list = tr.docChanged || !old.list.length ? sections(tr.doc) : old.list,
           at =
-            s.selection instanceof AllSelection ? Math.min(old.at, list.length - 1) : sectionAt(list, s.selection.head);
+            s.selection instanceof AllSelection
+              ? Math.min(old.at, list.length - 1)
+              : sectionAt(list, placeOf(s.selection));
         // Typing leaves the marks where they are. New blocks beside the visible ones are looked at again.
         if (
           !m &&

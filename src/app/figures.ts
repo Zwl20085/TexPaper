@@ -86,6 +86,8 @@ export function pictureGrid(rows: number, cols: number) {
 
 /** Puts pictures into cell `i` and the empty ones behind it. Without files it asks for them; a cell that has a picture gets the new one instead. */
 export async function fillCell(pos: number, i: number, files?: File[]) {
+  if (view.state.doc.nodeAt(pos)?.attrs.tc?.kind === 'del')
+    return void toast('This figure is struck. Use the copy below it.', 6000);
   const place = keepPlace({ from: pos, to: pos + 1 }),
     was = picsOf(view.state.doc.nodeAt(pos)!)[i]?.asset,
     got = files ?? (await pick(PICS, !was)),

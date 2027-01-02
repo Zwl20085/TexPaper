@@ -23,6 +23,7 @@ import {
   reopen,
   word,
   toast,
+  track,
 } from './regress-lib.mjs';
 const out = process.argv[2];
 if (out) mkdirSync(out, { recursive: true });
@@ -268,5 +269,91 @@ See Fig.~\ref{fig:b}.
   assert.match(text, /See (Fig\.|Figure) 1\.1\(b\)/);
   assert.match(text, /\(a\) One.*\(b\) Two.*Figure 1\.1/);
   await reopen();
+});
+const subs = () =>
+  ev(() => {
+    const o = [];
+    __app.view.state.doc.forEach((n) => {
+      if (n.type.name === 'figure') o.push([n.attrs.tc?.kind ?? '', n.attrs.images.map((i) => i.sub).join('|')]);
+    });
+    return o;
+  });
+await step('[SF10] with Track Changes on, captions typed with pauses and Tab are all kept', async () => {
+  await gridPaper();
+  await track();
+  await page.click('.subcap >> nth=3');
+  await type(' one ');
+  await W(900);
+  await type('two');
+  await W(900);
+  await type(' three');
+  await K('Tab');
+  await type('Empty');
+  await K('Control+s');
+  await type(' yet');
+  await K('Tab');
+  await type('!');
+  await K('Enter');
+  const s = await subs();
+  assert.equal(s.length, 2);
+  assert.equal(s[0][0], 'del');
+  assert.match(s[0][1], /Sleeve\|\|Core$/);
+  assert.match(s[1][1], /Sleeve one two three\|Empty yet\|Core!$/);
+  // A struck figure is not written in.
+  await page.click('.subcap >> nth=0');
+  assert.equal(await page.$('.subtext'), null);
+  await track(false);
+});
+await step(
+  '[SF11] a click leads from one caption to the next, Enter to the main one, and leaving the page keeps the words',
+  async () => {
+    await gridPaper();
+    await caret('Text before.');
+    await page.click('.subcap >> nth=0');
+    await type(' A');
+    await page.click('.subcap >> nth=1');
+    await type(' B');
+    await page.click('.cell >> nth=2');
+    await page.click('.subcap >> nth=5');
+    await type(' C');
+    await ev(() => dispatchEvent(new Event('pagehide')));
+    assert.match((await subs())[0][1], /^Drive unit A\|.*lines B\|.*\|Core C$/);
+    await K('Enter');
+    await type(' Main.');
+    assert.match((await body()).join(), /High-speed drives\. Main\./);
+    // The empty cell opens the picker although a caption was being written.
+    await page.click('.subcap >> nth=0');
+    await type('!');
+    await choose(() => page.click('.cell.empty'), await file('z.png'));
+    assert.ok((await of()).images[4].asset);
+    assert.match((await subs())[0][1], /^Drive unit A!/);
+  },
+);
+await step('[SF14] a click on a cell of a figure that ends its chapter stays in that chapter', async () => {
+  await ev(
+    async (src) => __app.open(new File([src], 'made-up.tex')),
+    String.raw`\documentclass{book}
+\begin{document}
+\title{T}\author{A}\maketitle
+\chapter{First}
+Text.
+\begin{figure}\figgrid{0.2\linewidth}\subfloat[{One}]{\includegraphics[width=0.32\linewidth]{figures/}}\hfil\subfloat[{Two}]{\includegraphics[width=0.32\linewidth]{figures/}}\caption{All}\end{figure}
+\chapter{Second}
+More.
+\end{document}`,
+  );
+  await W(300);
+  await ev(() => {
+    const v = __app.view;
+    let at = 0;
+    v.state.doc.forEach((n, q) => {
+      if (n.textContent === 'Text.') at = q + 2;
+    });
+    v.dispatch(v.state.tr.setSelection(window.TS.create(v.state.doc, at)));
+  });
+  await W(100);
+  await choose(() => page.click('.cell.empty >> nth=0'), await file('q.png'));
+  assert.ok(await page.isVisible('.fig'));
+  assert.ok((await of()).images[0].asset);
 });
 await done();

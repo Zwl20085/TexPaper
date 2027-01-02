@@ -991,13 +991,15 @@ interface Parts {
   images: (FigImage & { names: string[] })[];
   rest: string;
   grid: { cell: number; frame: boolean } | null;
+  /** One of the parts is no picture. */
+  odd: boolean;
   /** Parts of the page beside each other, each with a caption: figures of their own. */
   boxes: { body: string; width: number }[];
 }
 const namesIn = (s: string) =>
   [...s.matchAll(/\\label\s*\{([^}]*)\}/g)].map((m) => m[1]).filter((x) => !/^ix:\d+$/.test(x));
 function figureParts(body: string, full: number, one: boolean, wide: boolean, asset: (p: string) => string): Parts {
-  const out: Parts = { images: [], rest: '', grid: null, boxes: [] };
+  const out: Parts = { images: [], rest: '', grid: null, odd: false, boxes: [] };
   /** A length as a part of the figure's width; `own` is the width of the box around it. */
   const size = (s: string, own: number | null): number | null => {
     const w = /^\s*([\d.]*)\s*(\\\w+|in|cm|mm|pt)/.exec(s);
@@ -1026,13 +1028,29 @@ function figureParts(body: string, full: number, one: boolean, wide: boolean, as
       at = e;
       re.lastIndex = e;
     };
+    /** Lines that end inside a box begin no new row outside it. */
+    const boxed = (inner: string, width: number | null) => {
+      const k = out.images.length,
+        before = row;
+      row = false;
+      const left = walk(inner, width),
+        { br: _br, ...first } = out.images[k] ?? {};
+      if (out.images[k])
+        out.images[k] = { ...first, ...(before && k ? { br: true as const } : {}) } as Parts['images'][0];
+      row = before && !out.images[k];
+      return left;
+    };
     /** One sub-picture, with its caption and its names. */
     const piece = (inner: string, cap: string, width: number | null) => {
       const k = out.images.length,
         names = namesIn(cap + inner);
-      const left = walk(inner, width);
+      const left = boxed(inner, width);
       const im = out.images[k];
-      if (!im) return cap ? `${cap} ${left}` : left;
+      // A part that is no picture can only stay as it was written.
+      if (!im) {
+        out.odd = true;
+        return '';
+      }
       im.sub = subText(cap, true);
       im.names = names;
       return '';
@@ -1056,7 +1074,7 @@ function figureParts(body: string, full: number, one: boolean, wide: boolean, as
           from = /^\\invertedfrom\{([^}]*)\}/.exec(s.slice(e2));
         const width = (w && size(w[1], own)) ?? own ?? 1;
         out.images.push({
-          asset: path.trim() === 'figures/' ? '' : asset(path.trim()),
+          asset: /^figures\/(\.\w+)?$/.test(path.trim()) ? '' : asset(path.trim()),
           width: Math.max(0.05, Math.min(1, Math.round(width * 1000) / 1000)),
           sub: '',
           names: [],
@@ -1089,7 +1107,7 @@ function figureParts(body: string, full: number, one: boolean, wide: boolean, as
         go(next);
         if (m[1] === 'minipage' && (!c || !/^\\subcaption/.test(c[0]))) {
           if (c && /\\includegraphics/.test(inner)) out.boxes.push({ body: inner, width });
-          rest += walk(inner, width);
+          rest += boxed(inner, width);
           continue;
         }
         if (!c) {
@@ -1151,7 +1169,14 @@ function figureNode(
         .trim())
   )
     return null;
-  const { images: got, rest, grid, boxes } = figureParts(body, book ? BOOK.w : wide ? 516 : 252, single, wide, asset);
+  const {
+    images: got,
+    rest,
+    grid,
+    odd,
+    boxes,
+  } = figureParts(body, book ? BOOK.w : wide ? 516 : 252, single, wide, asset);
+  if (odd) return null;
   if (boxes.length > 1 && boxes.length === [...rest.matchAll(/\\caption(?![a-zA-Z])/g)].length)
     return boxes.flatMap((b) => figureNode(b.body, wide, labels, subs, asset, book, single, scale * b.width) ?? []);
   const cap = caption(rest, labels, 'fig');
@@ -1167,8 +1192,10 @@ function figureNode(
       if (got.length > 1 && i < 26) subs.set(l, letter(i));
     }
   });
+  // Empty cells need a grid. A file that went through an older version has lost it.
+  const cells = grid ?? (images.some((x) => !x.asset) ? { cell: 0.25, frame: false } : null);
   return N.figure.create(
-    { id: cap.id, wide, images, ...(grid && images.length > 1 ? grid : {}) },
+    { id: cap.id, wide, images, ...(cells && images.length > 1 ? cells : {}) },
     N.caption.create(null, cap.content),
   );
 }

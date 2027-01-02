@@ -2,7 +2,7 @@ import { gridOf, letter, rowsOf, sizeCell } from '../model/figures';
 import { WIDE } from '../latex/here';
 import { isBook } from '../model/layout';
 import type { Node as PMNode } from 'prosemirror-model';
-import { NodeSelection } from 'prosemirror-state';
+import { NodeSelection, TextSelection } from 'prosemirror-state';
 import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
 import type { Assets } from '../files/assets';
 import type { FigImage } from '../model/schema';
@@ -13,6 +13,9 @@ const el = (tag: string, cls = '') => {
   if (cls) e.className = cls;
   return e;
 };
+
+/** Puts a caption of (a), (b), … that is still being written into the paper. */
+export let keepCaption: () => void = () => {};
 
 export function nodeViews(
   assets: Assets,
@@ -60,6 +63,17 @@ export function nodeViews(
       return true;
     }
   }
+  interface Writing {
+    of: FigureView;
+    i: number;
+    keep(): void;
+    /** Closes the field and gives the figure to go on in. */
+    end(v?: string): FigureView;
+  }
+  const figureAt = new WeakMap<Node, FigureView>();
+  /** The caption of a picture that is being written. */
+  let writing: Writing | null = null;
+  keepCaption = () => writing?.keep();
   class FigureView implements NodeView {
     dom = el('figure', 'fig');
     pics = el('div', 'pics');
@@ -71,6 +85,7 @@ export function nodeViews(
     ) {
       this.pics.contentEditable = 'false';
       this.dom.append(this.pics, this.contentDOM);
+      figureAt.set(this.dom, this);
       this.draw();
     }
     draw() {
@@ -111,15 +126,16 @@ export function nodeViews(
         }
         if (many) {
           const s = el('div', 'subcap');
-          s.append(`(${letter(i)}) `);
-          for (const x of im.sub.split(/(\$[^$]+\$)/))
-            if (/^\$.+\$$/.test(x)) {
-              const m = el('span');
-              m.innerHTML = renderMath(x.slice(1, -1), false);
-              s.append(m);
-            } else s.append(x);
+          this.label(s, i);
           s.title = 'Click to write the caption of this picture';
-          s.addEventListener('click', () => this.write(i));
+          // Already at the press of the button: a field that closes on the way must not swallow the click.
+          s.addEventListener('mousedown', (e) => {
+            if (e.button || (e.target as Element).closest('.subtext')) return;
+            e.preventDefault();
+            const of = writing?.of,
+              to = writing?.end();
+            (of === this && to ? to : this).write(i);
+          });
           box.append(s);
         }
         const h = el('span', 'grip');
@@ -142,27 +158,43 @@ export function nodeViews(
         this.pics.append(m);
       }
     }
-    /** The caption of one picture is written where it stands. Enter ends it, Tab goes on to the next one. */
-    write(i: number) {
+    /** The letter and the caption below one picture. */
+    label(s: HTMLElement, i: number) {
+      s.replaceChildren(`(${letter(i)}) `);
+      for (const x of ((this.node.attrs.images as FigImage[])[i]?.sub ?? '').split(/(\$[^$]+\$)/))
+        if (/^\$.+\$$/.test(x)) {
+          const m = el('span');
+          m.innerHTML = renderMath(x.slice(1, -1), false);
+          s.append(m);
+        } else s.append(x);
+    }
+    /** The caption of one picture is written where it stands. Enter ends it, Tab goes on to the next one. `from` is a field that goes on here. */
+    write(i: number, from?: { text: string; a: number; b: number }) {
       const s = this.pics.querySelectorAll<HTMLElement>('.subcap')[i],
         was = (this.node.attrs.images as FigImage[])[i]?.sub;
-      if (!s || was === undefined || !this.view.editable || this.writing) return;
+      if (!s || was === undefined || !this.view.editable || writing || this.node.attrs.tc?.kind === 'del') return;
       const box = el('textarea', 'subtext') as HTMLTextAreaElement;
-      box.value = was;
+      box.value = from?.text ?? was;
       box.rows = 1;
       box.spellcheck = true;
       box.setAttribute('aria-label', `Caption of picture (${letter(i)})`);
       s.replaceChildren(`(${letter(i)}) `, box);
-      this.writing = true;
       let soon: ReturnType<typeof setTimeout> | undefined,
-        typing = false,
-        over = false;
-      const keep = (v = box.value) => {
+        typing = false;
+      const shut = () => {
+        clearTimeout(soon);
+        writing = null;
+        if (this.stale) this.draw();
+        else this.label(s, i);
+        this.stale = false;
+      };
+      /** Puts the text into the paper. With Track Changes on, the figure may be struck and a changed copy stand behind it: gives the one that counts. */
+      const put = (v = box.value): FigureView => {
         clearTimeout(soon);
         const p = this.getPos(),
           im = this.node.attrs.images as FigImage[],
           sub = v.replace(/\s+/g, ' ').trim();
-        if (p === undefined || !im[i] || im[i].sub === sub) return;
+        if (p === undefined || !im[i] || im[i].sub === sub) return this;
         this.view.dispatch(
           this.view.state.tr.setNodeAttribute(
             p,
@@ -170,15 +202,31 @@ export function nodeViews(
             im.map((x, k) => (k === i ? { ...x, sub } : x)),
           ),
         );
+        if (this.node.attrs.tc?.kind !== 'del') return this;
+        const d = this.view.state.doc,
+          at = this.getPos();
+        if (at === undefined) return this;
+        const near = [at + this.node.nodeSize, at - (d.resolve(at).nodeBefore?.nodeSize ?? 0)];
+        for (const q of near)
+          if (q !== at && d.nodeAt(q)?.type === this.node.type && d.nodeAt(q)!.attrs.images[i]?.sub === sub)
+            return figureAt.get(this.view.nodeDOM(q) as Node) ?? this;
+        return this;
       };
-      const end = (next = -1) => {
-        if (over) return;
-        over = true;
-        keep();
-        this.writing = false;
-        this.draw();
-        if (next >= 0) this.write(next);
+      const keep = () => {
+        const to = put();
+        if (to === this || writing !== me) return;
+        const go = { text: box.value, a: box.selectionStart, b: box.selectionEnd };
+        shut();
+        to.write(i, go);
       };
+      const end = (v?: string): FigureView => {
+        if (writing !== me) return this;
+        const to = put(v);
+        shut();
+        return to;
+      };
+      const me: Writing = { of: this, i, keep, end };
+      writing = me;
       box.addEventListener('compositionstart', () => {
         typing = true;
       });
@@ -188,31 +236,44 @@ export function nodeViews(
       box.addEventListener('input', () => {
         clearTimeout(soon);
         // A pause in writing saves, as it does in the text.
-        soon = setTimeout(() => !typing && keep(), 400);
+        const later = () => (typing ? (soon = setTimeout(later, 400)) : keep());
+        soon = setTimeout(later, 400);
       });
       box.addEventListener('keydown', (e) => {
         if (e.isComposing) return;
-        if (e.ctrlKey || e.metaKey) return keep();
-        const n = (this.node.attrs.images as FigImage[]).length;
-        if (e.key === 'Tab' && i + (e.shiftKey ? -1 : 1) in Array(n).fill(0)) {
+        if (e.ctrlKey || e.metaKey) {
+          if (e.key.toLowerCase() === 's') keep();
+          return;
+        }
+        const n = (this.node.attrs.images as FigImage[]).length,
+          next = i + (e.shiftKey ? -1 : 1);
+        if (e.key === 'Tab' && next >= 0 && next < n) {
           e.preventDefault();
-          end(i + (e.shiftKey ? -1 : 1));
+          end().write(next);
         } else if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape') {
           e.preventDefault();
-          if (e.key === 'Escape') {
-            keep(was);
-            box.value = was;
-          }
-          end();
-          this.view.focus();
+          end(e.key === 'Escape' ? was : undefined).toCaption();
         } else return;
         e.stopPropagation();
       });
       box.addEventListener('blur', () => end());
       box.focus();
-      box.setSelectionRange(was.length, was.length);
+      if (from) box.setSelectionRange(from.a, from.b);
+      else box.setSelectionRange(was.length, was.length);
     }
-    writing = false;
+    /** What is typed next goes into the caption of the whole, not to where the cursor was before. */
+    toCaption() {
+      const p = this.getPos();
+      if (p !== undefined)
+        this.view.dispatch(
+          this.view.state.tr.setSelection(
+            TextSelection.create(this.view.state.doc, p + 2 + this.node.firstChild!.content.size),
+          ),
+        );
+      this.view.focus();
+    }
+    /** Something else than the caption that is being written has changed. */
+    stale = false;
     resize(e: PointerEvent, i: number, box: HTMLElement, h: HTMLElement) {
       e.preventDefault();
       e.stopPropagation();
@@ -279,7 +340,19 @@ export function nodeViews(
         ch = (['images', 'wide', 'cell', 'frame'] as const).some((k) => n.attrs[k] !== old[k]);
       this.node = n;
       // While a caption is written here, its field stays. Ending it draws all of it again.
-      if (ch && !this.writing) this.draw();
+      if (!ch) return true;
+      if (writing?.of !== this) this.draw();
+      else {
+        const k = writing.i,
+          rest = (a: PMNode['attrs']) =>
+            JSON.stringify([
+              a.images.map((x: FigImage, j: number) => (j === k ? { ...x, sub: '' } : x)),
+              a.wide,
+              a.cell,
+              a.frame,
+            ]);
+        this.stale ||= rest(old) !== rest(n.attrs);
+      }
       return true;
     }
     stopEvent(e: Event) {

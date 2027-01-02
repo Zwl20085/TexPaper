@@ -1,4 +1,5 @@
 // Starts TexPaper in the page: loads the parts, and connects them with the window.
+import { keepCaption } from './editor/nodeviews';
 import { bookLog } from './pages/booklog';
 import 'prosemirror-view/style/prosemirror.css';
 import 'prosemirror-gapcursor/style/gapcursor.css';
@@ -182,13 +183,18 @@ addEventListener('drop', (e) => {
 });
 addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    keepCaption();
     rescue();
     void flush();
     void recorder.settle();
   }
 });
-addEventListener('pagehide', rescue);
+addEventListener('pagehide', () => {
+  keepCaption();
+  rescue();
+});
 addEventListener('beforeunload', (e) => {
+  keepCaption();
   rescue();
   if (!desk && unfinished()) e.preventDefault();
 });

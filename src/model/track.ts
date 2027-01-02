@@ -416,20 +416,30 @@ function keepEnds(tr: Transaction) {
         p = tr.mapping.slice(i).map(s.from, -1);
       if (tc && tr.doc.nodeAt(p)?.isTextblock && !tr.doc.nodeAt(p)!.attrs.tc) tr.setNodeAttribute(p, 'tc', tc);
     }
-    // Two paragraphs that become one by a deletion end where the second one ended, so a struck end of the first is gone.
-    if (s instanceof ReplaceStep && s.to > s.from && (!s.slice.size || !s.slice.content.firstChild!.isBlock)) {
+    // Paragraphs that become one by a deletion end where the last one ended, so a struck end of the first is gone.
+    // Up to the end of a list that is a step around nothing, with the first paragraph as it was.
+    const bare =
+      s instanceof ReplaceAroundStep &&
+      s.gapFrom === s.gapTo &&
+      s.slice.openStart === 1 &&
+      s.slice.content.childCount === 1;
+    if (
+      (s instanceof ReplaceStep || bare) &&
+      s.to > s.from &&
+      (bare || !s.slice.size || !s.slice.content.firstChild!.isBlock)
+    ) {
       const $a = tr.docs[i].resolve(s.from),
-        $b = tr.docs[i].resolve(s.to),
+        last = lastText(tr.docs[i], s.to),
         p = $a.depth ? tr.mapping.slice(i).map($a.before(), -1) : -1,
         n = p >= 0 ? tr.doc.nodeAt(p) : null;
       if (
-        !$a.sameParent($b) &&
+        last &&
+        last !== $a.parent &&
         ENDS.has($a.parent.type.name) &&
-        ENDS.has($b.parent.type.name) &&
         n?.type === $a.parent.type &&
         $a.parent.attrs.tc &&
         n.attrs.tc &&
-        !$b.parent.attrs.tc
+        !last.attrs.tc
       )
         tr.setNodeAttribute(p, 'tc', null);
     }
@@ -440,6 +450,13 @@ function keepEnds(tr: Transaction) {
     const p = tr.mapping.slice(i).map($a.before(), -1);
     if (tr.doc.nodeAt(p)?.attrs.tc) tr.setNodeAttribute(p, 'tc', null);
   }
+}
+/** The paragraph that `pos` is in, or the last one in front of it. */
+function lastText(doc: PMNode, pos: number): PMNode | null {
+  const $p = doc.resolve(pos);
+  let n: PMNode | null | undefined = $p.parent.isTextblock ? $p.parent : $p.nodeBefore;
+  while (n && !n.isTextblock) n = n.lastChild;
+  return n && ENDS.has(n.type.name) ? n : null;
 }
 /** A step that only takes away the border between two list items: the position of the paragraph before it, or -1. */
 function itemJoin(doc: PMNode, s: ReplaceStep): number {
@@ -650,7 +667,24 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
           ) {
             out.setNodeAttribute(a - above.nodeSize, 'tc', line.attrs.tc ?? null);
             out.delete(a, b);
-          } else strike(out, a, b);
+          } else {
+            strike(out, a, b);
+            // Everything up to a struck end is gone: the end of the first paragraph is the one that is left, and it must not join what follows.
+            const $s = before.resolve(s.from),
+              last = lastText(before, s.to),
+              q =
+                $s.parent.isTextblock && last && last !== $s.parent
+                  ? out.mapping.slice(n0).map(out.docs[n0].resolve(a).before(), -1)
+                  : -1,
+              first = q >= 0 ? out.doc.nodeAt(q) : null;
+            if (
+              first?.type === $s.parent.type &&
+              !$s.parent.attrs.tc &&
+              first.attrs.tc?.kind === 'del' &&
+              (last!.attrs.tc?.kind === 'del' || !before.resolve(s.to).parent.isTextblock)
+            )
+              out.setNodeAttribute(q, 'tc', null);
+          }
           const mm = out.mapping.slice(n0);
           at = mm.map(b, 1);
           caret = back(sel, s) ? mm.map(a, -1) : at;
@@ -714,11 +748,11 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
     const mi = all.getMirror(k);
     full.appendMap(m, mi === undefined ? undefined : undoMaps.length - 1 - mi);
   });
-  if (caret >= 0 && tr.selection.empty)
-    out.setSelection(
-      TextSelection.near(out.doc.resolve(Math.min(caret, out.doc.content.size)), back(sel, null) ? -1 : 1),
-    );
-  else if (tr.selectionSet || out.docChanged) {
+  if (caret >= 0 && tr.selection.empty) {
+    // In front of a paragraph that was struck from its beginning the cursor goes into it, not into the one before.
+    const $c = out.doc.resolve(Math.min(caret, out.doc.content.size));
+    out.setSelection(TextSelection.near($c, back(sel, null) && !$c.nodeAfter?.isTextblock ? -1 : 1));
+  } else if (tr.selectionSet || out.docChanged) {
     const h = Math.min(full.map(tr.selection.head, 1), out.doc.content.size);
     if (tr.selection instanceof NodeSelection) {
       const p = Math.min(full.map(tr.selection.from, 1), out.doc.content.size);

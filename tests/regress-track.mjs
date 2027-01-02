@@ -353,4 +353,25 @@ await step('[BK46] a word typed over several paragraphs stays in one piece', asy
   await all(true);
   assert.deepEqual(await body(), ['paragraph: AlNEWTEXT delta.', 'paragraph: End.']);
 });
+await step('[BK56] words typed in place of a struck beginning stand there, not in the paragraph before', async () => {
+  for (const over of [false, true]) {
+    await put([p('First one.'), p('Second one.'), p('Third one.')]);
+    await track(true);
+    await ev(() => {
+      const v = __app.view;
+      let a, b;
+      v.state.doc.descendants((n, q) => {
+        if (n.isTextblock && n.textContent === 'Second one.') a = q + 1;
+        if (n.isTextblock && n.textContent === 'Third one.') b = q + 7;
+      });
+      v.dispatch(v.state.tr.setSelection(TS.create(v.state.doc, a, b)));
+      v.focus();
+    });
+    if (!over) await K('Delete');
+    await type('New ');
+    await all(true);
+    await track(false);
+    assert.deepEqual((await body()).slice(-2), ['paragraph: First one.', 'paragraph: New one.'], `over: ${over}`);
+  }
+});
 await done();

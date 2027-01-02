@@ -1,4 +1,5 @@
 /** The Assist helpers, in a panel beside the paper. */
+import { isBook } from '../model/layout';
 import * as I from 'lucide';
 import { type Node as PMNode } from 'prosemirror-model';
 import { NodeSelection, TextSelection } from 'prosemirror-state';
@@ -10,7 +11,7 @@ import * as T from '../model/track';
 import { textDialog } from '../ui/dialogs';
 import { h, toast } from '../ui/dom';
 import { type Tab } from '../ui/ribbon';
-import { pageCount } from './building';
+import { lastOnly, pageCount } from './building';
 import { num, view } from './state';
 
 export const helper = h('aside', { class: 'helper', hidden: true, 'aria-label': 'Assist' });
@@ -91,12 +92,14 @@ const showLengths = () =>
       h(
         'p',
         { class: 'hint' },
-        `${l.total} words${pageCount ? `, ${pageCount} page${pageCount === 1 ? '' : 's'}` : ''}${j ? `. ${j.short}: ${j.free} pages${j.max ? `, up to ${j.max} with charges` : ''}, abstract ${j.abstract[0] ? `${j.abstract[0]} to ` : 'up to '}${j.abstract[1]} words` : ''}.`,
+        `${l.total} words${isBook(view.state.doc) ? ' in the whole book' : ''}${pageCount && !(isBook(view.state.doc) && lastOnly) ? `, ${pageCount} page${pageCount === 1 ? '' : 's'}` : ''}${j ? `. ${j.short}: ${j.free} pages${j.max ? `, up to ${j.max} with charges` : ''}, abstract ${j.abstract[0] ? `${j.abstract[0]} to ` : 'up to '}${j.abstract[1]} words` : ''}.`,
       ),
       h(
         'p',
         { class: 'hint' },
-        'Counted: title, abstract, sections and references. The bottom bar also counts the authors, the first-page footnote, the index terms and the biographies.',
+        isBook(view.state.doc)
+          ? 'Counted: title, chapters and references.'
+          : 'Counted: title, abstract, sections and references. The bottom bar also counts the authors, the first-page footnote, the index terms and the biographies.',
       ),
       ...l.parts.map((p) =>
         h(

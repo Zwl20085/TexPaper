@@ -1,10 +1,11 @@
 /** The menu of the right mouse button. */
+import { isBook } from '../model/layout';
 import * as I from 'lucide';
 import { Fragment, type Node as PMNode, Slice } from 'prosemirror-model';
 import { type Command, NodeSelection, TextSelection } from 'prosemirror-state';
 import { deleteColumn, deleteRow, isInTable, mergeCells, splitCell } from 'prosemirror-tables';
 import * as C from '../editor/commands';
-import { goTo } from '../editor/plugins';
+import { goTo, goToWork } from '../editor/plugins';
 import * as S from '../editor/spell';
 import { arrange, joinNext, letter, picsOf, removePic, splitPic } from '../model/figures';
 import * as Y from '../model/nomen';
@@ -18,7 +19,7 @@ import { editMath, editRaw, equation } from './equations';
 import { ARRANGE, copyRef, figure, invertPic, morePictures, swapPic, toCaption } from './figures';
 import { canvas } from './frame';
 import { caretPlace } from './keymenus';
-import { cite, xref } from './references';
+import { cite, refOf, xref } from './references';
 import { spellMenu } from './spelling';
 import { N, num, run, view } from './state';
 import { delRow, inNom, nomenclature } from './tables';
@@ -116,6 +117,36 @@ export function rightClick(e: MouseEvent) {
   )
     return;
   e.preventDefault();
+  // The lists that a book shows by itself are no places in the text.
+  const own = e.target instanceof Element && e.target.closest<HTMLElement>('.chrefs, .chnotes, .pnotes');
+  if (own) {
+    menuAt = canvas.scrollTop;
+    const t = e.target as Element,
+      r = refOf(t.closest<HTMLElement>('.bibitem')?.dataset.ref ?? ''),
+      at = num().notes?.[Number(t.closest<HTMLElement>('.pnote')?.dataset.i ?? -1)]?.pos,
+      n = at === undefined ? null : view.state.doc.nodeAt(at);
+    if (r)
+      contextMenu(
+        e.clientX,
+        e.clientY,
+        [
+          {
+            label: BOX.bibitem,
+            icon: I.Pencil,
+            run: () => void openBox({ kind: 'bibitem', pos: r.pos, node: r.node }),
+          },
+        ],
+        () => view.focus(),
+      );
+    else if (n)
+      contextMenu(
+        e.clientX,
+        e.clientY,
+        [{ label: BOX.footnote, icon: I.Pencil, run: () => void openBox({ kind: 'footnote', pos: at!, node: n }) }],
+        () => view.focus(),
+      );
+    return;
+  }
   const pic = e.target instanceof Element ? e.target.closest('.pic') : null;
   picAtMenu = pic ? [...pic.parentElement!.children].indexOf(pic) : -1;
   const s0 = view.state,
@@ -214,7 +245,8 @@ export function menuFor(): MenuItem[] {
       label: 'Go to what it points at',
       icon: I.CornerDownRight,
       run: () => {
-        const t = num().targets.get(node.type === N.citation ? node.attrs.ids[0] : node.attrs.target);
+        const t = num().targets.get(node.attrs.target);
+        if (node.type === N.citation && goToWork(view, sel.from, node.attrs.ids[0])) return;
         if (t) goTo(view, t.pos);
         else toast('What it points at was deleted.');
       },
@@ -257,7 +289,7 @@ export function menuFor(): MenuItem[] {
             run: () => void copyRef(),
           },
           tab && { label: 'Turn into nomenclature', icon: I.BookA, run: nomenclature },
-          {
+          !isBook(s.doc) && {
             label: 'Span two columns',
             checked: !!(tab ?? fig)!.node.attrs.wide,
             run: toggleAttr('wide', N.table_block, N.figure),

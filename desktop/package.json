@@ -1,7 +1,7 @@
 {
   "name": "texpaper",
   "productName": "TexPaper",
-  "version": "0.3.11",
+  "version": "0.3.12",
   "description": "TexPaper, an editor for IEEE Transactions papers",
   "author": "Zwl20085",
   "license": "AGPL-3.0-or-later",

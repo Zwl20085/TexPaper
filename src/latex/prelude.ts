@@ -3,6 +3,7 @@ import { GLYPHS } from './chars';
 import { pageText, slim, type Layout } from '../model/layout';
 import { FLOATS, HERE } from './here';
 import { bookClass, BOOK_PRELUDE } from './book';
+import { shims } from './shims';
 
 const R = String.raw;
 /** With an author line, odd and even pages differ; IEEEtran prints it only in two-sided papers. */
@@ -251,6 +252,8 @@ export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) =
     .map((p) => `\\usepackage{${p}}\n`)
     .join('');
   const compat = Object.entries(COMPAT)
+    // siunitx has an \ang of its own, and stops when there is one already.
+    .filter(([k]) => k !== 'ang' || !/\{[^}]*siunitx/.test(pre))
     .filter(([k, v]) => v && new RegExp(`\\\\${k}(?![a-zA-Z])`).test(body))
     .map(([k, v]) => `\\providecommand{\\${k}}{${v}}\n`)
     .join('');
@@ -278,6 +281,7 @@ export function prelude(doc: PMNode, l: Layout, body: string, esc: (s: string) =
     (Object.keys(extra).length
       ? `% paper-editor: ${JSON.stringify(extra).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n`
       : '') +
+    shims(pre) +
     (pre ? `% --- custom preamble ---\n${pre}\n% --- end custom preamble ---\n` : '') +
     (l.floats === 'here' && FLOATS.test(body + pre) ? HERE + '\n' : '') +
     '% Fixed metadata, so equal sources give byte-identical PDFs.\n\\pdfinfoomitdate=1\n\\pdfsuppressptexinfo=-1\n\\pdftrailerid{}\n\\setcounter{topnumber}{4}\n\\setcounter{totalnumber}{6}\n\\setcounter{dbltopnumber}{3}\n'

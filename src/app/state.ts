@@ -30,9 +30,11 @@ export const app = {
   made: null as Made | null,
   /** A jump from the pages of the whole book leaves them as they are; typing builds the chapter again. */
   fromPages: false as boolean,
+  /** Another chapter is on screen, and the finished pages have not followed yet. */ behind: false as boolean,
   savedAt: 0,
   rev: '',
   engine: null as Engine | null,
   /** The page each part of the book starts on, from the last time the whole book was built. */
   bookPages: [] as number[],
+  /** The numbers LaTeX gave to labels in LaTeX code, from the same build. */ labels: new Map<string, string>(),
 };

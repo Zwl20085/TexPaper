@@ -10,8 +10,9 @@ import { toast } from '../ui/dom';
 import { contextMenu } from '../ui/menu';
 import { narrow, touch } from '../ui/phone';
 import { aloneBtn, buildInfo, flip } from './bars';
-import { clickOnPage, openOnPage } from './boxes';
-import { build, schedule, showProblem } from './building';
+import { clickOnPage, openBox, openOnPage } from './boxes';
+import { refOf } from './references';
+import { build, lastOnly, schedule, showProblem } from './building';
 import { menuFor, setPicAtMenu } from './contextmenu';
 import { picNow } from './figures';
 import { canvas, page, pdfHost, zoomLab } from './frame';
@@ -19,7 +20,7 @@ import { locate, seek } from './locating';
 import { ribbon } from './ribbon';
 import { save } from './saving';
 import { spellMenu } from './spelling';
-import { app, view } from './state';
+import { app, num, view } from './state';
 import { drawOutline } from './storing';
 import { toggleTracking } from './tracking';
 import { voice } from './voice';
@@ -80,8 +81,20 @@ export async function showPages() {
       view: () => view,
       open: openOnPage,
       click: clickOnPage,
+      ref: (from, no) => {
+        const r = refOf(num().refs?.find((x) => x.from === from)?.ids[no - 1] ?? '');
+        if (r) void openBox({ kind: 'bibitem', pos: r.pos, node: r.node });
+      },
       menu: menuOnPage,
       alone: () => alone,
+      move: (tr) => {
+        app.fromPages = !lastOnly;
+        try {
+          view.dispatch(tr);
+        } finally {
+          app.fromPages = false;
+        }
+      },
     });
     pdf.watch(
       () => voice.listening,
@@ -90,6 +103,12 @@ export async function showPages() {
     if (alone) pdf.zoom = pageZoom;
   }
   await pdf.show(build.pdf, app.made ?? undefined);
+  followText();
+}
+
+/** The finished pages go to the chapter that is on screen, as soon as they have it. */
+export function followText() {
+  if (app.behind && pages && inPane() && (alone || pages.reveal(view.state.selection.head))) app.behind = false;
 }
 
 /** Revising on the finished page: the editor goes out of sight but still does all the work, so undo, Track Changes and saving are the same. */

@@ -1,9 +1,12 @@
 /** The backup file and the version history. */
 import { type Node as PMNode } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
+import { EditorState, TextSelection } from 'prosemirror-state';
+import { isBook } from '../model/book';
+import { placeIn, placeNow } from './chapters';
 import { EditorView } from 'prosemirror-view';
 import { nodeViews } from '../editor/nodeviews';
 import { numbering } from '../editor/plugins';
+import { holdAt, topOf } from '../editor/steady';
 import { known, sameTitle } from '../files/academic';
 import { Assets } from '../files/assets';
 import { allLines, type Backup, type Point, readBackup, Recorder, thin } from '../files/backup';
@@ -16,6 +19,7 @@ import { listDialog } from '../ui/dialogs';
 import { h, modal, plain, primary, toast } from '../ui/dom';
 import { historyDialog, tidyDialog } from '../ui/tidy';
 import { backInfo } from './bars';
+import { renew } from './building';
 import { editMath, editRaw } from './equations';
 import { canvas } from './frame';
 import { leave, openPaper, setPaper, wipe } from './papers';
@@ -397,8 +401,12 @@ export async function versions(file?: File) {
       const a = box.get(n);
       if (a && !assets.get(n)) assets.put(a);
     }
+    const place = placeNow();
     let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, d.content);
     for (const [k, x] of Object.entries(d.attrs)) if (k !== 'voice') tr = tr.setDocAttribute(k, x);
+    // Without this the cursor is behind the last word, and a book shows the page with the authors.
+    if (isBook(tr.doc))
+      tr = tr.setSelection(TextSelection.near(tr.doc.resolve((place && placeIn(tr.doc, place)) ?? 1)));
     /* Recordings made since then stay. */ view.dispatch(tr.setMeta('untracked', true));
     view.setProps({
       nodeViews: nodeViews(
@@ -408,6 +416,10 @@ export async function versions(file?: File) {
       ),
     });
     canvas.scrollTop = 0;
+    if (isBook(d)) {
+      holdAt(view, () => topOf(view, view.state.selection.head), canvas.clientHeight * 0.35);
+      renew();
+    }
     toast(`Back to ${clock(v.t)}. Undo returns to where you were.`, 7000);
   } else if (await leave()) {
     const used = heldAssets(d);

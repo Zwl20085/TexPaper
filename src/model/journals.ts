@@ -1,4 +1,4 @@
-import type { Node as PMNode } from 'prosemirror-model';
+import { Fragment, type Node as PMNode } from 'prosemirror-model';
 import { blankDoc, newId, schema } from './schema';
 import { isBlankNomen, makeNomen } from './nomen';
 import { DEFAULT_LAYOUT, layoutOf, slim, type Layout } from './layout';
@@ -150,6 +150,27 @@ export const journalLayout = (l: Layout, j: Journal): Partial<Layout> =>
   slim({ ...l, journal: j.id, look: j.look, pageNum: j.pageNum });
 
 export const headerName = (j: Journal) => j.name.toUpperCase();
+/** What a new paper says in its first-page footnote until the author writes there. */
+const DATES =
+    'Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)',
+  PLACE = 'The authors are with the Department, University, City, Country (e-mail: author@example.com).';
+/** One of those lines just as it came: plain words, no change recorded on them. A book does not print it. */
+export const isPlaceholder = (p: PMNode) =>
+  p.type.name === 'paragraph' &&
+  p.childCount === 1 &&
+  p.firstChild!.isText &&
+  !p.firstChild!.marks.length &&
+  (p.textContent === DATES || p.textContent === PLACE) &&
+  p.hasMarkup(p.type);
+/** For a paper that becomes a book. Only that step takes them away, where Undo brings them back; opening a book changes nothing. */
+export function withoutPlaceholder(doc: PMNode): PMNode {
+  const foot = doc.child(2),
+    kept = foot.children.filter((p) => !isPlaceholder(p));
+  if (kept.length === foot.childCount) return doc;
+  return doc.copy(
+    doc.content.replaceChild(2, foot.copy(Fragment.from(kept.length ? kept : schema.nodes.paragraph.create()))),
+  );
+}
 export function journalPaper(j: Journal): PMNode {
   const N = schema.nodes,
     b = blankDoc(),
@@ -159,17 +180,7 @@ export function journalPaper(j: Journal): PMNode {
   const kids: PMNode[] = [
     b.child(0),
     b.child(1),
-    N.thanks.create(
-      null,
-      j.blind
-        ? p()
-        : [
-            p(
-              'Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)',
-            ),
-            p('The authors are with the Department, University, City, Country (e-mail: author@example.com).'),
-          ],
-    ),
+    N.thanks.create(null, j.blind ? p() : [p(DATES), p(PLACE)]),
     b.child(3),
     b.child(4),
   ];

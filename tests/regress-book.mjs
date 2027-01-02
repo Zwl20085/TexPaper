@@ -161,7 +161,7 @@ await step('[a96] an index term that starts with ! is not lost without a word', 
   await W(300);
   if (await page.$('dialog[open]')) return;
   await whole();
-  assert.match(await ev(() => __app.build.tex), /\\item sub\\ixpages/);
+  assert.match(await ev(() => __app.build.tex), /\\item (\\pageno\{index@\})?sub\\ixpages/);
 });
 await step('[a100] Build all pages is not replaced by the chapter that was just typed in', async () => {
   await book();
@@ -215,9 +215,9 @@ await step('[a105] a double-click in the whole book keeps the whole book in the 
   await W(500);
   const n = await q.locator('.pdfpage').count();
   assert.ok(n > 2, `${n} pages`);
-  await q.evaluate(() => document.querySelectorAll('.pdfpage')[4]?.scrollIntoView());
+  await q.evaluate(() => document.querySelectorAll('.pdfpage')[5]?.scrollIntoView());
   await W(400);
-  const c = await q.locator('.pdfpage').nth(4).boundingBox();
+  const c = await q.locator('.pdfpage').nth(5).boundingBox();
   for (let f = 0.1; f < 0.45; f += 0.02) {
     await q.mouse.dblclick(c.x + c.width * 0.32, c.y + c.height * f);
     await W(100);
@@ -512,6 +512,20 @@ await step('[BK11] a long footnote that goes to the next page leaves no big gap 
       return ((m.top - d.top) / d.width) * 612;
     });
     assert.ok(y < 800 || y < 808 + 108 + 40, `${n}: the mark stands at ${y - 808} of page 2`);
+  }
+});
+await step('[BK23] many long footnotes on a page do not run over the next page', async () => {
+  for (const [a, b] of [
+    [15, 15],
+    [8, 20],
+    [3, 9],
+  ]) {
+    await put(
+      Array.from({ length: 10 }, () => p(WORDS.repeat(a), fn(WORDS.repeat(b)))),
+      LOOK,
+    );
+    await W(700);
+    await together(10);
   }
 });
 await step('[BK3] the pane Navigation shows the title of a book and goes to it', async () => {

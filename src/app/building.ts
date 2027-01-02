@@ -17,7 +17,7 @@ import { unclosed } from './equations';
 import { checkInfo } from './pagesetup';
 import { paperNo } from './papers';
 import { app, assets, num, view } from './state';
-import { inPane, pages, pdf, second, showPages, view$ } from './views';
+import { followText, inPane, pages, pdf, second, showPages, view$ } from './views';
 
 export let build: BuildResult | null = null;
 let lines: [number, number][] = [];
@@ -61,6 +61,7 @@ async function compileChapter() {
     mine = paperNo,
     t = toLatex(doc, {
       only: { from: s.from, to: s.to, page: app.bookPages[at] },
+      labels: app.labels,
       final: scope.final,
       skip: new Set([...skipped.keys()].flatMap((n) => where.get(n) ?? [])),
     });
@@ -101,6 +102,13 @@ export function schedule(ms = 450) {
   buildT = setTimeout(() => void compile(false, false), ms);
 }
 
+/** The pages on screen no longer belong to the text, as after going back to an older version: they are made again. */
+export function renew() {
+  build = null;
+  app.behind = true;
+  schedule(50);
+}
+
 export const skipped = new Map<PMNode, string>();
 let lastPre = '';
 export let lastOnly = false;
@@ -109,6 +117,7 @@ const readPages = (doc: PMNode, log: string) => {
   const p = [...log.matchAll(/TEXPAPER \d+ (\d+)/g)].map((m) => Number(m[1]));
   if (p.length === sections(doc).filter((s) => s.kind === 'part' || s.kind === 'chapter').length)
     app.bookPages = [1, ...p];
+  for (const m of log.matchAll(/TLABEL \{([^{}]*)\} (\S+)/g)) app.labels.set(m[2], m[1]);
 };
 
 /** Which sheets each part of a book is printed on, as the whole build reports it. */
@@ -157,7 +166,24 @@ export async function compileAll(): Promise<BuildResult | null> {
   }
 }
 
+/** What the status line said last about a finished build. */
+let said: { no: number; text: string; bad: boolean } | null = null;
+let busy = 0;
+/** A build that was overtaken says nothing. When no other one runs, the line must not go on saying “Building…”. */
 async function compile(all = false, calm = true): Promise<BuildResult | null> {
+  busy++;
+  try {
+    return await compileNow(all, calm);
+  } finally {
+    if (!--busy && /^(Building…|Updating contents)/.test(buildInfo.textContent ?? '')) {
+      const s = said?.no === paperNo ? said : null;
+      buildInfo.textContent = s?.text ?? '';
+      buildInfo.classList.toggle('bad', !!s?.bad);
+    }
+  }
+}
+
+async function compileNow(all: boolean, calm: boolean): Promise<BuildResult | null> {
   const turn = ++started;
   app.engine ??= new Engine();
   const quick = live() && !all && !calm;
@@ -182,6 +208,7 @@ async function compile(all = false, calm = true): Promise<BuildResult | null> {
         : undefined;
   const opts = () => ({
     only,
+    labels: app.labels,
     trace: isBook(doc) && !only,
     skip: new Set([...skipped.keys()].map((n) => at.get(n)!)),
     final: isFinal(doc),
@@ -190,6 +217,7 @@ async function compile(all = false, calm = true): Promise<BuildResult | null> {
   let t = toLatex(doc, opts());
   if (build?.pdf && build.tex === t.tex && !needFig() && (quick || !build.quick)) {
     shown = turn;
+    followText();
     return build;
   }
   const own = wholeBook() && !all,
@@ -225,6 +253,8 @@ async function compile(all = false, calm = true): Promise<BuildResult | null> {
     if (own && live() && view.state.doc !== doc) return null; // typed on meanwhile: the next rest builds it again
     if (turn < shown) return r; // a newer one is on the screen already
     shown = turn;
+    // One chapter in place of the book, or the other way round: the page somebody was on is another one now.
+    if (isBook(doc) && (all || lastOnly !== !!only)) app.behind = true;
     lastOnly = !!only;
     if (only && !app.bookPages.length) {
       clearTimeout(countT);
@@ -275,6 +305,7 @@ async function compile(all = false, calm = true): Promise<BuildResult | null> {
                   : wide
                     ? `Too wide for its column by ${Math.round(wide.pt)} pt: click to see it`
                     : `${pages}${only ? ' in this chapter' : ''} · built in ${(r.ms / 1000).toFixed(1)} s`;
+    said = { no: paperNo, text: buildInfo.textContent, bad: buildInfo.classList.contains('bad') };
     buildInfo.title = buildInfo.classList.contains('bad') ? 'Click to go to the problem' : 'Click for the LaTeX log';
     onBuilt();
     return r;

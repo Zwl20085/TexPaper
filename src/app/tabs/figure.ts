@@ -1,4 +1,5 @@
 /** The Figure tab of the ribbon. */
+import { isBook } from '../../model/layout';
 import * as I from 'lucide';
 import * as C from '../../editor/commands';
 import { arrange, arrangedAs, removePic, sameHeight } from '../../model/figures';
@@ -62,6 +63,7 @@ export const figureTab = (): Tab => ({
       items: [
         {
           label: 'Span two columns',
+          when: (s) => !isBook(s.doc),
           big: true,
           icon: I.StretchHorizontal,
           active: attrOf('wide', N.figure),

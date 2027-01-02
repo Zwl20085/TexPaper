@@ -410,7 +410,7 @@ export async function infoDialog(attrs: Record<string, string>): Promise<Record<
   return out;
 }
 /** Word's Paragraph dialog, with the settings that matter in a paper. Empty means the journal's own format. */
-export async function paraDialog(p: ParaFormat): Promise<ParaFormat | null> {
+export async function paraDialog(p: ParaFormat, own = 'journal'): Promise<ParaFormat | null> {
   let out: ParaFormat | null = null;
   await modal('Paragraph', (close) => {
     const sel = (label: string, v: string, o: [string, string][]) => {
@@ -424,13 +424,13 @@ export async function paraDialog(p: ParaFormat): Promise<ParaFormat | null> {
     };
     const exact = !!p.line && /pt$/.test(p.line);
     const al = sel('Alignment', p.align ?? '', [
-      ['', 'Justified (journal)'],
+      ['', `Justified (${own})`],
       ['left', 'Left'],
       ['center', 'Centered'],
       ['right', 'Right'],
     ]);
     const ln = sel('Line spacing', exact ? 'exact' : (p.line ?? ''), [
-      ['', 'Single (journal)'],
+      ['', `Single (${own})`],
       ['1.15', '1.15'],
       ['1.5', '1.5 lines'],
       ['2', 'Double'],
@@ -447,7 +447,7 @@ export async function paraDialog(p: ParaFormat): Promise<ParaFormat | null> {
     };
     const before = pt('Before', p.before, '0'),
       after = pt('After', p.after, '0'),
-      ind = pt('First line indent', p.indent, 'journal');
+      ind = pt('First line indent', p.indent, own);
     const n = (i: HTMLInputElement) => {
       const v = parseFloat(i.value);
       return Number.isFinite(v) ? Math.min(200, Math.max(0, v)) : null;
@@ -460,10 +460,14 @@ export async function paraDialog(p: ParaFormat): Promise<ParaFormat | null> {
         after.row,
         ln.row,
         at.row,
-        h('p', { class: 'hint' }, 'IEEE sets these for you. Leave a field empty to keep the journal’s value.'),
+        h(
+          'p',
+          { class: 'hint' },
+          `${own === 'book' ? 'The book style' : 'IEEE'} sets these for you. Leave a field empty to keep the ${own}’s value.`,
+        ),
       ],
       actions: [
-        plain('Journal format', () => {
+        plain(own === 'book' ? 'Book format' : 'Journal format', () => {
           out = { align: null, line: null, before: null, after: null, indent: null };
           close();
         }),

@@ -15,7 +15,9 @@ import {
 } from '../model/numbering';
 import { isFinal, leftOut } from '../model/final';
 import { COPY, schema, newId } from '../model/schema';
-import { chapterLists } from './bookview';
+import { isBook } from '../model/layout';
+import { chapterKey, chapterLists, isWhole } from './bookview';
+import { holdAt } from './steady';
 import { decimalPads, layoutTable } from '../latex/tableLayout';
 
 interface NumState {
@@ -66,7 +68,10 @@ function build(doc: PMNode, num: Numbering, st: ReturnType<typeof structure>): D
         node(pos, n, { style: `--n:"${book ? (num.targets.get(n.attrs.id)?.num ?? '') : ++fig}"` });
         return true;
       case 'table_block':
-        node(pos, n, { 'data-num': num.targets.get(n.attrs.id)?.num ?? '' });
+        {
+          const no = num.targets.get(n.attrs.id)?.num ?? '';
+          node(pos, n, book ? { 'data-num': no, style: `--n:"${no}"` } : { 'data-num': no });
+        }
         return true;
       case 'equation':
         node(pos, n, { 'data-num': n.attrs.numbered ? `(${num.targets.get(n.attrs.id)?.num ?? '?'})` : '' });
@@ -169,6 +174,8 @@ const bibKeys = (doc: PMNode) => {
 /** Cutting a whole section must not leave its empty, still numbered heading behind. */
 function leftover(trs: readonly Transaction[], old: EditorState, state: EditorState): number {
   const { $from, $to, empty } = old.selection;
+  // A chapter that is on screen alone stays, empty: what is typed next would else go to the one before it.
+  if (isBook(state.doc) && !isWhole(old) && $from.parent.attrs.level === 1) return -1;
   if (empty || $from.sameParent($to) || $from.parent.type.name !== 'heading' || $from.parentOffset) return -1;
   const $p = state.doc.resolve(
     Math.min(
@@ -365,10 +372,10 @@ export const find = new Plugin<FindState>({
 /** Click on a citation or cross-reference with Ctrl/Cmd to jump to what it points at. */
 export const jump = new Plugin({
   props: {
-    handleClickOn(view, _p, node, _np, e) {
+    handleClickOn(view, _p, node, np, e) {
       if (!(e.ctrlKey || e.metaKey)) return false;
-      const id =
-        node.type.name === 'crossref' ? node.attrs.target : node.type.name === 'citation' ? node.attrs.ids[0] : null;
+      if (node.type.name === 'citation') return goToWork(view, np, node.attrs.ids[0]);
+      const id = node.type.name === 'crossref' ? node.attrs.target : null;
       const t = id && numberingKey.getState(view.state)!.num.targets.get(id);
       if (!t) return false;
       goTo(view, t.pos);
@@ -383,8 +390,37 @@ export function goTo(view: EditorView, pos: number) {
     ? NodeSelection.create(view.state.doc, pos)
     : TextSelection.near(view.state.doc.resolve(Math.min(pos + 1, view.state.doc.content.size)));
   view.dispatch(view.state.tr.setSelection(sel));
-  (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView?.({ block: 'center' });
+  const dom = view.nodeDOM(pos);
+  if (dom instanceof Element) bring(view, dom);
   view.focus();
+}
+/** Into the middle of the window. */
+function bring(view: EditorView, el: Element) {
+  el.scrollIntoView({ block: 'center' });
+  const box = view.dom.closest('.canvas');
+  if (!box || !chapterKey.getState(view.state)?.flow) return;
+  const room = box.clientHeight - el.getBoundingClientRect().height;
+  holdAt(view, () => (el.isConnected ? el.getBoundingClientRect().top : null), Math.max(20, room / 2));
+}
+/** What a citation points at. In a book that is the list of its own chapter; the list of all works has no numbers. The cursor stays at the citation. */
+export function goToWork(view: EditorView, pos: number, id: string) {
+  const { num } = numberingKey.getState(view.state)!,
+    t = num.targets.get(id);
+  if (!t) return false;
+  const from = num.refs?.filter((r) => r.from <= pos).at(-1)?.from,
+    el =
+      from === undefined
+        ? undefined
+        : [...view.dom.querySelectorAll<HTMLElement>(`.chrefs[data-from="${from}"] .bibitem`)].find(
+            (x) => x.dataset.ref === id,
+          );
+  if (!el) goTo(view, t.pos);
+  else {
+    bring(view, el);
+    el.classList.add('found');
+    setTimeout(() => el.classList.remove('found'), 2500);
+  }
+  return true;
 }
 export const isFront = (s: EditorState) => s.selection.$from.depth >= 1 && s.selection.$from.index(0) < 5;
 

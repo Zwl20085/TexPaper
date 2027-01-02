@@ -13,6 +13,7 @@ export interface Target {
   app?: boolean;
   /** Heading ids from the section down, for composite numbers in Word. */ path?: string[];
   /** Inside a block of LaTeX code. */ raw?: boolean;
+  /** A section without a number: its title stands in place of one. */ named?: boolean;
   /** The word before the number, where it differs from a paper's. */ word?: string;
 }
 export interface Numbering {
@@ -57,16 +58,25 @@ export const alpha = (x: number) => String.fromCharCode(65 + ((x - 1) % 26)).rep
 export function rawFloats(src: string): { kind: 'fig' | 'tab' | 'alg'; labels: string[]; text: string }[] {
   if (!src.includes('\\caption')) return [];
   const t = src.replace(/(^|[^\\])%.*$/gm, '$1');
-  return [...t.matchAll(/\\begin\{(figure|table|algorithm)\*?\}([\s\S]*?)\\end\{\1\*?\}/g)].flatMap((m) => {
+  return [...t.matchAll(/\\begin\{(figure|table|algorithm|longtable)\*?\}([\s\S]*?)\\end\{\1\*?\}/g)].flatMap((m) => {
     // A label belongs to the caption before it; one that comes too early goes to the first.
     const [head, ...parts] = m[2].split(/\\caption(?![a-zA-Z*])/),
       labels = (x: string) => [...x.matchAll(/\\label\s*\{([^}]*)\}/g)].map((l) => l[1]);
     return parts.map((x, i) => ({
-      kind: ({ figure: 'fig', table: 'tab', algorithm: 'alg' } as const)[m[1] as 'figure'],
+      kind: ({ figure: 'fig', table: 'tab', longtable: 'tab', algorithm: 'alg' } as const)[m[1] as 'figure'],
       labels: [...(i ? [] : labels(head)), ...labels(x)],
       text: /^\s*(?:\[[^\]]*\])?\s*\{([^{}]*)/.exec(x)?.[1] ?? '',
     }));
   });
+}
+
+/** The other labels in a block of LaTeX code: theorems, examples, equations. Only LaTeX knows their numbers, so the editor shows the name. */
+export function rawLabels(src: string): string[] {
+  if (!src.includes('\\label')) return [];
+  const has = new Set(rawFloats(src).flatMap((f) => f.labels));
+  return [...src.replace(/(^|[^\\])%.*$/gm, '$1').matchAll(/\\label\s*\{([^}]*)\}/g)]
+    .map((m) => m[1])
+    .filter((l) => !has.has(l) && !/^ix:\d+$/.test(l));
 }
 
 /** Numbers everything the way IEEEtran does. Shared by the editor and the Word export. With `final`, deleted parts are not counted. */
@@ -152,6 +162,7 @@ export function computeNumbering(doc: PMNode, final = false): Numbering {
           sig.push(f.kind + num);
           for (const id of f.labels) put(id, { kind: f.kind, num, pos, text: f.text, raw: true });
         }
+        for (const id of rawLabels(n.attrs.latex)) put(id, { kind: 'sec', num: id, pos, text: id, raw: true });
         return false;
       case 'equation':
         if (n.attrs.numbered) put(n.attrs.id, { kind: 'eq', num: String(++eq), pos, text: n.attrs.latex });
@@ -206,7 +217,7 @@ export function citeText(ids: string[], targets: Map<string, Target>): string {
 export function refText(target: Target | undefined, bare: boolean): string {
   if (!target) return '??';
   if (target.kind === 'eq') return bare ? target.num : `(${target.num})`;
-  if (bare) return target.num;
+  if (bare || (target.raw && target.kind === 'sec')) return target.num;
   if (target.word) return `${target.word} ${target.num}`;
   return (
     { fig: 'Fig. ', tab: 'Table ', sec: target.app ? 'Appendix ' : 'Section ', cite: '', alg: 'Algorithm ' }[
@@ -227,8 +238,14 @@ export function isContinuation(prev: PMNode | null | undefined, n: PMNode): bool
 /** The empty paragraph right before the reference list is the place to go on typing. It is not printed; every other empty line is. */
 export const isSpare = (doc: PMNode, i: number): boolean => {
   const n = doc.child(i);
+  const next = doc.maybeChild(i + 1);
+  if (n.type.name !== 'paragraph' || n.content.size || n.attrs.tc) return false;
+  if (!isBook(doc)) return next?.type.name === 'bibliography';
+  // In a book, the line behind an equation, a table or a figure at the end of any chapter.
   return (
-    n.type.name === 'paragraph' && !n.content.size && !n.attrs.tc && doc.maybeChild(i + 1)?.type.name === 'bibliography'
+    (next?.type.name === 'bibliography' || (next?.type.name === 'heading' && next.attrs.level === 1)) &&
+    i > 0 &&
+    !doc.child(i - 1).isTextblock
   );
 };
 

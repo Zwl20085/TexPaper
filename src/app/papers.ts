@@ -33,6 +33,7 @@ import { h, modal, plain, primary, toast } from '../ui/dom';
 import { closeFileScreen, fileScreen } from '../ui/filescreen';
 import { nameBox } from './bars';
 import { buildT, pageCount, skipped } from './building';
+import { keepPlace, toPlace } from './chapters';
 import { newState } from './editor';
 import { editMath, editRaw } from './equations';
 import { canvas, saved, words } from './frame';
@@ -47,7 +48,11 @@ import { voice } from './voice';
 
 export async function setPaper(doc: PMNode, id: string, name: string, stored = '') {
   if (app.paperId !== id) voice.stop();
-  if (app.paperId !== id) app.bookPages = [];
+  if (app.paperId !== id) {
+    app.bookPages = [];
+    app.labels.clear();
+  }
+  keepPlace();
   if (app.paperId && app.paperId !== id) await recorder.settle();
   app.paperId = id;
   pages?.reset();
@@ -61,6 +66,7 @@ export async function setPaper(doc: PMNode, id: string, name: string, stored = '
   view.updateState(newState(doc));
   recorder.open(id, name, view.state.doc);
   canvas.scrollTop = 0;
+  toPlace(id);
   afterDoc();
   openNow(id);
   void reopened(id);

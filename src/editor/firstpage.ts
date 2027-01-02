@@ -1,3 +1,4 @@
+import { isPlaceholder } from '../model/journals';
 import type { Node as PMNode, ResolvedPos } from 'prosemirror-model';
 import { Plugin, PluginKey, TextSelection, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
@@ -19,6 +20,17 @@ const posOf = (doc: PMNode, child: number) => {
   let p = 0;
   for (let i = 0; i < child; i++) p += doc.child(i).nodeSize;
   return p;
+};
+/** The words a journal paper begins with say nothing in a book: they stand there in grey, and are not printed. */
+const placeholders = (doc: PMNode): Decoration[] => {
+  const d: Decoration[] = [],
+    at = posOf(doc, 2) + 1;
+  if (isBook(doc))
+    doc.child(2).forEach((p, o) => {
+      if (isPlaceholder(p))
+        d.push(Decoration.node(at + o, at + o + p.nodeSize, { class: 'noprint', title: 'An example, not printed' }));
+    });
+  return d;
 };
 const make = () => {
   const d = document.createElement('div');
@@ -289,6 +301,7 @@ export const firstPage = new Plugin<number>({
           key: 'fp',
           ignoreSelection: true,
         }),
+        ...placeholders(s.doc),
       ]),
   },
   view: (v) => new Foot(v),

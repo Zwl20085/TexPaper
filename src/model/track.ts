@@ -416,6 +416,23 @@ function keepEnds(tr: Transaction) {
         p = tr.mapping.slice(i).map(s.from, -1);
       if (tc && tr.doc.nodeAt(p)?.isTextblock && !tr.doc.nodeAt(p)!.attrs.tc) tr.setNodeAttribute(p, 'tc', tc);
     }
+    // Two paragraphs that become one by a deletion end where the second one ended, so a struck end of the first is gone.
+    if (s instanceof ReplaceStep && s.to > s.from && (!s.slice.size || !s.slice.content.firstChild!.isBlock)) {
+      const $a = tr.docs[i].resolve(s.from),
+        $b = tr.docs[i].resolve(s.to),
+        p = $a.depth ? tr.mapping.slice(i).map($a.before(), -1) : -1,
+        n = p >= 0 ? tr.doc.nodeAt(p) : null;
+      if (
+        !$a.sameParent($b) &&
+        ENDS.has($a.parent.type.name) &&
+        ENDS.has($b.parent.type.name) &&
+        n?.type === $a.parent.type &&
+        $a.parent.attrs.tc &&
+        n.attrs.tc &&
+        !$b.parent.attrs.tc
+      )
+        tr.setNodeAttribute(p, 'tc', null);
+    }
     if (!(s instanceof ReplaceStep) || !s.slice.openStart || !s.slice.openEnd || s.slice.content.childCount < 2)
       continue;
     const $a = tr.docs[i].resolve(s.from);
@@ -616,7 +633,8 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
           if (put) asNew(out, (r as ReplaceStep).from, (r as ReplaceStep).from + s.slice.size);
         }
       } else {
-        let at = b;
+        let at = b,
+          ahead = false;
         if (b > a) {
           const n0 = out.steps.length,
             line = out.doc.nodeAt(a),
@@ -636,7 +654,10 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
           const mm = out.mapping.slice(n0);
           at = mm.map(b, 1);
           caret = back(sel, s) ? mm.map(a, -1) : at;
-          if (s.slice.size && !sameBlock(out.doc, mm.map(a, -1), at)) at = mm.map(a, -1);
+          if (s.slice.size && !sameBlock(out.doc, mm.map(a, -1), at)) {
+            at = mm.map(a, -1);
+            ahead = true;
+          }
         }
         const inItem =
           s.slice.openStart > 1 &&
@@ -662,7 +683,9 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
           const got = out.doc.content.size - size;
           if (out.steps.length === n1 + 1) mirror = n1;
           markNew(out, at, at + got);
-          caret = -1;
+          // New words that stand before the struck paragraphs: the next letter goes on behind them.
+          const typed = ahead && tr.selection.head === tr.mapping.slice(i + 1).map(s.from + s.slice.size);
+          caret = typed && out.doc.resolve(at).parent.isTextblock ? at + got : -1;
           splitMark(out, at, got, was);
         }
       }

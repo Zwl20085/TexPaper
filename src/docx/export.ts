@@ -1,3 +1,4 @@
+import { isPlaceholder } from '../model/journals';
 import JSZip from 'jszip';
 import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
 import { indexLines, initialOf, splitTerm } from '../model/book';
@@ -86,12 +87,15 @@ export async function toDocx(
   doc: PMNode,
   asset: (name: string) => Asset | undefined,
   raws: Map<PMNode, RawPicture> = new Map(),
+  /** The log of the whole book as LaTeX made it: its page numbers stand in the contents and the index until Word counts its own. */
+  log = '',
 ): Promise<DocxResult> {
   const book = isBook(doc),
     COL = book ? BOOK_COL : 5040,
     FULL = book ? BOOK_COL : 10368; // twips
   const num = computeNumbering(doc);
   const { targets } = num;
+  const printed = new Map([...log.matchAll(/TPAGE (\S+) (\w+)/g)].map((m) => [m[1], m[2]]));
   let chap = 0,
     starred = true,
     citing = targets;
@@ -272,6 +276,7 @@ export async function toDocx(
             warnings.push('A cross-reference points at something that was deleted (shown as ??).');
           } else if (t.raw)
             out += run(s + sub, p); // its number is inside the picture
+          else if (t.named) out += link(c.attrs.target, s, p);
           else if (book && t.kind === 'sec') {
             const top = t.app && !t.num.includes('.'),
               live = field(`REF ${mark(c.attrs.target)} \\n \\h`, top || t.word === 'Part' ? s : t.num, p);
@@ -424,12 +429,15 @@ export async function toDocx(
   const floating = (body: string) =>
     `<w:tbl><w:tblPr>${floats++ % 2 ? FLOAT.replace('"top"', '"bottom"').replace('w:topFromText="0" w:bottomFromText="200"', 'w:topFromText="200" w:bottomFromText="0"') : FLOAT}<w:tblW w:w="${FULL}" w:type="dxa"/>${NOBORDER}<w:tblLayout w:type="fixed"/>${ZEROMAR}</w:tblPr><w:tblGrid><w:gridCol w:w="${FULL}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${FULL}" w:type="dxa"/></w:tcPr>${body}</w:tc></w:tr></w:tbl>`;
   /** Word counts in file order. Where a wide float was moved further on, the number is set by hand. */
-  const last: Record<string, number> = {};
+  const last: Record<string, number> = {},
+    counted = new Set<string>();
   const seqCode = (code: string, shown: string) => {
     const k = code.split(' ')[1],
       v = /^\d+$/.test(shown) ? Number(shown) : fromRoman(shown);
     if (!v) return code;
-    const plain = v === (last[k] ?? 0) + 1;
+    // In a chapter without a number nothing starts Word's count, so its first item says where it stands.
+    const plain = v === (last[k] ?? 0) + 1 && !(starred && !counted.has(k));
+    counted.add(k);
     last[k] = v;
     return plain ? code : `${code} \\r ${v}`;
   };
@@ -441,7 +449,8 @@ export async function toDocx(
       ? field(seq, shown, p)
       : (starred ? run(shown.slice(0, i), p) : field('STYLEREF 1 \\s', shown.slice(0, i), p)) +
           run('.', p) +
-          field(`${seq} \\s 1`, shown.slice(i + 1), p);
+          // A count with \s 1 begins anew at every chapter heading, also at one without a number, whose figures go on with those before.
+          field(starred ? seq : `${seq} \\s 1`, shown.slice(i + 1), p);
   };
   const seqLabel = (id: string, word: string, code: string, shown: string, p = '') => {
     if (book) {
@@ -673,7 +682,7 @@ export async function toDocx(
     );
   let thanks = '';
   {
-    const ps = child(2).children.filter((p) => p.content.size); // Short ones stay together at the foot of one column.
+    const ps = child(2).children.filter((p) => p.content.size && !(book && isPlaceholder(p))); // Short ones stay together at the foot of one column.
     ps.forEach((p, i) => {
       thanks += PARA(
         'FootnoteText',
@@ -711,6 +720,12 @@ export async function toDocx(
     doc.forEach((n) => {
       if (n.type.name === 'bibliography') n.forEach((b) => items.set(b.attrs.id, b));
     });
+  /** From [100] on the numbers of a list need more room than the style gives them. */
+  const refIndent = (n: number) => {
+    if (n < 100) return '';
+    const w = Math.ceil(20 * ((String(n).length / 2 + 0.67) * (book ? 9 : 8) + 5));
+    return `<w:ind w:left="${w}" w:hanging="${w}"/>`;
+  };
   /** What stands at the end of a chapter: its references. */
   const endChapter = () => {
     const ids = num.refs![chap]?.ids ?? [];
@@ -725,7 +740,7 @@ export async function toDocx(
         PARA(
           'References',
           bookmark(refMark(r), inline(items.get(r)!)),
-          `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${id}"/></w:numPr>`,
+          `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${id}"/></w:numPr>${refIndent(ids.length)}`,
         ),
       );
     open = false;
@@ -752,23 +767,24 @@ export async function toDocx(
     });
     return a;
   };
+  let contents: (() => void) | null = null;
   if (book) {
     body.push(PARA('Authors', inline(child(1)) + thanksRef));
     endSect({ plain: true });
     // Everything the contents list has after Word updates it, since its quick update renews only the page numbers.
     const lines: string[] = [],
-      line = (lv: number, name: string, text: string) => {
+      line = (lv: number, name: string, text: string, at: string) => {
         inContents.add(name);
         lines.push(
           PARA(
             `TOC${lv}`,
-            `<w:hyperlink w:anchor="${tocName(name)}">${text}<w:r><w:tab/></w:r>${field(`PAGEREF ${tocName(name)} \\h`, ' ')}</w:hyperlink>`,
+            `<w:hyperlink w:anchor="${tocName(name)}">${text}<w:r><w:tab/></w:r>${field(`PAGEREF ${tocName(name)} \\h`, printed.get(at) ?? ' ')}</w:hyperlink>`,
           ),
         );
       };
     let r = 0;
     const refsLine = () => {
-      if (r > 0 && num.refs![r].ids.length) line(2, mark(`list@${r}`), run('References'));
+      if (r > 0 && num.refs![r].ids.length) line(2, mark(`list@${r}`), run('References'), `list@${r}`);
     };
     for (const [pos, label] of num.headings) {
       const n = doc.nodeAt(pos)!,
@@ -782,15 +798,28 @@ export async function toDocx(
           lv,
           mark(n.attrs.id || `h${pos}`),
           run(`${label.trim()}${label.trim() ? ' ' : ''}`) + inline(n.type.create(n.attrs, plainInline(n))),
+          String(pos),
         );
     }
     refsLine();
-    if (writers) line(1, mark('about@'), run(aboutHead));
-    if (indexLines(doc).length) line(1, mark('index@'), run('Index'));
+    if (writers) line(1, mark('about@'), run(aboutHead), 'about@');
+    if (indexLines(doc).length) line(1, mark('index@'), run('Index'), 'index@');
     // Word lists every paragraph in a heading style, so this one has a style of its own, and its pages a running head without STYLEREF.
-    inToc = true;
-    body.push(PARA('TOCHeading', run('Contents')));
-    body.push(filled('TOC \\o "1-3" \\h \\z \\u', lines));
+    contents = () => {
+      inToc = true;
+      body.push(PARA('TOCHeading', run('Contents')));
+      body.push(filled('TOC \\o "1-3" \\h \\z \\u', lines));
+      contents = null;
+    };
+    // A dedication or the like comes before the contents, on a page of its own.
+    const k = doc.children.findIndex(
+      (n) => (n.type.name === 'heading' && n.attrs.level === 1) || n.type.name === 'bibliography',
+    );
+    if (
+      doc.child(k).type.name !== 'heading' ||
+      !doc.children.slice(5, k).some((n) => n.type.name !== 'paragraph' || n.content.size)
+    )
+      contents();
   }
 
   const capAt = dropCapPos(doc);
@@ -907,6 +936,10 @@ export async function toDocx(
       case 'heading': {
         if (book && n.attrs.level === 1) {
           endChapter();
+          if (contents) {
+            endSect({ plain: true });
+            contents();
+          }
           endSect();
           if (n.attrs.style !== 'star') main = true;
           chap = num.refs!.findIndex((r) => r.from === pos);
@@ -918,6 +951,7 @@ export async function toDocx(
             break;
           }
           starred = n.attrs.style === 'star';
+          counted.clear();
           if (!starred) for (const k of Object.keys(last)) last[k] = 0;
           // The running head of odd pages is the section, where one starts soon enough to be this chapter's own.
           byName = false;
@@ -933,7 +967,7 @@ export async function toDocx(
         }
         const inner = bookmark(mark(n.attrs.id || `h${pos}`), inline(n));
         const lv = n.attrs.level,
-          st = n.attrs.style;
+          st = book && lv > 1 && !num.headings.get(pos) ? 'star' : n.attrs.style;
         if (st === 'appendix') inApp = true;
         else if (st === 'num' && lv === 1 && !book) inApp = false;
         const np = (l: number, id: number) => `<w:numPr><w:ilvl w:val="${l}"/><w:numId w:val="${id}"/></w:numPr>`;
@@ -1072,7 +1106,7 @@ export async function toDocx(
         n.forEach((b) => {
           flush();
           used += rough(b, 62) * 0.8;
-          body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b))));
+          body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b)), refIndent(n.childCount)));
         });
         break;
       case 'biography': {
@@ -1110,12 +1144,14 @@ export async function toDocx(
       endSect();
       const lines: string[] = [];
       let was = '';
+      const on = (marks: number[]) =>
+        [...new Set(marks.flatMap((k) => printed.get(`ix:${k}`) ?? []))].map((x) => `, ${x}`).join('');
       for (const l of ix) {
         const a = initialOf(l.term);
         if (was && a !== was) lines.push(PARA('Index1', ''));
         was = a;
-        lines.push(PARA('Index1', run(l.term)));
-        for (const s of l.subs) lines.push(PARA('Index2', run(s.term)));
+        lines.push(PARA('Index1', run(l.term + on(l.marks))));
+        for (const s of l.subs) lines.push(PARA('Index2', run(s.term + on(s.marks))));
       }
       body.push(filled('INDEX \\e ", " \\z "1033"', lines));
     }

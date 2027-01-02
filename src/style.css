@@ -423,6 +423,10 @@ button:disabled {
 .outline .olt {
   font-weight: 700;
 }
+.outline [aria-current] {
+  background: var(--hover);
+  box-shadow: inset 3px 0 var(--blue);
+}
 .outline .ol2 {
   padding-left: 18px;
 }
@@ -439,6 +443,45 @@ button:disabled {
   min-width: 0;
   padding: 20px;
   overflow-anchor: none;
+}
+.nextbar {
+  /* A page can be wider than the window. */
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: 640px;
+  margin: 14px auto 0;
+}
+.nextbar[hidden] {
+  display: none;
+}
+.nextbar button {
+  max-width: 48%;
+  padding: 6px 12px;
+  border-radius: 6px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nextbar button:last-of-type:not(:first-child) {
+  text-align: right;
+}
+.nextbar button:hover {
+  background: var(--hover);
+}
+.nextbar small {
+  display: block;
+  opacity: 0.7;
+}
+.nextbar p {
+  flex: 1 0 100%;
+  margin: 0;
+  text-align: center;
+  opacity: 0.75;
 }
 .pdfpane {
   flex: 0 1 41%;
@@ -745,7 +788,7 @@ button:disabled {
   height: auto;
 }
 /* The title page is measured (firstpage.ts), and its floats have to reach the text beside them. */
-.allch > :not(.pf, .fp) {
+.allch > :not(.pf, .fp, ul, ol) {
   content-visibility: auto;
   contain-intrinsic-size: auto 60pt;
 }
@@ -754,6 +797,9 @@ button:disabled {
 }
 .page[data-look='book'] .allch > .hd1 {
   margin-top: 60pt;
+}
+.bibitem.found {
+  background: #fff3c4;
 }
 .ixm::after {
   content: '◂';
@@ -830,9 +876,15 @@ button:disabled {
   font-weight: 700;
 }
 .page[data-look='book'] .tb::before {
-  content: 'Table ' attr(data-num);
-  font-size: 9pt;
+  content: none;
+}
+.page[data-look='book'] .tb figcaption::before {
+  content: 'Table ' var(--n) '  ';
   font-weight: 700;
+}
+.page[data-look='book'] .tb:not([data-fit='column']) table {
+  width: auto;
+  min-width: 0;
 }
 .page[data-look='book'] .tb figcaption {
   font-variant: normal;
@@ -844,6 +896,7 @@ button:disabled {
 }
 .page[data-look='book'] .pf-title {
   padding-top: 90pt;
+  margin-bottom: 20pt;
 }
 .page[data-look='book'] .pf-title.empty::after {
   content: 'Book title';
@@ -855,10 +908,38 @@ button:disabled {
   content: 'Affiliations, at the foot of the title page';
 }
 .page[data-look='book'] .pf-abstract::before {
-  content: 'About the book (kept with the file, not printed)—';
+  content: 'ABOUT THE BOOK · for the publisher, not in the PDF';
 }
 .page[data-look='book'] .pf-keywords::before {
-  content: 'Keywords (not printed)—';
+  content: 'KEYWORDS · for the publisher, not in the PDF';
+}
+/* The example lines of a journal paper, in a book. */
+.pf-thanks > .noprint {
+  color: #9aa3b0;
+  font-style: italic;
+}
+/* A panel on the page rather than text of it: what stands here is not printed. */
+.page[data-look='book'] :is(.pf-abstract, .pf-keywords) {
+  font: inherit;
+  font-size: 9pt;
+  line-height: 12pt;
+  text-indent: 0;
+  background: #f1f4f8;
+  border: 1px dashed #b4c0cf;
+  border-radius: 4pt;
+  padding: 5pt 8pt;
+  margin: 0 0 6pt;
+}
+.page[data-look='book'] .pf-authors {
+  margin-bottom: 44pt;
+}
+.page[data-look='book'] :is(.pf-abstract, .pf-keywords)::before {
+  display: block;
+  font:
+    600 7pt/11pt 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: #5f7189;
 }
 .sty:is(.b-part, .b-h1, .b-star, .b-appendix, .b-h2) {
   font-weight: 700;
@@ -1700,6 +1781,20 @@ pre.raw {
   left: 0;
   width: 15pt;
   text-align: right;
+  white-space: nowrap;
+}
+/* From [100] on the numbers need more room, as in LaTeX: the widest one and 5 pt. */
+:is(.bib, .chrefs):has(> :nth-child(100 of .bibitem)) {
+  --lab: calc(2.17em + 1pt);
+}
+:is(.bib, .chrefs):has(> :nth-child(1000 of .bibitem)) {
+  --lab: calc(2.67em + 1pt);
+}
+:is(.bib, .chrefs):has(> :nth-child(100 of .bibitem)) > .bibitem {
+  padding-left: calc(var(--lab) + 4pt);
+}
+:is(.bib, .chrefs):has(> :nth-child(100 of .bibitem)) > .bibitem::before {
+  width: var(--lab);
 }
 .bio {
   font-size: 8pt;

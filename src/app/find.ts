@@ -2,10 +2,11 @@
 import { TextSelection } from 'prosemirror-state';
 import { isWhole, nowAt } from '../editor/bookview';
 import { findKey } from '../editor/plugins';
+import { holdAt, topOf } from '../editor/steady';
 import { isBook } from '../model/book';
 import { schema } from '../model/schema';
 import { h, toast } from '../ui/dom';
-import { findBar } from './frame';
+import { canvas, findBar } from './frame';
 import { view } from './state';
 
 const fq = h('input', { placeholder: 'Find', 'aria-label': 'Find' });
@@ -28,11 +29,48 @@ const setFind = (m: object, show = true) => {
     (d instanceof Element ? d : d.parentElement)?.scrollIntoView({ block: 'nearest' });
   }
 };
-const step = (d: number) => setFind({ index: findKey.getState(view.state)!.index + d });
+/** Where the cursor was when Find was opened: the search begins there, and Esc goes back when nothing found was chosen. */
+let origin = 0;
+let chosen = false;
+/** A letter typed into the field must not turn to another chapter at once: the next letter may already rule that place out. */
+let later: ReturnType<typeof setTimeout> | undefined;
+const showLater = () => {
+  clearTimeout(later);
+  later = setTimeout(() => {
+    later = undefined;
+    setFind({});
+  }, 500);
+};
+const waiting = () => {
+  const was = later !== undefined;
+  clearTimeout(later);
+  later = undefined;
+  return was;
+};
+const step = (d: number) => {
+  chosen = true;
+  setFind({ index: findKey.getState(view.state)!.index + (waiting() ? 0 : d) });
+};
+/** The first place behind the cursor. */
+function seek(query: string) {
+  view.dispatch(view.state.tr.setMeta(findKey, { query }));
+  const { hits } = findKey.getState(view.state)!,
+    index = Math.max(
+      0,
+      hits.findIndex((x) => x.to > origin),
+    ),
+    c = isBook(view.state.doc) && !isWhole(view.state) ? nowAt(view.state) : undefined,
+    x = hits[index],
+    far = !!c && !!x && (x.from < c.from || x.from >= c.to);
+  waiting();
+  setFind({ index }, !far);
+  if (far) showLater();
+}
 
 function replace(all: boolean) {
   const f = findKey.getState(view.state)!;
   if (!f.hits.length) return;
+  chosen = true;
   let tr = view.state.tr;
   const like = (t: string) => {
       const r = fr.value;
@@ -74,26 +112,43 @@ function replace(all: boolean) {
 export function openFind() {
   findBar.hidden = false;
   const { from, to } = view.state.selection;
+  origin = from;
+  chosen = false;
   const s = view.state.doc.textBetween(from, to);
   if (s && s.length < 80) fq.value = s;
   fq.focus();
   fq.select();
-  setFind({ query: fq.value, index: 0 });
+  seek(fq.value);
 }
 
-function closeFind() {
+function closeFind(back = false) {
+  waiting();
   const f = findKey.getState(view.state)!,
-    x = f.hits[f.index];
-  if (x)
+    x = f.hits[f.index],
+    was = nowAt(view.state)?.from;
+  if (back && !chosen && isBook(view.state.doc))
+    view.dispatch(
+      view.state.tr
+        .setSelection(TextSelection.near(view.state.doc.resolve(Math.min(origin, view.state.doc.content.size))))
+        .scrollIntoView(),
+    );
+  else if (x)
     view.dispatch(
       view.state.tr.setSelection(TextSelection.create(view.state.doc, x.at === undefined ? x.from : x.to, x.to)),
     );
   findBar.hidden = true;
   setFind({ query: '' }, false);
   view.focus();
+  // Another chapter is laid out only now, so one scroll would miss the cursor.
+  const y = (topOf(view, view.state.selection.head) ?? 0) - canvas.getBoundingClientRect().top;
+  if (isBook(view.state.doc) && (was !== nowAt(view.state)?.from || y < 0 || y > canvas.clientHeight - 30))
+    holdAt(view, () => topOf(view, view.state.selection.head), canvas.clientHeight * 0.35);
 }
 
-fq.addEventListener('input', () => setFind({ query: fq.value, index: 0 }));
+fq.addEventListener('input', () => {
+  chosen = false;
+  seek(fq.value);
+});
 fcase.addEventListener('change', () => setFind({ matchCase: fcase.checked }));
 fq.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
@@ -102,7 +157,7 @@ fq.addEventListener('keydown', (e) => {
   }
 });
 findBar.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeFind();
+  if (e.key === 'Escape') closeFind(true);
 });
 const fb = (t: string, f: () => void) => h('button', { type: 'button', class: 'plain', onclick: f }, t);
 findBar.append(
@@ -115,5 +170,5 @@ findBar.append(
   fb('Replace', () => replace(false)),
   fb('Replace all', () => replace(true)),
   h('span', { class: 'grow' }),
-  h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: closeFind }, '×'),
+  h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: () => closeFind() }, '×'),
 );

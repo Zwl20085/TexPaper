@@ -4,7 +4,7 @@ import { type Node as PMNode } from 'prosemirror-model';
 import { EditorState, type Transaction } from 'prosemirror-state';
 import { Sheets, type Spot } from '../editor/sheets';
 import { isBook } from '../model/book';
-import { checkPaper, headerName, journalLayout, journalOf, JOURNALS } from '../model/journals';
+import { checkPaper, headerName, journalLayout, journalOf, JOURNALS, withoutPlaceholder } from '../model/journals';
 import { DEFAULT_LAYOUT, type Layout, layoutOf, pageText, slim, splitJournal } from '../model/layout';
 import { infoDialog } from '../ui/dialogs';
 import { h, modal, primary, toast } from '../ui/dom';
@@ -127,7 +127,7 @@ function toBook() {
       own: { ...l.own, [l.journal]: [d.attrs.journal, l.pageNum] },
     },
     {},
-    (tr) =>
+    (tr) => {
       d.forEach((n, p) => {
         if (
           n.type.name === 'heading' &&
@@ -137,7 +137,13 @@ function toBook() {
           l.parts.includes(n.attrs.id)
         )
           tr.setNodeAttribute(p, 'style', 'part');
-      }),
+      });
+      const foot = withoutPlaceholder(tr.doc).child(2);
+      if (!foot.eq(tr.doc.child(2))) {
+        const at = tr.doc.child(0).nodeSize + tr.doc.child(1).nodeSize;
+        tr.replaceWith(at, at + tr.doc.child(2).nodeSize, foot);
+      }
+    },
   );
   if (!view$.nav) {
     view$.nav = true;

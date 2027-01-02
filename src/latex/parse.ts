@@ -3,7 +3,7 @@ import { schema, newId, type Change, type FigImage } from '../model/schema';
 import { accents, commandChars, fromGreekKeys, mathChars } from './chars';
 import { citesAt, citeText, computeNumbering, refText } from '../model/numbering';
 import { groupRow, makeNomen, symbolRow } from '../model/nomen';
-import { DEFAULT_LAYOUT, slim, splitJournal, type Layout } from '../model/layout';
+import { BOOK, DEFAULT_LAYOUT, slim, splitJournal, type Layout } from '../model/layout';
 
 const N = schema.nodes,
   M = schema.marks;
@@ -990,6 +990,7 @@ function figureNode(
   wide: boolean,
   labels: Map<string, string>,
   asset: (p: string) => string,
+  book = false,
 ): PMNode | null {
   if (
     /\\begin\{(tikzpicture|algorithm|tabular)/.test(body) ||
@@ -1002,7 +1003,7 @@ function figureNode(
     return null;
   const cap = caption(body, labels, 'fig');
   const images: FigImage[] = [];
-  const full = wide ? 516 : 252;
+  const full = book ? BOOK.w : wide ? 516 : 252;
   const re = /\\includegraphics\*?\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(body))) {
@@ -1013,11 +1014,13 @@ function figureNode(
       const unit = { in: 72.27, cm: 28.45, mm: 2.845, pt: 1 }[w[2]];
       width = unit
         ? (v * unit) / full
-        : w[2] === '\\textwidth' && !wide
-          ? Math.min(1, v * 2.05)
-          : w[2] === '\\columnwidth' && wide
-            ? v * 0.488
-            : v;
+        : book
+          ? v
+          : w[2] === '\\textwidth' && !wide
+            ? Math.min(1, v * 2.05)
+            : w[2] === '\\columnwidth' && wide
+              ? v * 0.488
+              : v;
     }
     const before = body.slice(0, m.index);
     const from = /^\\invertedfrom\{([^}]*)\}/.exec(body.slice(re.lastIndex))?.[1];
@@ -1149,6 +1152,38 @@ function notesToMarks(body: string): string {
   return out + body.slice(at);
 }
 
+/** Chapters of other people's books often use one key for different works. In the later chapter that key gets a name of its own. */
+function ownLists(body: string): string {
+  const seen = new Map<string, string>();
+  const plain = (t: string) => t.replace(/\\newblock|[\s{}~]+/g, ' ').trim();
+  return body
+    .split(/(?=\\(?:unnum)?chapter\b)/)
+    .map((part) => {
+      const names = new Map<string, string>();
+      for (const l of part.matchAll(/\\begin\{thebibliography\}([\s\S]*?)\\end\{thebibliography\}/g))
+        for (const x of l[1].split(/\\bibitem\b/).slice(1)) {
+          const [key, e] = arg(x, opt(x, 0)[1]),
+            id = bookKey(key),
+            t = plain(x.slice(e));
+          if (seen.has(id) && seen.get(id) !== t) {
+            let k = 2;
+            while (seen.has(`${id}-${k}`) && seen.get(`${id}-${k}`) !== t) k++;
+            names.set(id, `${id}-${k}`);
+            seen.set(`${id}-${k}`, t);
+          } else seen.set(id, t);
+        }
+      if (!names.size) return part;
+      const to = (k: string) => names.get(bookKey(k)) ?? k.trim();
+      return part
+        .replace(
+          /(\\cite[a-zA-Z]*\*?\s*(?:\[[^\]]*\]\s*){0,2})\{([^{}]*)\}/g,
+          (_, c, l) => `${c}{${l.split(',').map(to).join(',')}}`,
+        )
+        .replace(/(\\bibitem\s*(?:\[(?:[^[\]{}]|\{[^{}]*\})*\]\s*)?)\{([^{}]*)\}/g, (_, c, k) => `${c}{${to(k)}}`);
+    })
+    .join('');
+}
+
 export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const src = source.replace(/\r\n?/g, '\n');
   const asset = opts.asset ?? ((p) => p.split('/').pop()!);
@@ -1163,6 +1198,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
     '',
   );
   body = notesToMarks(body);
+  if (book) body = ownLists(body);
   // Our own files mark the custom part; for others keep macros and extra packages.
   const own = /% --- custom preamble ---\n([\s\S]*?)\n% --- end custom preamble ---/.exec(pre)?.[1];
   const isOwn = pre.includes('\\pdftrailerid{}');
@@ -1243,6 +1279,8 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
   const cited: string[] = [];
   let appendix = false,
     wantBib = false;
+  /** The chapters of the front and back matter of a book have no numbers. */
+  let matter = '';
   const paras = (t: string, out: PMNode[]) => {
     for (const p of t.split(/\n[ \t]*\n+|\\par\b/)) {
       const [u, tc] = takeChange(p);
@@ -1369,7 +1407,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
               style:
                 name === 'part'
                   ? 'part'
-                  : star || name === 'unnumchapter'
+                  : star || name === 'unnumchapter' || (level === 1 && /[fb]/.test(matter))
                     ? 'star'
                     : appendix && level === 1
                       ? 'appendix'
@@ -1380,6 +1418,20 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
           ),
         );
         i = textStart = e;
+        continue;
+      }
+      if (book && /^(front|main|back)matter$/.test(name)) {
+        flush(i);
+        matter = name[0];
+        i = textStart = i + all.length;
+        continue;
+      }
+      // The contents are made from the headings.
+      if (book && /^(addcontentsline|markboth|markright)$/.test(name)) {
+        flush(i);
+        i += all.length;
+        for (let k = { addcontentsline: 3, markboth: 2, markright: 1 }[name]!; k > 0; k--) i = arg(s, i)[1];
+        textStart = i;
         continue;
       }
       if (name === 'appendices' || name === 'appendix' || name === 'appendixes') {
@@ -1423,6 +1475,7 @@ export function parseLatex(source: string, opts: ParseOptions = {}): PMNode {
           env.endsWith('*'),
           labels,
           asset,
+          book,
         );
       else if (base === 'table') {
         node = tableNode(inner, env.endsWith('*'), labels);
@@ -1689,7 +1742,7 @@ function foreignPreamble(pre: string): string {
     let e = i + m[0].length;
     const start = i;
     if (
-      /^(re)?newcommand$|^providecommand$|^DeclareMathOperator$|^def$|^newtheorem$|^usepackage$|^newenvironment$/.test(
+      /^(re)?newcommand$|^providecommand$|^DeclareMathOperator$|^def$|^newtheorem$|^DeclareSIUnit$|^usepackage$|^newenvironment$/.test(
         m[1],
       )
     ) {
@@ -1702,7 +1755,11 @@ function foreignPreamble(pre: string): string {
           const j = skip(pre, e);
           if (pre[j] === '{') e = group(pre, j)[1];
           else if (pre[j] === '[') e = group(pre, j, '[', ']')[1];
-          else if (pre[j] === '\\' && e === start + m[0].length && m[1] !== 'usepackage')
+          else if (
+            pre[j] === '\\' &&
+            m[1] !== 'usepackage' &&
+            (e === start + m[0].length || (m[1] === 'DeclareSIUnit' && pre[e - 1] === ']'))
+          )
             e = j + /^\\([a-zA-Z@]+|.)/.exec(pre.slice(j))![0].length;
           else break;
         }

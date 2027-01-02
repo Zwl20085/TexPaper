@@ -6,7 +6,9 @@ export const words = h('span');
 export const updInfo = h('button', { class: 'build', type: 'button', hidden: true });
 export const zoomLab = h('span', { class: 'zl' });
 export const page = h('div', { class: 'page' });
-export const canvas = h('main', { class: 'canvas' }, page);
+/** Below the pages of a chapter of a book: the way to the ones before and after it. */
+export const nextBar = h('nav', { class: 'nextbar', 'aria-label': 'Chapters', hidden: true });
+export const canvas = h('main', { class: 'canvas' }, page, nextBar);
 export const outline = h('nav', { class: 'outline', 'aria-label': 'Navigation' });
 export const pdfHost = h('div', { class: 'pdfhost' });
 export const splitter = h('div', { class: 'splitter', role: 'separator', 'aria-orientation': 'vertical' });

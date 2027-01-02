@@ -1,5 +1,5 @@
 import type { Node as PMNode } from 'prosemirror-model';
-import { alpha, rawFloats, roman, type Numbering, type Target } from './numbering';
+import { alpha, rawFloats, rawLabels, roman, type Numbering, type Target } from './numbering';
 import { keptText, leftOut, oldNames } from './final';
 import { COPY, newId, schema } from './schema';
 import { DEFAULT_LAYOUT, isBook, slim } from './layout';
@@ -62,7 +62,8 @@ export function bookNumbering(doc: PMNode, final = false): Numbering {
     eq = 0,
     alg = 0,
     fn = 0,
-    chapter = 0;
+    chapter = 0,
+    /** In a part or a chapter without a number the sections have none either. */ plain = false;
   const h = [0, 0, 0, 0],
     path = ['', '', '', ''];
   const put = (id: string, t: Target) => {
@@ -84,6 +85,7 @@ export function bookNumbering(doc: PMNode, final = false): Numbering {
         if (level === 1) refs.push({ from: pos, ids: [], targets: new Map() });
         if (level === 1) chapter = pos;
         if (level === 1 && style !== 'part') fn = 0;
+        if (level === 1) plain = style === 'star' || style === 'part';
         if (style === 'part') {
           const num = roman(++part);
           headings.set(pos, `Part ${num}`);
@@ -93,6 +95,18 @@ export function bookNumbering(doc: PMNode, final = false): Numbering {
         if (style === 'star') {
           headings.set(pos, '');
           sig.push('*' + level);
+          return true;
+        }
+        if (plain) {
+          headings.set(pos, '');
+          put(id, {
+            kind: 'sec',
+            num: `“${keptText(n, out)}”`,
+            pos,
+            text: keptText(n, out),
+            named: true,
+            word: 'Section',
+          });
           return true;
         }
         let num: string;
@@ -140,6 +154,7 @@ export function bookNumbering(doc: PMNode, final = false): Numbering {
               word: { fig: 'Figure', tab: 'Table', alg: 'Algorithm' }[f.kind],
             });
         }
+        for (const id of rawLabels(n.attrs.latex)) put(id, { kind: 'sec', num: id, pos, text: id, raw: true });
         return false;
       case 'equation':
         if (n.attrs.numbered) put(n.attrs.id, { kind: 'eq', num: of(++eq), pos, text: n.attrs.latex });

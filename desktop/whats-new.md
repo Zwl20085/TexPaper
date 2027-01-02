@@ -1,3 +1,6 @@
-- **Track Changes**: a chapter, or a section of a paper, that ends in a list can be rewritten several times. The title and the text that follow it are no longer struck, and Accept all keeps them apart.
-- **Track Changes**: after you delete from the beginning of a paragraph into a later one, what you type stands there, and no longer at the end of the paragraph before.
-- **Title page of a book**: a footnote beside an author's name keeps its number after saving.
+- **Title page of a book**: it prints as it looks. Notes stand at its foot without numbers, and the lines a journal paper begins with ("Manuscript received Month xx…") are shown in grey and not printed, unless you changed them. About the book and Keywords stand in a box of their own, because they are kept with the file and not printed.
+- **Finding your way in a book**: the line you are in stays in view between One chapter and Whole book, Navigation reaches its heading at the first click, the finished pages follow, and a book opens where you left it. Chapters can be added, moved and deleted, in the Book tab or with the right mouse button in Navigation.
+- **Writing in a book**: text typed at the end of a chapter stays in that chapter, and a chapter rewritten with Track Changes stays apart from the next one. Find begins at the cursor.
+- **What is printed**: the PDF of a book has bookmarks and page labels, and chapter 1 begins on a right-hand page. Sections of a preface have no numbers. The Word file shows page numbers in its contents and index.
+- **LaTeX packages that are missing here**, such as amsthm and siunitx, no longer stop the PDF. Theorems and units are set in a simple way.
+- **References from [100] on**: the number stays in one line, in books and papers, on the typing page and in Word.

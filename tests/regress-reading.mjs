@@ -369,4 +369,39 @@ await step(
     await inside();
   },
 );
+await step('[BK55] numbers of three digits stand in one line in front of the references', async () => {
+  const many = (n) =>
+    Array.from({ length: n }, (_, i) =>
+      bib(
+        `ref:m${i}`,
+        `A. Author, Made-up work number ${i}, with a title that is long enough to run on into a second line of the list, 2020.`,
+      ),
+    );
+  for (const look of ['book', 'ieee'])
+    for (const n of [99, 115]) {
+      const refs = many(n);
+      await put([p('Text ', ...refs.map((r) => cite(r.attrs.id)), '.')], { attrs: { layout: { look } }, refs });
+      await W(200);
+      const r = await ev(
+        (q) => {
+          const l = [...document.querySelectorAll(q)].filter((x) => x.getClientRects().length),
+            x = l.at(-1),
+            s = getComputedStyle(x, '::before'),
+            c = document.createElement('canvas').getContext('2d');
+          c.font = `${s.fontSize} ${s.fontFamily}`;
+          return {
+            n: l.length,
+            text: c.measureText(x.dataset.num).width,
+            room: parseFloat(s.width),
+            high: parseFloat(s.height) / parseFloat(s.lineHeight),
+            gap: parseFloat(getComputedStyle(x).paddingLeft) - parseFloat(s.width),
+          };
+        },
+        look === 'book' ? '.chrefs .bibitem' : '.bib .bibitem',
+      );
+      assert.equal(r.n, n);
+      assert.ok(r.high < 1.5 && r.gap > 3, `${look}, ${n}: ${JSON.stringify(r)}`);
+      assert.ok(n < 100 || r.text <= r.room + 0.5, `${look}, ${n}: ${JSON.stringify(r)}`);
+    }
+});
 await done();

@@ -1844,6 +1844,20 @@ pre.raw {
   left: 0;
   width: 15pt;
   text-align: right;
+  white-space: nowrap;
+}
+/* From [100] on the numbers need more room, as in LaTeX: the widest one and 5 pt. */
+:is(.bib, .chrefs):has(> :nth-child(100 of .bibitem)) {
+  --lab: calc(2.17em + 1pt);
+}
+:is(.bib, .chrefs):has(> :nth-child(1000 of .bibitem)) {
+  --lab: calc(2.67em + 1pt);
+}
+:is(.bib, .chrefs):has(> :nth-child(100 of .bibitem)) > .bibitem {
+  padding-left: calc(var(--lab) + 4pt);
+}
+:is(.bib, .chrefs):has(> :nth-child(100 of .bibitem)) > .bibitem::before {
+  width: var(--lab);
 }
 .bio {
   font-size: 8pt;

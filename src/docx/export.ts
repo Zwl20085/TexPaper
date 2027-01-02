@@ -720,6 +720,12 @@ export async function toDocx(
     doc.forEach((n) => {
       if (n.type.name === 'bibliography') n.forEach((b) => items.set(b.attrs.id, b));
     });
+  /** From [100] on the numbers of a list need more room than the style gives them. */
+  const refIndent = (n: number) => {
+    if (n < 100) return '';
+    const w = Math.ceil(20 * ((String(n).length / 2 + 0.67) * (book ? 9 : 8) + 5));
+    return `<w:ind w:left="${w}" w:hanging="${w}"/>`;
+  };
   /** What stands at the end of a chapter: its references. */
   const endChapter = () => {
     const ids = num.refs![chap]?.ids ?? [];
@@ -734,7 +740,7 @@ export async function toDocx(
         PARA(
           'References',
           bookmark(refMark(r), inline(items.get(r)!)),
-          `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${id}"/></w:numPr>`,
+          `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${id}"/></w:numPr>${refIndent(ids.length)}`,
         ),
       );
     open = false;
@@ -1100,7 +1106,7 @@ export async function toDocx(
         n.forEach((b) => {
           flush();
           used += rough(b, 62) * 0.8;
-          body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b))));
+          body.push(PARA('References', bookmark(mark(b.attrs.id), inline(b)), refIndent(n.childCount)));
         });
         break;
       case 'biography': {

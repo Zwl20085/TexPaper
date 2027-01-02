@@ -3,3 +3,4 @@
 - **Writing in a book**: text typed at the end of a chapter stays in that chapter, and a chapter rewritten with Track Changes stays apart from the next one. Find begins at the cursor.
 - **What is printed**: the PDF of a book has bookmarks and page labels, and chapter 1 begins on a right-hand page. Sections of a preface have no numbers. The Word file shows page numbers in its contents and index.
 - **LaTeX packages that are missing here**, such as amsthm and siunitx, no longer stop the PDF. Theorems and units are set in a simple way.
+- **References from [100] on**: the number stays in one line, in books and papers, on the typing page and in Word.

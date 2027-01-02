@@ -7,7 +7,7 @@ import { lastRow } from '../model/tables';
 import type { Mark, MarkType, Node as PMNode, NodeType } from 'prosemirror-model';
 import { InputRule, inputRules, wrappingInputRule } from 'prosemirror-inputrules';
 import { schema, newId } from '../model/schema';
-import { nextText } from '../model/track';
+import { nextText, pastStruck } from '../model/track';
 import { GREEK_NAMES, mathChars } from '../latex/chars';
 import { layoutTable } from '../latex/tableLayout';
 import type { ParaFormat } from '../model/layout';
@@ -75,6 +75,13 @@ const headingEnter: Command = (state, dispatch) => {
     return true;
   }
   if (!p.content.size) return setBlockType(N.paragraph)(state, dispatch);
+  // New words in front of the struck old title: that title stays with them, and the next line comes after both.
+  const goOn = p.attrs.style === 'num' && p.attrs.level > 1,
+    past = pastStruck(state, goOn ? N.heading.create({ ...p.attrs, id, tc: null }) : N.paragraph.create());
+  if (past) {
+    dispatch?.(past.scrollIntoView());
+    return true;
+  }
   if (!$from.parentOffset) {
     dispatch?.(state.tr.insert($from.before(), N.heading.create({ ...p.attrs, id, tc: null })).scrollIntoView());
     return true;

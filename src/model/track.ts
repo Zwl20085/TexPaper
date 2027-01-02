@@ -458,6 +458,34 @@ function lastText(doc: PMNode, pos: number): PMNode | null {
   while (n && !n.isTextblock) n = n.lastChild;
   return n && ENDS.has(n.type.name) ? n : null;
 }
+/** With the cursor between new words and struck ones that end the block: a new block behind it, with the change recorded. Null anywhere else. */
+export function pastStruck(state: EditorState, block: PMNode): Transaction | null {
+  const { $from, empty } = state.selection,
+    p = $from.parent,
+    struck = (n: PMNode) => n.marks.some((m) => m.type === M.del),
+    all = (n: PMNode) => n.children.every(struck);
+  if (!isTracking(state) || !empty || $from.depth !== 1 || $from.parentOffset === p.content.size) return null;
+  const rest = p.cut($from.parentOffset);
+  if (!all(rest) || all(p.cut(0, $from.parentOffset))) return null;
+  const at = $from.before(),
+    tr = state.tr;
+  if (p.attrs.tc?.kind === 'del') {
+    // This block was to be joined with the end of what is struck behind it. Now it ends by itself, and that end goes too.
+    let last = -1;
+    state.doc.nodesBetween($from.after(), state.doc.content.size, (n, q) => {
+      if (last >= 0) return false;
+      if (!ENDS.has(n.type.name)) return !n.isTextblock && !BLOCKS.has(n.type.name);
+      if (n.attrs.tc?.kind !== 'del') last = q;
+      return false;
+    });
+    const n = last >= 0 ? state.doc.nodeAt(last)! : null;
+    if (n?.content.size && all(n)) tr.setNodeAttribute(last, 'tc', { ...p.attrs.tc, was: n.attrs.tc ?? null });
+    tr.setNodeAttribute(at, 'tc', p.attrs.tc.was ?? null);
+  }
+  const to = $from.after();
+  tr.insert(to, block.type.create({ ...block.attrs, tc: stamp(state.doc, $from.pos, 'ins') }, block.content));
+  return tr.setSelection(TextSelection.create(tr.doc, to + 1)).setMeta('untracked', true);
+}
 /** A step that only takes away the border between two list items: the position of the paragraph before it, or -1. */
 function itemJoin(doc: PMNode, s: ReplaceStep): number {
   if (s.slice.size || s.to - s.from < 2 || holds(doc, s.from, s.to)) return -1;

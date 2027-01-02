@@ -359,6 +359,97 @@ await step(
     }
   },
 );
+await step('[BK57] Enter after a rewritten title begins the text, also with Track Changes on', async () => {
+  const list = { type: 'bullet_list', content: [li(p('Point a.')), li(p('Point b.'))] },
+    base = (x) => [p('Text of one.'), h('Second', 'sec:two'), p('Text of two.'), x, h('Third', 'sec:three'), p('End.')];
+  for (const x of [p('Last words.'), eq('c=d'), list])
+    for (const look of ['book', 'ieee'])
+      for (const go of look === 'book' ? ['Delete', 'over'] : ['Delete']) {
+        await put(base(x), { attrs: { layout: { look } }, refs });
+        const was = await body();
+        await track(true);
+        for (const w of ['Newone', 'Second try']) {
+          if (look === 'book') {
+            await caret(w === 'Newone' ? 'Text of two.' : 'Body of Newone.');
+            await K('Control+a');
+            if (go !== 'over') await K(go);
+          } else {
+            if (w !== 'Newone') break;
+            await ev(() => {
+              const v = __app.view;
+              let a;
+              v.state.doc.descendants((n, q) => {
+                if (n.isTextblock && n.textContent === 'Second') a = q + 1;
+              });
+              v.dispatch(v.state.tr.setSelection(TS.create(v.state.doc, a, a + 6)));
+              v.focus();
+            });
+            await K(go);
+          }
+          await type(w);
+          await K('Enter');
+          await type(`Body of ${w}.`);
+        }
+        await W(600);
+        await all(false);
+        assert.deepEqual(await body(), was, `${x.type}, ${look}, ${go}: rejected`);
+        await K('Control+z');
+        await all(true);
+        await track(false);
+        const b = (await body()).filter((l) => l !== 'paragraph: ');
+        if (look === 'book')
+          assert.deepEqual(
+            b,
+            [
+              'paragraph: Text of one.',
+              'heading: Second try',
+              'paragraph: Body of Second try.',
+              'heading: Third',
+              'paragraph: End.',
+            ],
+            `${x.type}, ${go}`,
+          );
+        else
+          assert.deepEqual(b.slice(1, 4), ['heading: Newone', 'paragraph: Body of Newone.', 'paragraph: Text of two.']);
+      }
+  // Two authors, one over the other's title and the first old paragraph: each old paragraph keeps its own end.
+  for (const look of ['book', 'ieee']) {
+    await put([h('Old title', 'sec:old'), p('First text.'), p('Second text.')], { attrs: { layout: { look } }, refs });
+    const was = await body(),
+      by = (name) => ev((n) => localStorage.setItem('author', n), name),
+      over = (from, to) =>
+        ev(
+          ([from, to]) => {
+            const v = __app.view;
+            let a, b;
+            v.state.doc.descendants((n, q) => {
+              if (!n.isText) return;
+              if (n.text.includes(from)) a ??= q + n.text.indexOf(from);
+              if (n.text.includes(to)) b = q + n.text.indexOf(to) + to.length;
+            });
+            v.dispatch(v.state.tr.setSelection(TS.create(v.state.doc, a, b)));
+            v.focus();
+          },
+          [from, to],
+        );
+    await track(true);
+    for (const [name, from, to] of [
+      ['Bea', 'Old title', 'Old title'],
+      ['Ann', 'Bea title', 'First text.'],
+    ]) {
+      await by(name);
+      await over(from, to);
+      await type(`${name} title`);
+      await K('Enter');
+      await type(`${name} text.`);
+    }
+    await W(600);
+    await all(false);
+    assert.deepEqual(await body(), was, `two authors, ${look}: rejected`);
+    await track(false);
+    await by('');
+  }
+});
 await step('[BK48] the cursor after a chapter is moved or deleted, and the line that goes with it', async () => {
   const lines = (b) => b.filter((l) => l === 'paragraph: ').length,
     menuOf = async (title, item) => {

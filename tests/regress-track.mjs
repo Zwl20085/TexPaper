@@ -373,5 +373,60 @@ await step('[BK56] words typed in place of a struck beginning stand there, not i
     await track(false);
     assert.deepEqual((await body()).slice(-2), ['paragraph: First one.', 'paragraph: New one.'], `over: ${over}`);
   }
+  // From the start of a list item into a later one.
+  await put([p('First one.'), ul('Second one.', 'Third one.')]);
+  await track(true);
+  await ev(() => {
+    const v = __app.view;
+    let a, b;
+    v.state.doc.descendants((n, q) => {
+      if (n.isTextblock && n.textContent === 'Second one.') a = q + 1;
+      if (n.isTextblock && n.textContent === 'Third one.') b = q + 7;
+    });
+    v.dispatch(v.state.tr.setSelection(TS.create(v.state.doc, a, b)));
+    v.focus();
+  });
+  await K('Delete');
+  await type('New ');
+  await all(true);
+  await track(false);
+  assert.deepEqual((await body()).slice(-2), ['paragraph: First one.', 'bullet_list: New one.']);
+  // What is left keeps its own style.
+  for (const [one, two, want] of [
+    [h('Second one.', 'sec:two'), p('Third one.'), 'paragraph: New one.'],
+    [p('Second one.'), h('Third one.', 'sec:two'), 'heading: New one.'],
+  ]) {
+    await put([p('First one.'), one, two]);
+    await track(true);
+    await ev(() => {
+      const v = __app.view;
+      let a, b;
+      v.state.doc.descendants((n, q) => {
+        if (n.isTextblock && n.textContent === 'Second one.') a = q + 1;
+        if (n.isTextblock && n.textContent === 'Third one.') b = q + 7;
+      });
+      v.dispatch(v.state.tr.setSelection(TS.create(v.state.doc, a, b)));
+      v.focus();
+    });
+    await K('Delete');
+    await type('New ');
+    await all(true);
+    await track(false);
+    assert.deepEqual((await body()).slice(-2), ['paragraph: First one.', want]);
+  }
+  // A struck equation is no reason to go on in what follows it.
+  for (const next of [h('Third', 'sec:three'), p('Next one.')]) {
+    await put([p('First one.'), eq('a=b'), next, p('End.')]);
+    const was = (await body()).at(-2);
+    await track(true);
+    await caret('First one.');
+    await K('Delete');
+    await type('new words');
+    await all(true);
+    await track(false);
+    const b = await body();
+    assert.equal(b.at(-2), was, JSON.stringify(b));
+    assert.ok(b.some((l) => l.includes('new words')) && !b.some((l) => l.startsWith('equation')), JSON.stringify(b));
+  }
 });
 await done();

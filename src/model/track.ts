@@ -687,7 +687,9 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
           }
           const mm = out.mapping.slice(n0);
           at = mm.map(b, 1);
-          caret = back(sel, s) ? mm.map(a, -1) : at;
+          // Whole blocks and the beginning of a paragraph are gone: what is left is that paragraph, and typing goes on in it.
+          const rest = !before.resolve(s.from).parent.isTextblock && ENDS.has(before.resolve(s.to).parent.type.name);
+          caret = back(sel, s) && !rest ? mm.map(a, -1) : at;
           if (s.slice.size && !sameBlock(out.doc, mm.map(a, -1), at)) {
             at = mm.map(a, -1);
             ahead = true;
@@ -751,7 +753,10 @@ function record(tr: Transaction, state: EditorState, steps: readonly Step[]): Tr
   if (caret >= 0 && tr.selection.empty) {
     // In front of a paragraph that was struck from its beginning the cursor goes into it, not into the one before.
     const $c = out.doc.resolve(Math.min(caret, out.doc.content.size));
-    out.setSelection(TextSelection.near($c, back(sel, null) && !$c.nodeAfter?.isTextblock ? -1 : 1));
+    let n = $c.nodeAfter;
+    while (n && /list/.test(n.type.name)) n = n.firstChild;
+    const ahead = !!n?.isTextblock && !!n.firstChild?.marks.some((m) => m.type === M.del);
+    out.setSelection(TextSelection.near($c, back(sel, null) && !ahead ? -1 : 1));
   } else if (tr.selectionSet || out.docChanged) {
     const h = Math.min(full.map(tr.selection.head, 1), out.doc.content.size);
     if (tr.selection instanceof NodeSelection) {

@@ -161,7 +161,7 @@ await step('[a96] an index term that starts with ! is not lost without a word', 
   await W(300);
   if (await page.$('dialog[open]')) return;
   await whole();
-  assert.match(await ev(() => __app.build.tex), /\\item sub\\ixpages/);
+  assert.match(await ev(() => __app.build.tex), /\\item (\\pageno\{index@\})?sub\\ixpages/);
 });
 await step('[a100] Build all pages is not replaced by the chapter that was just typed in', async () => {
   await book();

@@ -340,8 +340,6 @@ await run({
     const at = () => h.page.evaluate(() => __app.view.state.selection.$from.parent.textContent.slice(0, 12));
     await h.key('Control+End');
     const end = await at();
-    await h.key('Control+Home');
-    const top = await at();
     // This chapter ends with an equation, so its end is a new empty line behind it.
     const back = await h.page.evaluate(() => {
       const d = __app.view.state.doc;
@@ -351,6 +349,8 @@ await run({
       });
       return t;
     });
+    await h.key('Control+Home');
+    const top = await at();
     return (end === '' && back === 'paragraph0' && top === 'Control') || { end, top, back };
   },
   '[GG1] a Part of a book is a Part again after a look at a journal': async (h) => {

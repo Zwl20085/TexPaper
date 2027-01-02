@@ -77,6 +77,10 @@ jobs:
           call %T% export test.texpaper test.pdf || exit /b 1
           dir & if not exist test.docx exit /b 1
           if not exist test.pdf exit /b 1
+      - name: Install it, and make a paper with the New menu of Windows
+        timeout-minutes: 5
+        shell: powershell
+        run: desktop/newmenu.ps1
       - name: Leave a draft release
         env: { GH_TOKEN: "${{ github.token }}", V: "${{ needs.test.outputs.version }}" }
         run: |

@@ -41,7 +41,7 @@ const open = async (src) => {
     return { d, text };
   };
 const BOOK = (body, pre = '') =>
-  `\\documentclass{book}\n${pre}\n\\begin{document}\n\itle{Made-up Machines (Ü)}\n\\author{A. Author}\n\\maketitle\n${body}\n\\end{document}`;
+  `\\documentclass{book}\n${pre}\n\\begin{document}\n\\title{Made-up Machines (Ü)}\n\\author{A. Author}\n\\maketitle\n${body}\n\\end{document}`;
 
 await step('[BK36] sections of a chapter without a number have none, and a reference names them', async () => {
   await open(
@@ -159,7 +159,7 @@ All is well.
         String.raw`\usepackage{amsthm,siunitx}
 \usepackage[fast]{madeup}
 \newtheorem{theorem}{Theorem}[chapter]
-heoremstyle{definition}
+\theoremstyle{definition}
 \newtheorem*{note}{Note}`,
       ),
     );

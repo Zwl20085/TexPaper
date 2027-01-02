@@ -76,9 +76,17 @@ export class Files {
   set(id, f) {
     for (const [k, x] of this.map) if (k !== id && same(x.path, f.path)) this.map.delete(k);
     this.map.set(id, f);
+    return this.write();
+  }
+  write() {
     const t = JSON.stringify(Object.fromEntries(this.map));
     this.work = this.work.then(() => writeWhole(this.file, t)).catch(() => {});
     return this.work;
+  }
+  /** The paper keeps its words, but has no file any more. */
+  forget(id) {
+    this.map.delete(id);
+    return this.write();
   }
   note(p, h) {
     seenNow.set(p, h);

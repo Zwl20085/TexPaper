@@ -293,5 +293,6 @@
 {"id": "BK43", "what": "A click below the last equation of a chapter changes the book", "by": "test", "test": "tests/regress-chapters.mjs"},
 {"id": "BK44", "what": "A whole chapter that ends in an equation, a table or an empty line is deleted, and typing goes on in the one before", "by": "test", "test": "tests/regress-chapters.mjs"},
 {"id": "BK45", "what": "The Word file of a book has no page numbers in its contents, and equations of an unnumbered chapter get used numbers after F9", "by": "test", "test": "tests/regress-bookpdf.mjs"},
-{"id": "BK46", "what": "With Track Changes on, a word typed over several paragraphs is split", "by": "test", "test": "tests/regress-track.mjs"}
+{"id": "BK46", "what": "With Track Changes on, a word typed over several paragraphs is split", "by": "test", "test": "tests/regress-track.mjs"},
+{"id": "NM1", "what": "A new paper from the menu of Windows, under the name of an earlier one that was renamed while open, shows the words of the earlier one and is overwritten by it", "by": "code", "test": "desktop/test.mjs"}
 ]

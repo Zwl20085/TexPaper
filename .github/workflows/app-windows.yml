@@ -20,3 +20,18 @@ jobs:
       - shell: bash
         env: { TIMES: '${{ inputs.times }}' }
         run: cd desktop; a=0; for t in test notify saving regress-saving versions; do case $t in *saving) n=$TIMES;; *) n=1;; esac; for i in $(seq $n); do echo "== $t $i"; node $t.mjs || a=1; done; done; exit $a
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
+      - shell: bash
+        run: cd desktop && npm ci && sh build-win.sh
+      - name: New > TexPaper paper
+        timeout-minutes: 5
+        shell: powershell
+        run: desktop/newmenu.ps1

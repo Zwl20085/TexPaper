@@ -359,6 +359,60 @@ await step(
     }
   },
 );
+await step('[BK57] Enter after a rewritten title begins the text, also with Track Changes on', async () => {
+  const list = { type: 'bullet_list', content: [li(p('Point a.')), li(p('Point b.'))] },
+    base = (x) => [p('Text of one.'), h('Second', 'sec:two'), p('Text of two.'), x, h('Third', 'sec:three'), p('End.')];
+  for (const x of [p('Last words.'), eq('c=d'), list])
+    for (const look of ['book', 'ieee'])
+      for (const go of look === 'book' ? ['Delete', 'over'] : ['Delete']) {
+        await put(base(x), { attrs: { layout: { look } }, refs });
+        const was = await body();
+        await track(true);
+        for (const w of ['Newone', 'Second try']) {
+          if (look === 'book') {
+            await caret(w === 'Newone' ? 'Text of two.' : 'Body of Newone.');
+            await K('Control+a');
+            if (go !== 'over') await K(go);
+          } else {
+            if (w !== 'Newone') break;
+            await ev(() => {
+              const v = __app.view;
+              let a;
+              v.state.doc.descendants((n, q) => {
+                if (n.isTextblock && n.textContent === 'Second') a = q + 1;
+              });
+              v.dispatch(v.state.tr.setSelection(TS.create(v.state.doc, a, a + 6)));
+              v.focus();
+            });
+            await K(go);
+          }
+          await type(w);
+          await K('Enter');
+          await type(`Body of ${w}.`);
+        }
+        await W(600);
+        await all(false);
+        assert.deepEqual(await body(), was, `${x.type}, ${look}, ${go}: rejected`);
+        await K('Control+z');
+        await all(true);
+        await track(false);
+        const b = (await body()).filter((l) => l !== 'paragraph: ');
+        if (look === 'book')
+          assert.deepEqual(
+            b,
+            [
+              'paragraph: Text of one.',
+              'heading: Second try',
+              'paragraph: Body of Second try.',
+              'heading: Third',
+              'paragraph: End.',
+            ],
+            `${x.type}, ${go}`,
+          );
+        else
+          assert.deepEqual(b.slice(1, 4), ['heading: Newone', 'paragraph: Body of Newone.', 'paragraph: Text of two.']);
+      }
+});
 await step('[BK48] the cursor after a chapter is moved or deleted, and the line that goes with it', async () => {
   const lines = (b) => b.filter((l) => l === 'paragraph: ').length,
     menuOf = async (title, item) => {

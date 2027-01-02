@@ -288,15 +288,50 @@ await step('[BK47] a chapter rewritten with Track Changes stays apart from the n
       assert.equal(await ev(() => JSON.stringify(__app.view.state.doc.toJSON())), held);
       await all(true);
       await track(false);
-      const b = await body(),
-        k = b.findIndex((l) => /heading: Third/.test(l));
-      assert.ok(k > 0, `${name}, ${how}: ${JSON.stringify(b)}`);
-      assert.ok(
-        b.slice(0, k).some((l) => l.includes('New words')),
-        `${name}, ${how}: ${JSON.stringify(b)}`,
-      );
-      assert.ok(b.includes('paragraph: Text of one.'));
+      const b = await body();
+      // The same keys without Track Changes give the same chapter.
+      await put([p('Text of one.'), h('Second', 'sec:two'), p('Text of two.'), x, h('Third', 'sec:three'), p('End.')], {
+        ...LOOK,
+        refs,
+      });
+      await caret('Text of two', 'after');
+      await K(how === 'from the middle' ? 'Control+Shift+End' : 'Control+a');
+      if (how !== 'over') await K(how.includes('+') ? how : 'Delete');
+      await type('New words');
+      const plain = (l) => l.filter((y) => y !== 'paragraph: ');
+      assert.deepEqual(plain(b), plain(await body()), `${name}, ${how}`);
+      assert.ok(b.length - plain(b).length < 2, `${name}, ${how}: ${JSON.stringify(b)}`);
     }
+  // Sections in the chapter go with it, and a second and a third go leave the next chapter alone.
+  for (const x of [eq('c=d'), p('Last words.')]) {
+    await put(
+      [
+        p('Text of one.'),
+        h('Second', 'sec:two'),
+        h('Inner', 'sec:in', 2),
+        p('Text of two.'),
+        h('Deep', 'sec:deep', 3),
+        x,
+        h('Third', 'sec:three'),
+        p('End.'),
+      ],
+      { ...LOOK, refs },
+    );
+    const was = await body();
+    await track(true);
+    await caret('Text of two.');
+    for (const w of ['First', 'Again', 'Last']) {
+      await K('Control+a', 'Delete');
+      await type(w);
+    }
+    await all(false);
+    assert.deepEqual(await body(), was);
+    await K('Control+z');
+    await all(true);
+    await track(false);
+    const b = (await body()).filter((l) => l !== 'paragraph: ');
+    assert.deepEqual(b, ['paragraph: Text of one.', 'heading: Last', 'heading: Third', 'paragraph: End.']);
+  }
   // The same without Track Changes, where the chapter ends in a list.
   await put([p('Text of one.'), h('Second', 'sec:two'), p('Text of two.'), list, h('Third', 'sec:three'), p('End.')], {
     ...LOOK,
@@ -333,5 +368,38 @@ await step('[BK48] the cursor after a chapter is moved or deleted, and the line 
   await W(200);
   await type(' More');
   assert.ok((await body()).includes('paragraph: Text of one. More'), JSON.stringify(await body()));
+  // With Track Changes on, and after Cancel.
+  const last = [
+    p('Text of one.'),
+    table([
+      ['A', 'B'],
+      ['1', '2'],
+    ]),
+    h('Second', 'sec:two'),
+    p('Text of two.'),
+  ];
+  await put(last, { ...LOOK, refs });
+  await track(true);
+  await caret('Text of two.');
+  await W(300);
+  await menuOf('Second', 'Delete…');
+  await page.click('dialog .primary');
+  await W(200);
+  await type(' More');
+  assert.ok(
+    (await body()).some((l) => l.startsWith('paragraph: Text of one. More')),
+    JSON.stringify(await body()),
+  );
+  await track(false);
+  await two(eq('c=d'));
+  await caret('Text of one.');
+  await K('Control+End');
+  await W(300);
+  await menuOf('Introduction', 'Delete…');
+  await K('Escape');
+  await W(200);
+  await type('Still here');
+  const c = await body();
+  assert.equal(c[c.indexOf('heading: Second') - 1], 'paragraph: Still here', JSON.stringify(c));
 });
 await done();

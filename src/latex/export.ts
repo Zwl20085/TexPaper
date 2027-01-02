@@ -1,3 +1,4 @@
+import { isPlaceholder } from '../model/journals';
 import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
 import {
   computeNumbering,
@@ -660,6 +661,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     out.push(s);
     line += s.split('\n').length;
   };
+  let marked = 0;
   const filled = (n: PMNode) => n.children.some((c) => !off(c));
   const pos: number[] = [];
   doc.forEach((_n, o) => pos.push(o));
@@ -668,6 +670,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   function thanked(n: PMNode) {
     const o: string[] = [];
     n.forEach((p) => {
+      if (book && isPlaceholder(p)) return;
       const s = inline(p);
       if (!s) return;
       if (o.length < 12) o.push(s);
@@ -727,7 +730,7 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
   return finish();
   function finish(): LatexResult {
     const body = out.join('\n');
-    const head = `${documentClass(setup, doc.attrs.running)}${prelude(doc, setup, body, esc)}\n\\begin{document}\n\n`;
+    const head = `${documentClass(setup, doc.attrs.running)}${prelude(doc, setup, body, esc)}${marked ? `\\def\\markednotes{${marked}}\n` : ''}\n\\begin{document}\n\n`;
     const shift = head.split('\n').length - 1;
     return { tex: head + body, unsupported: [...bad], lines: map.map(([l, p]) => [l + shift, p]), parts };
   }
@@ -799,11 +802,12 @@ export function toLatex(doc: PMNode, opts: LatexOptions = {}): LatexResult {
     if (has(0)) {
       front = true;
       const notes = thanked(f(2));
-      push(`\\frontmatter\n\\title{${inline(f(0)) || '~'}}\n`, pos[0]);
-      push(
-        `\\author{${[inline(f(1), true) + (notes.length ? '\\plainthanks' : ''), ...notes].join('%\n')}}\n\\date{}\n\\maketitle\n`,
-        pos[1],
-      );
+      const name = inline(f(0)),
+        people = inline(f(1), true);
+      // A footnote beside a name keeps its number. The notes that follow have none.
+      marked = `${name}${people}`.split('\\thanks{').length - 1;
+      push(`\\frontmatter\n\\title{${name || '~'}}\n`, pos[0]);
+      push(`\\author{${[people, ...notes].join('%\n')}}\n\\date{}\n\\maketitle\n`, pos[1]);
       front = false;
       if (filled(f(3))) push(`\\begin{abstract}\n${inline(f(3))}\n\\end{abstract}\n`, pos[3]);
       if (filled(f(4))) push(`\\begin{IEEEkeywords}\n${inline(f(4))}\n\\end{IEEEkeywords}\n`, pos[4]);

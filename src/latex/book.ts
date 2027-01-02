@@ -23,10 +23,14 @@ export const BOOK_PRELUDE = R`% A book manuscript: text block of Wiley's authori
 \def\labelenumi{\theenumi)}\def\labelenumii{\theenumii)}\def\labelenumiii{\theenumiii)}
 \def\bk@app{\appendixname}
 % The title page: the affiliations at its foot have no marks, so that two of them never read as one number.
-\def\plainthanks{\def\thanks##1{\protected@xdef\@thanks{\@thanks\protect\bk@note{##1}}}}
-\def\bk@note#1{\begingroup\def\@makefntext##1{\noindent##1}\let\@thefnmark\@empty\@footnotetext{#1}\endgroup}
-\def\maketitle{\begin{titlepage}\let\footnoterule\relax\let\footnote\thanks\def\and{\quad}\null\vskip 74\p@
-{\centering\hyphenpenalty\@M\normalfont\fontsize{24}{28}\selectfont\@title\par\vskip 20\p@\fontsize{11}{13}\selectfont\@author\par}\@thanks\vfil\null\end{titlepage}%
+% The first \markednotes of them stand beside a name and have one.
+\def\markednotes{0}\let\bk@thanks\thanks
+\def\bk@plain#1{\xdef\@thanks{\unexpanded\expandafter{\@thanks}\unexpanded{\bk@note{#1}}}}
+\def\bk@note#1{\begingroup\let\footnote\bk@inner\let\thanks\bk@inner\def\@makefntext##1{\noindent##1}\let\@thefnmark\@empty\@footnotetext{#1}\endgroup}
+% A footnote inside such a note comes after it.
+\def\bk@inner#1{\footnotemark\xdef\bk@more{\unexpanded\expandafter{\bk@more}\noexpand\footnotetext[\the\c@footnote]{\unexpanded{#1}}}}\let\bk@more\@empty
+\def\maketitle{\begin{titlepage}\let\footnoterule\relax\def\thanks{\ifnum\c@footnote<\markednotes\relax\expandafter\bk@thanks\else\expandafter\bk@plain\fi}\let\footnote\thanks\def\and{\quad}\null\vskip 74\p@
+{\centering\hyphenpenalty\@M\normalfont\fontsize{24}{28}\selectfont\@title\par\vskip 20\p@\fontsize{11}{13}\selectfont\@author\par}\@thanks\bk@more\vfil\null\end{titlepage}%
 \setcounter{footnote}{0}\global\let\@thanks\@empty\global\let\maketitle\relax}
 % Chapter number above the title, both flush left.
 \def\@makechapterhead#1{{\def\baselinestretch{1}\parindent\z@\raggedright\hyphenpenalty\@M\normalfont\bfseries

@@ -416,6 +416,23 @@ function keepEnds(tr: Transaction) {
         p = tr.mapping.slice(i).map(s.from, -1);
       if (tc && tr.doc.nodeAt(p)?.isTextblock && !tr.doc.nodeAt(p)!.attrs.tc) tr.setNodeAttribute(p, 'tc', tc);
     }
+    // Two paragraphs that become one by a deletion end where the second one ended, so a struck end of the first is gone.
+    if (s instanceof ReplaceStep && s.to > s.from && (!s.slice.size || !s.slice.content.firstChild!.isBlock)) {
+      const $a = tr.docs[i].resolve(s.from),
+        $b = tr.docs[i].resolve(s.to),
+        p = $a.depth ? tr.mapping.slice(i).map($a.before(), -1) : -1,
+        n = p >= 0 ? tr.doc.nodeAt(p) : null;
+      if (
+        !$a.sameParent($b) &&
+        ENDS.has($a.parent.type.name) &&
+        ENDS.has($b.parent.type.name) &&
+        n?.type === $a.parent.type &&
+        $a.parent.attrs.tc &&
+        n.attrs.tc &&
+        !$b.parent.attrs.tc
+      )
+        tr.setNodeAttribute(p, 'tc', null);
+    }
     if (!(s instanceof ReplaceStep) || !s.slice.openStart || !s.slice.openEnd || s.slice.content.childCount < 2)
       continue;
     const $a = tr.docs[i].resolve(s.from);

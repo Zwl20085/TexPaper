@@ -21,7 +21,7 @@ import { isHistory } from '../files/tidy';
 import { askOpen, droppedHandle, keepFile } from '../files/webfile';
 import { katexMacros } from '../latex/parse';
 import { blankBook, isBook } from '../model/book';
-import { type Journal, journalOf, journalPaper, JOURNALS, withoutPlaceholder } from '../model/journals';
+import { type Journal, journalOf, journalPaper, JOURNALS } from '../model/journals';
 import { layoutOf } from '../model/layout';
 import { setMacros } from '../model/math';
 import { merge, type Merge } from '../model/merge';
@@ -62,7 +62,6 @@ export async function setPaper(doc: PMNode, id: string, name: string, stored = '
   app.paperName = name;
   nameBox.value = name;
   app.file = null;
-  if (isBook(doc)) doc = withoutPlaceholder(doc);
   setMacros(katexMacros(doc.attrs.preamble));
   view.updateState(newState(doc));
   recorder.open(id, name, view.state.doc);

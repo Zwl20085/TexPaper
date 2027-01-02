@@ -196,7 +196,9 @@ await step(
   '[BK45] the Word file of a book has page numbers in its contents and index, and counts that hold',
   async () => {
     await open(
-      BOOK(String.raw`\chapter{One}
+      BOOK(String.raw`For my parents.
+
+\chapter{One}
 Text with a converter\index{converter} and \cite{a}.
 \section{First}
 \begin{equation}a=b\label{e1}\end{equation}
@@ -216,6 +218,7 @@ See \eqref{e2}.
           .map((m) => m[0])
           .filter((x) => x.includes(`w:val="${style}"`))
           .map((x) => [...x.matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map((t) => t[1]).join(''));
+    assert.ok(xml.indexOf('For my parents') < xml.indexOf('TOCHeading'), 'a dedication stands before the contents');
     assert.deepEqual(line('TOC1'), ['1 One1', 'Interlude2', '2 Two3', 'Index4']);
     assert.deepEqual(line('TOC2'), ['1.1 First1', 'References1']);
     assert.deepEqual(line('Index1'), ['converter, 1']);
@@ -236,7 +239,7 @@ All is well.
 \begin{proof} Easy. \[a=b \qedhere\] \end{proof}
 \chapter{Two}
 See \ref{tb} for more.`,
-      String.raw`\usepackage{amsthm,siunitx}\DeclareSIUnit\foo{foo}\newtheorem{theorem}{Theorem}[chapter]`,
+      String.raw`\usepackage{amsthm,siunitx}\DeclareSIUnit[per-mode=symbol]\foo{foo}\newtheorem{theorem}{Theorem}[chapter]`,
     ),
   );
   await whole();
@@ -284,41 +287,68 @@ Words only.
     );
   },
 );
-await step('[BK52] the title page prints as it looks, without the footnote of a journal paper', async () => {
-  const DATES =
-      'Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)',
-    PLACE = 'The authors are with the Department, University, City, Country (e-mail: author@example.com).',
-    foot = () => ev(() => __app.view.state.doc.child(2).children.map((p) => p.textContent)),
-    src = (notes) =>
-      BOOK(
-        String.raw`\begin{abstract}What it is about.\end{abstract}\chapter{One}
+await step(
+  '[BK52] the title page prints as it looks, and opening a book takes nothing away (BK53), without the footnote of a journal paper',
+  async () => {
+    const DATES =
+        'Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)',
+      PLACE = 'The authors are with the Department, University, City, Country (e-mail: author@example.com).',
+      foot = () => ev(() => __app.view.state.doc.child(2).children.map((p) => p.textContent)),
+      src = (notes) =>
+        BOOK(
+          String.raw`\begin{abstract}What it is about.\end{abstract}\chapter{One}
 Text.`,
-      ).replace('A. Author', `A. Author${notes.map((t) => `\\thanks{${t}}`).join('')}`);
-  await open(src([DATES, PLACE]));
-  assert.deepEqual(await foot(), ['']);
-  await open(src([DATES, 'A. Author is with Made-up University.', 'B. Author is with Made-up Works.']));
-  assert.deepEqual(await foot(), ['A. Author is with Made-up University.', 'B. Author is with Made-up Works.']);
-  await whole();
-  const { d, text } = await pdf();
-  assert.match(text[0], /A\. Author\s*A\. Author is with Made-up University\.\s*B\. Author is with Made-up Works\./);
-  assert.ok(!/What it is about|Month/.test(text.join(' ')));
-  const at = (await (await d.getPage(1)).getTextContent()).items
-      .filter((x) => x.str.trim())
-      .map((x) => [x.str, x.transform[0], 792 - x.transform[5]]),
-    seen = await ev(() => {
-      const k = document.querySelector('.page').getBoundingClientRect(),
-        z = 612 / k.width;
-      return ['.pf-title', '.pf-authors', '.pf-thanks p'].map((q) => {
-        const r = document.createRange();
-        r.selectNodeContents(document.querySelector(q));
-        return (r.getBoundingClientRect().bottom - k.top) * z;
+        ).replace('A. Author', `A. Author${notes.map((t) => `\\thanks{${t}}`).join('')}`);
+    // Opening a book takes nothing away, and a line somebody added to is printed.
+    await open(src([DATES, `${PLACE}\\index{term}`, `\\textbf{${PLACE}}`]));
+    assert.deepEqual(await foot(), [DATES, PLACE, PLACE]);
+    assert.equal(await ev(() => document.querySelectorAll('.pf-thanks .noprint').length), 1);
+    const t0 = await ev(() => __app.toLatex(__app.view.state.doc).tex);
+    assert.ok(!t0.includes('Manuscript received') && t0.split('The authors are with').length === 3);
+    // A footnote inside a note, and one beside a name.
+    await open(src(['A. Author is here.', 'B. Author is there.']));
+    for (const [x, t] of [
+      ['A. Author is here.', 'Inner words.'],
+      ['A. Author', 'By the name.'],
+    ])
+      await ev(
+        ([x, t]) => {
+          const v = __app.view;
+          let at = -1;
+          v.state.doc.descendants((n, p) => {
+            if (at < 0 && n.isTextblock && n.textContent.trim() === x) at = p + 1 + n.content.size;
+          });
+          v.dispatch(v.state.tr.insert(at, v.state.schema.nodes.footnote.create({ text: t })));
+        },
+        [x, t],
+      );
+    await whole();
+    const noted = (await pdf()).text[0].replace(/\s+/g, ' ');
+    for (const t of ['By the name.', 'A. Author is here.', 'B. Author is there.', 'Inner words.'])
+      assert.ok(noted.includes(t), `${t} in ${noted}`);
+    await open(src([DATES, 'A. Author is with Made-up University.', 'B. Author is with Made-up Works.']));
+    await whole();
+    const { d, text } = await pdf();
+    assert.match(text[0], /A\. Author\s*A\. Author is with Made-up University\.\s*B\. Author is with Made-up Works\./);
+    assert.ok(!/What it is about|Month/.test(text.join(' ')));
+    const at = (await (await d.getPage(1)).getTextContent()).items
+        .filter((x) => x.str.trim())
+        .map((x) => [x.str, x.transform[0], 792 - x.transform[5]]),
+      seen = await ev(() => {
+        const k = document.querySelector('.page').getBoundingClientRect(),
+          z = 612 / k.width;
+        return ['.pf-title', '.pf-authors', '.pf-thanks p'].map((q) => {
+          const r = document.createRange();
+          r.selectNodeContents(document.querySelector(q));
+          return (r.getBoundingClientRect().bottom - k.top) * z;
+        });
       });
-    });
-  assert.ok(Math.abs(at[0][1] - 24) < 0.2, `title ${at[0][1]} pt`);
-  for (const [i, x] of seen.entries()) assert.ok(Math.abs(x - at[i][2]) < 12, `${at[i]}: ${x} on screen`);
-  // The same file opened again.
-  await open(await ev(() => __app.toLatex(__app.view.state.doc).tex));
-  assert.equal((await foot()).length, 2);
-  assert.equal(await ev(() => __app.view.state.doc.child(1).textContent), 'A. Author');
-});
+    assert.ok(Math.abs(at[0][1] - 24) < 0.2, `title ${at[0][1]} pt`);
+    for (const [i, x] of seen.entries()) assert.ok(Math.abs(x - at[i][2]) < 12, `${at[i]}: ${x} on screen`);
+    // The same file opened again.
+    await open(await ev(() => __app.toLatex(__app.view.state.doc).tex));
+    assert.deepEqual(await foot(), ['A. Author is with Made-up University.', 'B. Author is with Made-up Works.']);
+    assert.equal(await ev(() => __app.view.state.doc.child(1).textContent), 'A. Author');
+  },
+);
 await done();

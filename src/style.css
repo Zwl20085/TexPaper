@@ -913,6 +913,11 @@ button:disabled {
 .page[data-look='book'] .pf-keywords::before {
   content: 'KEYWORDS · for the publisher, not in the PDF';
 }
+/* The example lines of a journal paper, in a book. */
+.pf-thanks > .noprint {
+  color: #9aa3b0;
+  font-style: italic;
+}
 /* A panel on the page rather than text of it: what stands here is not printed. */
 .page[data-look='book'] :is(.pf-abstract, .pf-keywords) {
   font: inherit;

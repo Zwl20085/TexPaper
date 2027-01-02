@@ -1,3 +1,4 @@
+import { isPlaceholder } from '../model/journals';
 import JSZip from 'jszip';
 import { Fragment, type Node as PMNode, type Mark } from 'prosemirror-model';
 import { indexLines, initialOf, splitTerm } from '../model/book';
@@ -681,7 +682,7 @@ export async function toDocx(
     );
   let thanks = '';
   {
-    const ps = child(2).children.filter((p) => p.content.size); // Short ones stay together at the foot of one column.
+    const ps = child(2).children.filter((p) => p.content.size && !(book && isPlaceholder(p))); // Short ones stay together at the foot of one column.
     ps.forEach((p, i) => {
       thanks += PARA(
         'FootnoteText',
@@ -760,6 +761,7 @@ export async function toDocx(
     });
     return a;
   };
+  let contents: (() => void) | null = null;
   if (book) {
     body.push(PARA('Authors', inline(child(1)) + thanksRef));
     endSect({ plain: true });
@@ -797,9 +799,21 @@ export async function toDocx(
     if (writers) line(1, mark('about@'), run(aboutHead), 'about@');
     if (indexLines(doc).length) line(1, mark('index@'), run('Index'), 'index@');
     // Word lists every paragraph in a heading style, so this one has a style of its own, and its pages a running head without STYLEREF.
-    inToc = true;
-    body.push(PARA('TOCHeading', run('Contents')));
-    body.push(filled('TOC \\o "1-3" \\h \\z \\u', lines));
+    contents = () => {
+      inToc = true;
+      body.push(PARA('TOCHeading', run('Contents')));
+      body.push(filled('TOC \\o "1-3" \\h \\z \\u', lines));
+      contents = null;
+    };
+    // A dedication or the like comes before the contents, on a page of its own.
+    const k = doc.children.findIndex(
+      (n) => (n.type.name === 'heading' && n.attrs.level === 1) || n.type.name === 'bibliography',
+    );
+    if (
+      doc.child(k).type.name !== 'heading' ||
+      !doc.children.slice(5, k).some((n) => n.type.name !== 'paragraph' || n.content.size)
+    )
+      contents();
   }
 
   const capAt = dropCapPos(doc);
@@ -916,6 +930,10 @@ export async function toDocx(
       case 'heading': {
         if (book && n.attrs.level === 1) {
           endChapter();
+          if (contents) {
+            endSect({ plain: true });
+            contents();
+          }
           endSect();
           if (n.attrs.style !== 'star') main = true;
           chap = num.refs!.findIndex((r) => r.from === pos);

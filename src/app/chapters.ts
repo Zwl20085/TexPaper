@@ -65,7 +65,6 @@ export function moveChapter(d: number, i = here()) {
 
 export const canDelete = (i = here()) => real(list()[i]) && list().filter(real).length > 1;
 export async function deleteChapter(i = here()) {
-  dropSpare(view);
   const s = list()[i];
   if (!s || !canDelete(i)) return;
   const ok = await confirmDialog(
@@ -77,21 +76,22 @@ export async function deleteChapter(i = here()) {
   );
   const now = list()[i];
   if (!ok || !now || now.from !== s.from || now.to !== s.to) return view.focus();
-  const tr = view.state.tr.delete(s.from, s.to),
-    next = list()[i + 1];
-  // The cursor goes to the title that now stands there, or to the end of the text before: never into a reference or a table.
-  let at = s.from + 1;
-  if (!real(next)) {
-    const before = list()[i - 1];
-    tr.doc.nodesBetween(before.from, s.from, (n, p) => {
-      if (n.isTextblock && p < s.from) at = p + 1 + n.content.size;
-      return false;
-    });
-  }
-  if (inside(s)) tr.setSelection(TextSelection.create(tr.doc, at));
-  send(tr);
+  const inside = view.state.selection.head >= s.from && view.state.selection.head <= s.to,
+    next = list()[i + 1],
+    nextId = real(next) ? idOf(view.state.doc, next) : '';
+  dropSpare(view);
+  const { from, to } = list()[i];
+  send(view.state.tr.delete(from, to));
+  if (!inside) return;
+  // The cursor goes to the title that comes next, or to the end of the text before: never into a reference or a table.
+  // With Track Changes on the chapter is still there, struck out, so the place is looked up afterwards.
+  let at = 1;
+  view.state.doc.forEach((n, p) => {
+    if (nextId ? n.attrs.id === nextId && p >= from : n.isTextblock && p < from)
+      at = p + 1 + (nextId ? 0 : n.content.size);
+  });
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)).scrollIntoView());
 }
-const inside = (s: Section) => view.state.selection.head >= s.from && view.state.selection.head <= s.to;
 
 /** The right mouse button on a chapter in Navigation. */
 export function chapterMenu(x: number, y: number, pos: number) {

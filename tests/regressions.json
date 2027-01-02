@@ -300,5 +300,7 @@
 {"id": "BK50", "what": "\\ang gives no PDF, common units are unknown, and a theorem of another chapter shows its label", "by": "test", "test": "tests/regress-bookpdf.mjs"},
 {"id": "BK51", "what": "Word counts one too many in an unnumbered chapter after one without such items, and its contents stop at a LaTeX mistake", "by": "test", "test": "tests/regress-bookpdf.mjs"},
 {"id": "BK52", "what": "On the title page of a book two notes read as 12, the footnote of a journal paper is printed, and text that is not printed looks as if it were", "by": "user", "test": "tests/regress-bookpdf.mjs"},
+{"id": "BK53", "what": "Opening a book takes away lines of the affiliations that look like the example of a journal paper, with what was added to them", "by": "test", "test": "tests/regress-bookpdf.mjs"},
+{"id": "BK54", "what": "A chapter rewritten twice with Track Changes on strikes the next one, and leaves its empty headings", "by": "test", "test": "tests/regress-chapters.mjs"},
 {"id": "NM1", "what": "A new paper from the menu of Windows, under the name of an earlier one that was renamed while open, shows the words of the earlier one and is overwritten by it", "by": "code", "test": "desktop/test.mjs"}
 ]

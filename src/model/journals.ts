@@ -154,10 +154,18 @@ export const headerName = (j: Journal) => j.name.toUpperCase();
 const DATES =
     'Manuscript received Month xx, 20xx; revised Month xx, 20xx; accepted Month xx, 20xx. (Corresponding author: Name.)',
   PLACE = 'The authors are with the Department, University, City, Country (e-mail: author@example.com).';
-/** Journal papers begin with those lines; a book that was made from one has no use for them. Anything the author changed stays. */
+/** One of those lines just as it came: plain words, no change recorded on them. A book does not print it. */
+export const isPlaceholder = (p: PMNode) =>
+  p.type.name === 'paragraph' &&
+  p.childCount === 1 &&
+  p.firstChild!.isText &&
+  !p.firstChild!.marks.length &&
+  (p.textContent === DATES || p.textContent === PLACE) &&
+  p.hasMarkup(p.type);
+/** For a paper that becomes a book. Only that step takes them away, where Undo brings them back; opening a book changes nothing. */
 export function withoutPlaceholder(doc: PMNode): PMNode {
   const foot = doc.child(2),
-    kept = foot.children.filter((p) => p.textContent !== DATES && p.textContent !== PLACE);
+    kept = foot.children.filter((p) => !isPlaceholder(p));
   if (kept.length === foot.childCount) return doc;
   return doc.copy(
     doc.content.replaceChild(2, foot.copy(Fragment.from(kept.length ? kept : schema.nodes.paragraph.create()))),

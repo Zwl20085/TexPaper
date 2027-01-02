@@ -165,6 +165,7 @@ export function dropSpare(view: EditorView) {
 /**
  * With Track Changes a deletion up to that line strikes everything in front of it, ends of paragraphs included.
  * When the line goes, the first struck end would be joined to the title of the next chapter, so that end stays.
+ * A paragraph that is struck as a whole goes without a trace, and needs nothing.
  */
 function struckEnd(doc: PMNode, at: number): number | null {
   const from = sections(doc).findLast((s) => s.from < at)?.from ?? 0,
@@ -174,14 +175,12 @@ function struckEnd(doc: PMNode, at: number): number | null {
     if (SOLID.has(n.type.name) || n.isTextblock) all.push([n, p]);
     return !SOLID.has(n.type.name) && !n.isTextblock;
   });
-  let first: number | null = null;
   for (const [n, p] of all.reverse()) {
     if (n.attrs.tc?.kind !== 'del') break;
     if (!n.isTextblock) continue;
-    first = p;
-    if (n.children.some((c) => !c.marks.some((m) => m.type.name === 'del'))) break;
+    if (p === from || n.children.some((c) => !c.marks.some((m) => m.type.name === 'del'))) return p;
   }
-  return first;
+  return null;
 }
 const addLine = (tr: Transaction, at: number) =>
   tr

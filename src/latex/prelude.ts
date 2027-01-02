@@ -26,6 +26,15 @@ const BASE = R`\usepackage[T1]{fontenc}
 const UL = /\\(ul|strike)x?\{|\\tc(ins|del|par|br|block|row|item)/;
 /** Added only when the paper uses them, so plain papers stay plain. Order is fixed. */
 const FEATURES: [RegExp, string][] = [
+  [
+    /\\figgrid\b/,
+    R`% \figgrid[line]{height}: in this figure every picture stands in the middle of a cell of this height. A picture without a name is an empty cell.
+\newlength{\figcellw}\newlength{\figcellh}\def\fignone{figures/}\let\figpicture\includegraphics
+\newcommand{\figgrid}[2][0pt]{\fboxsep0pt\fboxrule#1\setlength{\figcellh}{#2}\addtolength{\figcellh}{-2\fboxrule}%
+  \def\includegraphics[width=##1]##2{\begingroup\setlength{\figcellw}{##1}\addtolength{\figcellw}{-2\fboxrule}\def\figname{##2}%
+    \def\figcell{\vbox to\figcellh{\vss\hbox to\figcellw{\hss\ifx\figname\fignone\else\figpicture[width=\figcellw,height=\figcellh,keepaspectratio]{##2}\fi\hss}\vss}}%
+    \ifdim\fboxrule>0pt\fcolorbox{black!30}{white}{\figcell}\else\figcell\fi\endgroup}}`,
+  ],
   [/\\rowcolor/, R`\usepackage{colortbl}`],
   [/\\[bx]?cancel(?![a-z])|\\cancelto/, R`\usepackage{cancel}`],
   [UL, R`\usepackage[normalem]{ulem}`],

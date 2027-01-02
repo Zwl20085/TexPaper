@@ -5,6 +5,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { writeWhole } from '../../desktop/files.js';
 import { abbreviations, lengths, links, writing } from '../editor/assist';
 import { Assets } from '../files/assets';
+import { cellFor, perRow } from '../model/figures';
 import { formatEntry, parseBibtex, parseRis, type BibEntry } from '../import/bibtex';
 import { blankBook } from '../model/book';
 import { texError, texLost, texOverfull, texTall } from '../pages/engine';
@@ -497,6 +498,9 @@ export const OPS: Op[] = [
       caption: { type: 'string', about: 'Caption, as LaTeX', need: true },
       label: { type: 'string', about: 'Label for \\ref, such as fig:setup' },
       wide: { type: 'boolean', about: 'Span both columns' },
+      sub: { type: 'strings', about: 'Captions of the single pictures, in their order: (a), (b), …' },
+      columns: { type: 'number', about: 'Pictures in a row, 2 without it. They then stand in cells of equal height' },
+      frame: { type: 'boolean', about: 'With columns: a thin line around every cell' },
       after: { type: 'string', about: 'Handle of the block it goes after' },
       before: { type: 'string', about: 'Handle of the block it goes before' },
       section: { type: 'string', about: 'Goes at the end of this section' },
@@ -504,13 +508,31 @@ export const OPS: Op[] = [
     },
     run: (a, who) =>
       edit(a, who, async (p) => {
+        const sub = (a.sub ?? []) as string[],
+          many = a.picture.length > 1,
+          cols = Math.min(Math.round(a.columns ?? 0), a.picture.length);
+        if (a.picture.length > 26) fail('A figure has room for 26 pictures, (a) to (z).');
+        if (sub.length > a.picture.length) fail('There are more captions than pictures.');
         if (a.label && !/^[\w:.-]+$/.test(a.label)) fail('A label holds only letters, digits and : . _ -');
         const at = place(p.doc, a),
           images = [];
         for (const f of a.picture as string[])
-          images.push({ asset: await addPicture(p.assets, f), width: a.picture.length > 1 ? 0.48 : 1, sub: '' });
+          images.push({
+            asset: await addPicture(p.assets, f),
+            width: many ? perRow(cols || 2) : 1,
+            sub: sub[images.length] ?? '',
+          });
+        const shape = (x: string) => {
+          const d = p.assets.get(x);
+          return d ? d.w / d.h : 1;
+        };
         const n = N.figure.create(
-          { id: a.label || newId('fig'), wide: !!a.wide, images },
+          {
+            id: a.label || newId('fig'),
+            wide: !!a.wide,
+            images,
+            ...(many && cols ? { cell: cellFor(images, shape), frame: !!a.frame } : {}),
+          },
           N.caption.create(null, parseInline(a.caption, p.doc, 'caption')),
         );
         return {
@@ -767,7 +789,7 @@ function put(doc: PMNode, b: Block, latex: string, track: boolean): { doc: PMNod
   const pics = new Set([...usedAssets(doc)]),
     extra = new Set<string>();
   for (const n of nodes)
-    if (n.type === N.figure) for (const i of n.attrs.images) if (!pics.has(i.asset)) extra.add(i.asset);
+    if (n.type === N.figure) for (const i of n.attrs.images) if (i.asset && !pics.has(i.asset)) extra.add(i.asset);
   if (extra.size) fail(`The paper has no picture ${[...extra].join(', ')}. Add it with "add_figure".`);
   const r = replaceBlock(doc, b.pos, nodes, labels, { track });
   return { doc: r.doc, notes: [...notes, ...r.notes, ...unknown(r.doc, nodes)] };

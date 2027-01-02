@@ -7,7 +7,7 @@ import { deleteColumn, deleteRow, isInTable, mergeCells, splitCell } from 'prose
 import * as C from '../editor/commands';
 import { goTo, goToWork } from '../editor/plugins';
 import * as S from '../editor/spell';
-import { arrange, joinNext, letter, picsOf, removePic, splitPic } from '../model/figures';
+import { arrange, gridOf, joinNext, letter, picsOf, removePic, splitPic, toggleGrid } from '../model/figures';
 import * as Y from '../model/nomen';
 import { refText } from '../model/numbering';
 import { cols, rows, span } from '../model/tables';
@@ -16,7 +16,7 @@ import { toast } from '../ui/dom';
 import { contextMenu, type Entry, type MenuItem } from '../ui/menu';
 import { BOX, boxHere, openBox } from './boxes';
 import { editMath, editRaw, equation } from './equations';
-import { ARRANGE, copyRef, figure, invertPic, morePictures, swapPic, toCaption } from './figures';
+import { ARRANGE, copyRef, figure, fillCell, invertPic, morePictures, shapeOf, swapPic, toCaption } from './figures';
 import { canvas } from './frame';
 import { caretPlace } from './keymenus';
 import { cite, refOf, xref } from './references';
@@ -295,11 +295,17 @@ export function menuFor(): MenuItem[] {
             run: toggleAttr('wide', N.table_block, N.figure),
           },
           fig && { label: 'Add picture…', icon: I.ImagePlus, run: () => void morePictures() },
+          turn >= 0 &&
+            !!picsOf(fig!.node)[turn]?.asset && {
+              label: pics > 1 ? `Invert colours of (${letter(turn)})` : 'Invert colours',
+              icon: I.Contrast,
+              checked: !!picsOf(fig!.node)[turn].from,
+              run: () => void invertPic(turn),
+            },
           turn >= 0 && {
-            label: pics > 1 ? `Invert colours of (${letter(turn)})` : 'Invert colours',
-            icon: I.Contrast,
-            checked: !!picsOf(fig!.node)[turn].from,
-            run: () => void invertPic(turn),
+            label: `${picsOf(fig!.node)[turn].asset ? 'Replace picture' : 'Choose picture'}${pics > 1 ? ` (${letter(turn)})` : ''}…`,
+            icon: I.ImageUp,
+            run: () => void fillCell(fig!.pos, turn),
           },
           fig && joinNext(s) && act('Join with the next figure', joinNext, I.Combine),
           ...((fig && !tab && picsOf(fig.node).length > 1
@@ -307,6 +313,12 @@ export function menuFor(): MenuItem[] {
                 {
                   title: 'Arrange',
                   row: ARRANGE.map(([l, t, ic]) => ({ label: t, icon: ic, run: () => run(arrange(l)) })),
+                },
+                {
+                  label: 'Equal cells',
+                  checked: !!gridOf(fig.node),
+                  off: !toggleGrid(shapeOf)(s),
+                  run: () => run(toggleGrid(shapeOf)),
                 },
                 ...(picAtMenu >= 0
                   ? [

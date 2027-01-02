@@ -5,11 +5,11 @@ import * as C from '../../editor/commands';
 import { type Tab } from '../../ui/ribbon';
 import { biography, goAuthors } from '../boxes';
 import { equation, latexCode } from '../equations';
-import { figure } from '../figures';
+import { figure, pictureGrid } from '../figures';
 import { cite, footnote, xref } from '../references';
 import { run } from '../state';
 import { nomenclature } from '../tables';
-import { symbols, tablePicker } from '../textformat';
+import { gridPicker, symbols, tablePicker } from '../textformat';
 
 export const insertTab = (): Tab => ({
   id: 'insert',
@@ -63,6 +63,13 @@ export const insertTab = (): Tab => ({
           icon: I.Image,
           tip: 'PNG, JPG, TIFF, SVG, EMF, WMF or PDF (Ctrl+/ then F)',
           run: () => void figure(),
+        },
+        {
+          label: 'Picture grid',
+          big: true,
+          icon: I.LayoutGrid,
+          tip: 'One figure with several pictures in rows and columns, each with its own caption (a), (b), … (Ctrl+/ then G)',
+          run: (a: HTMLElement) => gridPicker(a, pictureGrid),
         },
       ],
     },

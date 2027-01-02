@@ -1560,6 +1560,50 @@ pre.raw {
   justify-content: center;
   align-items: flex-end;
 }
+/* Pictures in one row stand on one line and their captions begin on one line, as LaTeX sets them. The room that is left is shared out as there. */
+.pics.many {
+  justify-content: space-evenly;
+  align-items: baseline;
+  row-gap: 6pt;
+}
+.pics .rowend {
+  width: 100%;
+  height: 0;
+  margin-bottom: -6pt;
+}
+.pic .cell {
+  box-sizing: border-box;
+  overflow: hidden;
+  contain: layout;
+  position: relative;
+}
+.pic .cell img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.framed .cell {
+  border: 0.5pt solid #b3b3b3;
+}
+.pics.cells .pic {
+  padding: 0;
+}
+.pic .empty {
+  border: 1px dashed #9db4cf;
+  background: #f5f8fc;
+  color: #6b7f99;
+  display: grid;
+  place-items: center;
+  font: 16pt system-ui;
+  cursor: pointer;
+}
+.pic .empty:hover,
+.pic .empty.over {
+  background: #e3edf9;
+  border-color: var(--blue);
+}
 .pic {
   position: relative;
   padding: 0 1pt;
@@ -1572,6 +1616,24 @@ pre.raw {
 .subcap {
   text-align: center;
   font-size: 8pt;
+  cursor: text;
+}
+.subcap .subtext {
+  font: inherit;
+  text-align: inherit;
+  vertical-align: top;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  outline: 1px solid var(--blue);
+  outline-offset: 1px;
+  background: #fff;
+  color: inherit;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  min-width: 3em;
+  max-width: calc(100% - 2em);
 }
 .grip {
   position: absolute;
@@ -1589,6 +1651,7 @@ pre.raw {
   opacity: 1;
 }
 .missing {
+  contain: layout;
   background: #fdecea;
   color: #b42318;
   padding: 14pt;

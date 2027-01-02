@@ -2,11 +2,21 @@
 import { isBook } from '../../model/layout';
 import * as I from 'lucide';
 import * as C from '../../editor/commands';
-import { arrange, arrangedAs, removePic, sameHeight } from '../../model/figures';
+import {
+  addRow,
+  arrange,
+  arrangedAs,
+  gridOf,
+  removePic,
+  sameHeight,
+  toggleFrame,
+  toggleGrid,
+} from '../../model/figures';
 import { type FigImage } from '../../model/schema';
 import { type Tab } from '../../ui/ribbon';
 import { ARRANGE, morePictures, picNow, shapeOf, subcaptions } from '../figures';
 import { N, run, view } from '../state';
+import { toast } from '../../ui/dom';
 import { attrOf, capGroup, inFig, toggleAttr } from './shared';
 
 export const figureTab = (): Tab => ({
@@ -55,6 +65,43 @@ export const figureTab = (): Tab => ({
           tip: 'Pictures side by side get the same height',
           enabled: sameHeight(shapeOf),
           run: () => run(sameHeight(shapeOf)),
+        },
+      ],
+    },
+    {
+      name: 'Grid',
+      items: [
+        {
+          label: 'Equal cells',
+          big: true,
+          icon: I.LayoutGrid,
+          tip: 'All pictures stand in cells of the same height, like a table. Drag the corner of a cell to change its column and the height of the rows',
+          enabled: (s) => (C.enclosing(s, N.figure)?.node.attrs.images.length ?? 0) > 1,
+          active: (s) => {
+            const f = C.enclosing(s, N.figure);
+            return !!f && !!gridOf(f.node);
+          },
+          run: () =>
+            toggleGrid(shapeOf)(view.state)
+              ? run(toggleGrid(shapeOf))
+              : void toast('Fill the empty cells first, or remove them with the Delete key.', 6000),
+        },
+        {
+          label: 'Frames',
+          text: 'Frames',
+          icon: I.Frame,
+          tip: 'A thin line around every cell',
+          enabled: toggleFrame,
+          active: attrOf('frame', N.figure),
+          run: () => run(toggleFrame),
+        },
+        {
+          label: 'Add row',
+          text: 'Add row',
+          icon: I.BetweenHorizontalStart,
+          tip: 'A row of empty cells at the end',
+          enabled: addRow,
+          run: () => run(addRow),
         },
       ],
     },

@@ -346,8 +346,8 @@ export function pickMenu(title: string, at: Anchor, kinds: Kind[], back: () => v
 }
 
 /** The squares that give the size of a new table. Arrow keys and Enter, or the mouse. */
-export function tableGrid(pick: (rows: number, cols: number) => void): Panel {
-  const lab = h('div', { class: 'hint' }, 'Insert table'),
+export function tableGrid(pick: (rows: number, cols: number) => void, what = 'table'): Panel {
+  const lab = h('div', { class: 'hint' }, `Insert ${what}`),
     g = h('div', { class: 'tgrid' }),
     cells: HTMLElement[] = [];
   let r = 3,
@@ -355,7 +355,7 @@ export function tableGrid(pick: (rows: number, cols: number) => void): Panel {
   const show = (a: number, b: number) => {
     r = a;
     c = b;
-    lab.textContent = `${r} × ${c} table`;
+    lab.textContent = `${r} × ${c} ${what}`;
     cells.forEach((x, i) => {
       x.classList.toggle('on', Math.floor(i / 8) < r && i % 8 < c);
       x.tabIndex = i === (r - 1) * 8 + c - 1 ? 0 : -1;

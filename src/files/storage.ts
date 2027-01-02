@@ -227,7 +227,7 @@ export function usedAssets(doc: PMNode): Set<string> {
   doc.forEach((n) => {
     if (n.type.name === 'figure')
       for (const i of n.attrs.images) {
-        u.add(i.asset);
+        if (i.asset) u.add(i.asset);
         if (i.from) u.add(i.from);
       }
     if (n.type.name === 'biography' && n.attrs.photo) u.add(n.attrs.photo);
